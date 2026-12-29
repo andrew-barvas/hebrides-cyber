@@ -122,8 +122,13 @@ export async function loadCoverageWithTests(admin: SupabaseClient, engagementId:
   return checklist.ok ? { ok: true, data: withTestCounts(coverage.data, checklist.data) } : checklist;
 }
 
-export async function saveCoverageLists(admin: SupabaseClient, engagementId: string, lists: readonly CoverageListId[]): Promise<Loaded<null>> {
-  const { error } = await admin.from("engagements").update({ coverage_lists: lists }).eq("id", engagementId);
+/** What the database answers a change to the test areas while the report is published or being saved (migration 176). */
+export const REPORT_BUSY = "The report is being saved, or was just published, so what it covers can't change. Reload and try again.";
+export const isReportBusy = (error: { code?: string }): boolean => error.code === "55000";
+
+/** Records who changed the lists too: they are part of the report (reportSignOff.ts). */
+export async function saveCoverageLists(admin: SupabaseClient, engagementId: string, actorId: string, lists: readonly CoverageListId[]): Promise<Loaded<null>> {
+  const { error } = await admin.rpc("set_coverage_lists", { p_engagement_id: engagementId, p_lists: lists, p_by: actorId });
   return error ? { ok: false, error } : { ok: true, data: null };
 }
 

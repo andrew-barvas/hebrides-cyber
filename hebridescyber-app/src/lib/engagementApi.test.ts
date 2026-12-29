@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fakeDb, type FakeDb } from "@/__tests__/helpers/fakeDb";
+import { engagementFindingsSchema } from "./apiContract/schemas";
 import { loadApiEngagement, loadApiEngagements, loadApiFindings } from "./engagementApi";
 
 const E1 = "e1000000-0000-4000-8000-000000000001";
@@ -146,6 +147,14 @@ describe("the findings", () => {
       { host: "a.example", title: "Title two", severity: "critical", cvss: null, area: { id: "ATHZ", name: "Access control" }, status: "open", fix_by: null, found_at: "2026-12-02T09:00:00Z", remediation: "Fix two", retest: { status: "not_retested", tested_at: null } },
       { host: "a.example", title: "Title one", severity: "medium", cvss: { version: "3.1", score: 9.8, vector: CVSS }, area: { id: "ATHZ", name: "Access control" }, status: "open", fix_by: "2099-01-10", found_at: "2026-12-02T09:00:00Z", remediation: "Fix one", retest: { status: "not_retested", tested_at: null } },
     ]);
+  });
+
+  it("say which version of CVSS a score is, in the shape the API promises", async () => {
+    const four = "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N";
+    db.tables.engagement_findings[0].cvss_vector = four;
+    const { findings } = await everything();
+    expect(findings!.find((f) => f.title === "Title one")!.cvss).toEqual({ version: "4.0", score: 9.3, vector: four });
+    expect(engagementFindingsSchema.safeParse({ findings, next_cursor: null }).success).toBe(true);
   });
 
   it("say what the retest found, and are open again when a later scan sees it", async () => {

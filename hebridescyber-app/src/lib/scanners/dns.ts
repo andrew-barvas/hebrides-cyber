@@ -6,6 +6,7 @@
 import { resolveTxt, resolveCaa, resolve6, resolveMx } from "node:dns/promises";
 import type { CaaRecord } from "node:dns";
 import { validateNoSsrf } from "../ownership";
+import { publicFetch } from "../publicNetwork";
 import { registrableDomain } from "./registrableDomain";
 import { noSuchRecord } from "./dnsAnswer";
 
@@ -518,7 +519,7 @@ async function checkMtaSts(domain: string): Promise<MtaStsAnalysis> {
 
   try {
     // Never followed: RFC 8461 section 3.3 says senders must not either.
-    const res = await fetch(policyUrl, { redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
+    const res = await publicFetch(policyUrl, { redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
     if (res.status >= 300 && res.status < 400) {
       return {
         dnsRecordPresent: true,

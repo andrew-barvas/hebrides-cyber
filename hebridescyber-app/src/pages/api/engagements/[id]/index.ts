@@ -1,10 +1,13 @@
 // GET   /api/engagements/{id} — the engagement status page's read: the record,
 //       scope (with each host's current linked authorisation), contacts and
-//       testing windows. The owner or an admin, session only. Someone else's
+//       testing windows. The owner or an admin (whose look is
+//       recorded), session only. Someone else's
 //       engagement is a 404, like one that doesn't exist.
 // PATCH /api/engagements/{id} — move an engagement on one state, and record its
 // window, expiry, customer name, signed contract and signed rules of engagement.
-// Admin session only. Stopping isn't here: `aborted` goes through /abort, the one
+// Admin session only. Moving to authorised takes the `version` of the details the
+// admin was shown (detailsVersion from the GET), and is refused if they have
+// changed since. Stopping isn't here: `aborted` goes through /abort, the one
 // path that also revokes authorisations.
 //
 // Moving to a state grants nothing by itself, and this route sends nothing to any
@@ -16,9 +19,10 @@ import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { authenticateApiRequest } from "@/lib/apiAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { alertCustomer } from "@/lib/engagementAlerts";
-import { eraseSecretsAtEnd, lastSetBy, loadHandling, secondApproverRequired } from "@/lib/engagementHandling";
+import { auditEvidenceRead, detailsEditors, eraseSecretsAtEnd, loadHandling, secondApproverRequired } from "@/lib/engagementHandling";
 import {
   checkTestingWindows,
+  failure,
   isEditableState,
   loadContacts,
   loadEngagement,
@@ -28,7 +32,7 @@ import {
   sendEngagementFailure,
   updateEngagement,
 } from "@/lib/engagements";
-import { transitionBlockers, type TransitionFacts } from "@/lib/exploitability/scope/engagementState";
+import { isSignedInFuture, transitionBlockers, type TransitionFacts } from "@/lib/exploitability/scope/engagementState";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { parseBody } from "@/lib/validate";
 
@@ -37,6 +41,7 @@ const ROUTE = "engagements/[id]";
 const bodySchema = z
   .object({
     to: z.enum(["scoped", "authorised", "in_window", "reported", "closed"]).optional(),
+    version: z.number().int().min(0).optional(),
     windowStart: z.string().datetime().optional(),
     windowEnd: z.string().datetime().optional(),
     expiresAt: z.string().datetime().optional(),
@@ -62,7 +67,8 @@ const bodySchema = z
       })
       .optional(),
   })
-  .refine((b) => b.to || b.windowStart || b.windowEnd || b.expiresAt || b.customerName || b.contract || b.roe, { message: "Nothing to change." });
+  .refine((b) => b.to || b.windowStart || b.windowEnd || b.expiresAt || b.customerName || b.contract || b.roe, { message: "Nothing to change." })
+  .refine((b) => b.to !== "authorised" || b.version !== undefined, { message: "Say which version of the details is being authorised. Reload the page and try again." });
 
 const CONFLICT = "The engagement changed while this request was running. Reload and try again.";
 
@@ -73,14 +79,18 @@ async function view(req: NextApiRequest, res: NextApiResponse) {
 
   const id = req.query.id;
   if (!isUuid(id)) return sendEngagementFailure(res, ROUTE, { status: "not_found" });
+  // Before the details, so a change in between leaves an old version, which can't approve.
+  const handling = await loadHandling(supabaseAdmin, id);
   const loaded = await loadEngagement(supabaseAdmin, id);
   if (loaded.status !== "ok") return sendEngagementFailure(res, ROUTE, loaded);
-  if (loaded.data.owner !== caller.ownerId && !(await requireAdmin(req))) return sendEngagementFailure(res, ROUTE, { status: "not_found" });
+  const isOwner = loaded.data.owner === caller.ownerId;
+  if (!isOwner && !(await requireAdmin(req))) return sendEngagementFailure(res, ROUTE, { status: "not_found" });
 
   const shown = await loadEngagementView(supabaseAdmin, loaded.data);
   if (shown.status !== "ok") return sendEngagementFailure(res, ROUTE, shown);
+  if (!isOwner) await auditEvidenceRead(supabaseAdmin, caller.ownerId, id, ROUTE);
   res.setHeader("Cache-Control", "private, no-store");
-  return res.status(200).json(shown.data);
+  return res.status(200).json({ ...shown.data, detailsVersion: handling.ok ? handling.data.details_version : null });
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -96,9 +106,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const body = parseBody(bodySchema, req.body, res);
   if (!body) return;
 
+  if ([body.contract, body.roe].some((d) => d && isSignedInFuture(d.signedAt, new Date()))) {
+    return res.status(400).json({ error: "The signed date can't be in the future." });
+  }
+
   const id = req.query.id;
   if (!isUuid(id)) return sendEngagementFailure(res, ROUTE, { status: "not_found" });
 
+  // Everything checked below is read after this version, and the write needs it
+  // to be current still, so a change made in between is never approved unseen.
+  const handling = await loadHandling(supabaseAdmin, id);
   const loaded = await loadEngagement(supabaseAdmin, id);
   if (loaded.status !== "ok") return sendEngagementFailure(res, ROUTE, loaded);
   const engagement = loaded.data;
@@ -154,23 +171,30 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (problem) return res.status(409).json({ error: "A testing window would fall outside the new engagement window. Change the testing windows first.", reason: problem.problem });
   }
 
-  if (detailFields.length > 0) changes.details_changed_by = adminId;
+  let version: number | undefined;
+  let editors: string[] = [];
+  if (detailFields.length > 0 || body.to === "authorised") {
+    if (!handling.ok) return sendEngagementFailure(res, ROUTE, failure(handling.error));
+    version = handling.data.details_version;
+    editors = detailsEditors(handling.data);
+    if (body.version !== undefined && body.version !== version) {
+      return res.status(409).json({ error: "The engagement's details have changed since you opened it. Reload the page and check them again." });
+    }
+  }
+  if (detailFields.length > 0 && version !== undefined) {
+    // Changing a detail and authorising in one request is still one person.
+    if (!editors.includes(adminId)) editors.push(adminId);
+    Object.assign(changes, { details_version: version + 1, details_changed_by: adminId, details_editors: editors });
+  }
 
   const now = new Date();
-  let checked: string | null | undefined;
   if (body.to) {
     let includedHosts: TransitionFacts["includedHosts"] = [];
     let emergencyContacts = 0;
     let secondApprover: TransitionFacts["secondApprover"];
     if (body.to === "authorised") {
-      if (secondApproverRequired()) {
-        const handling = await loadHandling(supabaseAdmin, id);
-        if (!handling.ok) return sendEngagementFailure(res, ROUTE, { status: "error", error: handling.error });
-        checked = handling.data.details_changed_by;
-        // Changing a detail and authorising in one request is still one person.
-        secondApprover = { lastSetBy: detailFields.length > 0 ? adminId : lastSetBy(handling.data), approver: adminId };
-      }
-      const facts = await loadIncludedHostFacts(supabaseAdmin, engagement, now);
+      if (secondApproverRequired()) secondApprover = { editors, approver: adminId };
+      const facts = await loadIncludedHostFacts(supabaseAdmin, { ...engagement, window_start: windowStart, window_end: windowEnd }, now);
       if (facts.status !== "ok") return sendEngagementFailure(res, ROUTE, facts);
       includedHosts = facts.data;
       const contacts = await loadContacts(supabaseAdmin, id);
@@ -182,6 +206,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       body.to,
       {
         contractSignedAt: body.contract?.signedAt ?? engagement.contract_signed_at,
+        contractDocumentRef: body.contract?.documentRef ?? engagement.contract_document_ref,
         windowStart,
         windowEnd,
         roeSignedAt: body.roe?.signedAt ?? engagement.roe_signed_at,
@@ -197,13 +222,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(409).json({ error: "The engagement can't move to that state.", ...blockers[0], blockers, state: engagement.state });
     }
     changes.state = body.to;
-    if (body.to === "authorised") Object.assign(changes, { approved_by: adminId, approved_at: now.toISOString() });
+    if (body.to === "authorised") Object.assign(changes, { approved_by: adminId, approved_at: now.toISOString(), approved_version: changes.details_version ?? version });
     if (body.to === "in_window") changes.testing_started_at = now.toISOString();
     if (body.to === "reported") changes.testing_finished_at = now.toISOString();
     if (body.to === "closed") changes.closed_at = now.toISOString();
   }
 
-  const updated = await updateEngagement(supabaseAdmin, id, engagement.state, changes, checked);
+  const updated = await updateEngagement(supabaseAdmin, id, engagement.state, changes, version);
   if (updated.status !== "ok") return sendEngagementFailure(res, ROUTE, updated);
   if (!updated.data) return res.status(409).json({ error: CONFLICT });
 

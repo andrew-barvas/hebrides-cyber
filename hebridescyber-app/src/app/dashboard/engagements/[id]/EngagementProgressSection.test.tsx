@@ -114,6 +114,12 @@ describe("EngagementProgressSection", () => {
     expect(screen.getByRole("heading", { name: "Cloud account" })).toBeInTheDocument();
   });
 
+  it("names CVSS 4.0 for a finding scored with it", async () => {
+    data = progress({ findings: [{ ...FINDING, cvss_vector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N" }] });
+    show();
+    expect(await screen.findByText(/CVSS 4.0 9.3/)).toBeInTheDocument();
+  });
+
   it("shows confirmed findings with a score, and a withdrawn one's reason, until the report takes over", async () => {
     data = progress({ findings: [FINDING, { ...FINDING, id: "f2", title: "Gone", status: "withdrawn", withdrawn_reason: "Not a real problem", evidence: "", business_impact: "", remediation: "", cvss_vector: null }] });
     const first = show();

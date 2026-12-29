@@ -19,7 +19,7 @@ import { RiskDecisions } from "@/components/engagements/RiskDecisions";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminEngagementSummary, ContactKind, EngagementView, ScopeChanges, WindowProblem } from "@/lib/engagements";
 import { NEXT_STATE, SCOPE_REFUSAL_TEXT, SHA256, WINDOW_PROBLEM_TEXT, describeBlockers, describeRefusal, editedDates, fromLocalInput, parseHosts, passiveRunWarning, toLocalInput } from "@/lib/engagementAdmin";
-import { CONTACT_LABEL, STATE_LABEL, canStop, canTakeOut, formatWhen } from "@/lib/engagementStatus";
+import { CONTACT_LABEL, STATE_LABEL, STOP_EFFECT, canStop, canTakeOut, formatWhen } from "@/lib/engagementStatus";
 import type { EngagementTotals } from "@/lib/engagementTotals";
 import { cn } from "@/lib/utils";
 import { ApiError, apiFetch } from "../_shared";
@@ -306,12 +306,15 @@ function CreateForm({ token, customer, onCreated, onError }: { token: string; cu
 type ContactDraft = { kind: ContactKind; name: string; role: string; email: string; phone: string };
 type WindowDraft = { startsAt: string; endsAt: string };
 
+/** `detailsVersion`: which version of the details is on screen. Authorising names it, and is refused if they have changed since. */
+type AdminView = EngagementView & { detailsVersion: number | null };
+
 function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string; id: string; onChanged: () => void; onRepeated: (id: string, text: string, complete: boolean) => void }) {
-  const [view, setView] = useState<EngagementView | null>(null);
+  const [view, setView] = useState<AdminView | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
 
-  const fetchView = useCallback(() => apiFetch<EngagementView>(`/api/engagements/${id}`, token), [id, token]);
+  const fetchView = useCallback(() => apiFetch<AdminView>(`/api/engagements/${id}`, token), [id, token]);
   const load = useCallback(async () => setView(await fetchView()), [fetchView]);
 
   useEffect(() => {
@@ -415,11 +418,11 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
         next={next}
         busy={busy}
         unsaved={unsaved}
-        onMove={() => next && patch({ to: next }, `Moved to ${STATE_LABEL[next].title}.`)}
+        onMove={() => next && patch({ to: next, ...(next === "authorised" ? { version: view.detailsVersion ?? undefined } : {}) }, `Moved to ${STATE_LABEL[next].title}.`)}
         onStop={(reason) =>
           send(`/api/engagements/${id}/abort`, { method: "POST", body: JSON.stringify(reason ? { reason } : {}) }, (r) => {
             const n = (r as { authorisationsRevoked?: number }).authorisationsRevoked ?? 0;
-            return `Engagement stopped. ${n} authorisation${n === 1 ? " was" : "s were"} withdrawn. Anything still running stops within about half a minute.`;
+            return `Engagement stopped. ${n} authorisation${n === 1 ? " was" : "s were"} withdrawn. ${STOP_EFFECT}`;
           })
         }
       />
@@ -599,7 +602,7 @@ function ScopeSection({ view, editable, busy, send, id, token, onDirty, onTakenO
               <span className="font-mono">{h.host}</span>
               <span className={h.included ? "text-neon" : "text-cybermuted"}>{h.included ? "In scope" : h.takenOut ? `Taken out ${formatWhen(h.takenOut.at)}${h.takenOut.reason ? `: ${h.takenOut.reason}` : ""}` : "Excluded"}</span>
               {h.included && canTakeOut(view.engagement.state) && <TakeSystemOut engagementId={id} host={h.host} accessToken={token} onDone={onTakenOut} />}
-              {h.included && <span className="text-xs text-cybermuted">{h.authorization ? `Customer authorised ${formatWhen(h.authorization.authorized_at)}` : "Not yet authorised by the customer"}</span>}
+              {h.included && <span className="text-xs text-cybermuted">{h.authorization ? `Customer authorised ${formatWhen(h.authorization.authorized_at)}${editable && !h.authorization.coversTerms ? ", but the terms have widened since: ask them to authorise it again" : ""}` : "Not yet authorised by the customer"}</span>}
               {editable && (
                 <Button variant="ghost" size="sm" disabled={busy} onClick={() => send(`/api/engagements/${id}/scope`, { method: "POST", body: JSON.stringify({ remove: [h.host] }) }, scopeDone)} aria-label={`Remove ${h.host}`}>
                   Remove
@@ -709,7 +712,7 @@ function SignedSection({ view, editable, busy, patch, onDirty }: { view: Engagem
         <legend className="text-sm font-medium">Contract</legend>
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
-            <Label htmlFor="eng-contract-ref">Document reference (optional)</Label>
+            <Label htmlFor="eng-contract-ref">Contract reference (needed to authorise)</Label>
             <Input id="eng-contract-ref" value={contract.documentRef} onChange={(ev) => setContract({ ...contract, documentRef: ev.target.value })} className="w-64" />
           </div>
           <DateField id="eng-contract-at" label="Contract signed" value={contract.signedAt} onChange={(v) => setContract({ ...contract, signedAt: v })} disabled={!editable} />

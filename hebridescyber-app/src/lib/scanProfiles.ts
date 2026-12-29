@@ -206,6 +206,9 @@ export const PASSIVE_TOOLS: ReadonlySet<ExtendedToolName> = new Set<ExtendedTool
   "prowler",
 ]);
 
+/** Passive only in the modes isNonIntrusiveProfile() puts them in; under any other profile they send test input. */
+const ACTIVE_MODE_TOOLS: ReadonlySet<ExtendedToolName> = new Set<ExtendedToolName>(["nuclei", "zap", "deepTls"]);
+
 /** The tool map with everything that isn't passive forced off, while active testing is switched off. */
 export function applyActiveTestingSwitch(config: Record<ExtendedToolName, boolean>): Record<ExtendedToolName, boolean> {
   if (activeTestingEnabled()) return config;
@@ -306,6 +309,24 @@ export function resolveToolConfig(
 export function needsActiveTesting(tool: ExtendedToolName | null, profile: ScanProfile, bundleOverrides?: Partial<Record<ExtendedToolName, boolean>>): boolean {
   if (activeTestingEnabled() || isPassiveByDesign(profile)) return false;
   return chosenTools(profile, bundleOverrides)[tool ?? "nuclei"] && (tool === null || !PASSIVE_TOOLS.has(tool));
+}
+
+/** Would any of these tools, run under this profile, send test input? Never while active testing is off. */
+export function toolsSendTestInput(tools: readonly ExtendedToolName[], profile: ScanProfile): boolean {
+  if (!activeTestingEnabled()) return false;
+  return tools.some((t) => !PASSIVE_TOOLS.has(t) || (ACTIVE_MODE_TOOLS.has(t) && !isPassiveByDesign(profile)));
+}
+
+/**
+ * Would a scan with this configuration send test input? The worker holds one
+ * that would to the customer's engagements (engagementHold.ts). Any profile that
+ * isn't passive counts, since it re-proves findings whichever tools run; so does
+ * a passive one whose bundle adds an active tool.
+ */
+export function usesActiveTools(profile: ScanProfile, bundleOverrides?: Partial<Record<ExtendedToolName, boolean>>): boolean {
+  if (!isNonIntrusiveProfile(profile)) return true;
+  const chosen = chosenTools(profile, bundleOverrides);
+  return toolsSendTestInput(EXTENDED_TOOL_NAMES.filter((t) => chosen[t]), profile);
 }
 
 /** What the profile and bundle ask for, before the active-testing switch. */

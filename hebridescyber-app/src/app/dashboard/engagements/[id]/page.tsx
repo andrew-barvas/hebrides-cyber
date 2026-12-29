@@ -5,8 +5,9 @@
 // system's authorisation, and a stop button that is always there until the
 // engagement is closed. The stop calls POST /api/engagements/{id}/abort, which
 // withdraws every authorisation for the engagement in one transaction; the
-// worker gate then refuses any new test step, and the watchdog
-// (src/lib/offensiveWatchdog.ts) stops a step already running within one interval.
+// worker gate then refuses any new test, and the watchdog
+// (src/lib/offensiveWatchdog.ts) stops one already running within one interval.
+// Routine passive scans carry on: STOP_EFFECT says so wherever we describe a stop.
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { useAppSession } from "@/components/app-shell/AppShell";
@@ -20,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { CONTACT_LABEL, STATE_LABEL, authorisationEndsBeforeWindow, authorisationExpiryFor, canAuthorise, canStop, canTakeOut, formatWhen, testingAllowedNow } from "@/lib/engagementStatus";
+import { CONTACT_LABEL, STATE_LABEL, STOP_EFFECT, authorisationEndsBeforeWindow, authorisationExpiryFor, canAuthorise, canStop, canTakeOut, formatWhen, testingAllowedNow } from "@/lib/engagementStatus";
 import { readinessOpen } from "@/lib/engagementReadiness";
 import type { EngagementView } from "@/lib/engagements";
 import EngagementProgressSection from "./EngagementProgressSection";
@@ -59,39 +60,41 @@ export default function EngagementStatusPage() {
     if (!accessToken || !data) return;
     setBusy(true);
     setError(null);
+    // A dropped connection has to leave the button ready to press again.
     const r = await fetch(`/api/engagements/${data.engagement.id}/abort`, {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
       body: JSON.stringify(stopReason.trim() ? { reason: stopReason.trim() } : {}),
-    });
+    }).catch(() => null);
     setBusy(false);
-    if (r.ok) {
+    if (r?.ok) {
       const body = (await r.json()) as { authorisationsRevoked: number };
       setConfirmingStop(false);
-      setNotice(`Testing is stopped. ${body.authorisationsRevoked} authorisation${body.authorisationsRevoked === 1 ? " was" : "s were"} withdrawn. Anything still running stops within about half a minute, and nothing new starts.`);
+      setNotice(`Testing is stopped. ${body.authorisationsRevoked} authorisation${body.authorisationsRevoked === 1 ? " was" : "s were"} withdrawn. ${STOP_EFFECT}`);
       await load();
     } else {
-      setError("The stop didn't go through. Try again, and if it still fails, phone your emergency contact at Hebrides Cyber.");
+      setError("The stop didn't go through. Try again, and if it still fails, email admin@hebridescyber.co.uk with this engagement's reference.");
     }
   }
 
-  async function authorise(host: string, targetUrl: string) {
+  async function authorise(host: string, targetUrl: string, wording: string) {
     if (!accessToken || !data) return;
     setBusy(true);
     setError(null);
+    // A dropped connection mustn't leave the page busy: the stop button would stay disabled.
     const r = await fetch("/api/account/offensive-authorization", {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ targetUrl, acknowledge: true, engagementId: data.engagement.id, expiresAt: authorisationExpiryFor(data.engagement.expires_at, new Date()) }),
-    });
+      body: JSON.stringify({ targetUrl, acknowledge: true, engagementId: data.engagement.id, scope: wording, expiresAt: authorisationExpiryFor(data.engagement.expires_at, new Date()) }),
+    }).catch(() => null);
     setBusy(false);
     setAuthorising(null);
     setAcknowledged(false);
-    if (r.ok) {
+    if (r?.ok) {
       setNotice(`${host} is authorised for this engagement.`);
       await load();
     } else {
-      const body = (await r.json().catch(() => ({}))) as { error?: string };
+      const body = ((await r?.json().catch(() => null)) ?? {}) as { error?: string };
       setError(body.error ?? "Couldn't record the authorisation. Please try again.");
     }
   }
@@ -144,7 +147,7 @@ export default function EngagementStatusPage() {
           </CardHeader>
           <CardDescription>
             {canStop(engagement.state)
-              ? "If anything looks wrong, stop the engagement. Every authorisation for it is withdrawn at once, anything running stops within about half a minute, and nothing new starts. Restarting needs a new authorisation."
+              ? `If anything looks wrong, stop the engagement. Every authorisation for it is withdrawn at once. ${STOP_EFFECT} Testing again needs a new engagement.`
               : engagement.state === "closed"
                 ? "This engagement can no longer run any test, except a retest you ask for. You can cancel one of those at any time before it is done."
                 : "This engagement can no longer run any test."}
@@ -163,7 +166,7 @@ export default function EngagementStatusPage() {
                   <Textarea id="stop-reason" maxLength={500} value={stopReason} onChange={(e) => setStopReason(e.target.value)} placeholder="For example: the site is slow" />
                   <div className="flex flex-wrap gap-2">
                     <Button variant="danger" disabled={busy} onClick={stop}>
-                      {busy ? "Stopping…" : "Yes, stop all testing"}
+                      {busy ? "Stopping…" : "Yes, stop testing"}
                     </Button>
                     <Button variant="ghost" disabled={busy} onClick={() => setConfirmingStop(false)}>
                       Cancel
@@ -260,7 +263,7 @@ export default function EngagementStatusPage() {
 
       <section className="mt-6 space-y-2">
         <h2 className="text-lg font-semibold">In scope</h2>
-        <p className="text-sm text-cybermuted">Only these systems are tested. Anything not listed is never touched, and the platform enforces that.</p>
+        <p className="text-sm text-cybermuted">Only these systems are tested. Anything not listed is left out of the test. Routine scans of your sites are separate.</p>
         {tooEarlyToAuthorise && (
           <Alert variant="warning">An authorisation lasts at most 30 days, and one signed today would end before the testing window does. Sign within 30 days of the window&apos;s end.</Alert>
         )}
@@ -269,21 +272,24 @@ export default function EngagementStatusPage() {
           {included.map((s) => (
             <li key={s.host} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
               <span className="font-mono">{s.host}</span>
-              {s.authorization ? (
+              {s.authorization && !s.authorization.coversTerms && canAuthorise(engagement.state) && (
+                <p className="w-full text-xs text-warning">The terms have changed since you authorised this: testing may now run at other times, or a system that was left out no longer is. Read the new terms and authorise it again.</p>
+              )}
+              {s.authorization && (s.authorization.coversTerms || !canAuthorise(engagement.state)) ? (
                 <span className="text-neon">Authorised until {formatWhen(s.authorization.expires_at)}</span>
               ) : canAuthorise(engagement.state) ? (
                 s.targetUrls.length === 0 ? (
                   <span className="text-cybermuted">Add {s.host} as a monitored site first, then authorise it here.</span>
+                ) : !s.consentWording ? (
+                  <span className="text-cybermuted">You can authorise this once the testing window is set.</span>
                 ) : authorising === s.host ? (
                   <span className="flex flex-col items-end gap-2">
                     <label className="flex max-w-md items-start gap-2 text-xs">
                       <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
-                      <span>
-                        I own {s.host} or am authorised to commission this test, and I authorise Hebrides Cyber to send real test traffic to it under engagement {engagement.reference}, within the agreed scope and window.
-                      </span>
+                      <span className="min-w-0 break-words">{s.consentWording}</span>
                     </label>
                     <span className="flex gap-2">
-                      <Button size="sm" disabled={!acknowledged || busy} onClick={() => authorise(s.host, s.targetUrls[0])}>
+                      <Button size="sm" disabled={!acknowledged || busy} onClick={() => authorise(s.host, s.targetUrls[0], s.consentWording ?? "")}>
                         Authorise
                       </Button>
                       <Button size="sm" variant="ghost" onClick={() => setAuthorising(null)}>

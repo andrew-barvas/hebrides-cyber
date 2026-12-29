@@ -9,7 +9,7 @@
 //   an id that isn't theirs is null, like one that doesn't exist.
 // - A failed read is a failure, never an empty list.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { scoreCvss31 } from "./cvss";
+import { scoreCvss } from "./cvss";
 import { areaName, listOf } from "./engagementCoverage";
 import { loadFixDates } from "./engagementFixDates";
 import { loadCoverage, type Loaded } from "./engagementProgress";
@@ -38,7 +38,7 @@ export type ApiEngagementFinding = {
   host: string;
   title: string;
   severity: FindingSeverity;
-  cvss: { version: "3.1"; score: number; vector: string } | null;
+  cvss: { version: "3.1" | "4.0"; score: number; vector: string } | null;
   area: { id: string; name: string } | null;
   /** fixed only when a retest showed it and no scan has seen it since. */
   status: "open" | "fixed";
@@ -145,14 +145,14 @@ export async function loadApiFindings(admin: SupabaseClient, owner: string, id: 
     const d = details.get(f.id);
     // Published, or taken back, between the two reads. Half an answer would look whole.
     if (!d) return { ok: false, error: { message: "the engagement's findings changed while they were being read" } };
-    const cvss = d.cvss_vector ? scoreCvss31(d.cvss_vector) : null;
+    const cvss = d.cvss_vector ? scoreCvss(d.cvss_vector) : null;
     const area = areaOf.get(`${d.host} ${d.check_id}`) ?? null;
     const name = areaName(area);
     out.push({
       host: f.host,
       title: f.title,
       severity: f.severity,
-      cvss: cvss ? { version: "3.1", score: cvss.score, vector: cvss.vector } : null,
+      cvss: cvss ? { version: cvss.version, score: cvss.score, vector: cvss.vector } : null,
       area: area && name ? { id: area, name } : null,
       status: f.fixed ? "fixed" : "open",
       fix_by: f.agreed?.dueOn ?? null,

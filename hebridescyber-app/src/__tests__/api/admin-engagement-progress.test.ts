@@ -3,10 +3,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
-import { fakeDb } from "@/__tests__/helpers/fakeDb";
+import { addEngagementFunctions } from "@/__tests__/helpers/engagementFunctions";
+import { fakeDb, type FakeDb } from "@/__tests__/helpers/fakeDb";
 
 const h = vi.hoisted(() => ({ requireAdmin: vi.fn(), audit: vi.fn(), db: { current: null as unknown } }));
-vi.mock("@/lib/adminAuth", () => ({ requireAdmin: h.requireAdmin, supabaseAdmin: { from: (t: string) => (h.db.current as { from: (t: string) => unknown }).from(t) } }));
+vi.mock("@/lib/adminAuth", () => ({ requireAdmin: h.requireAdmin, supabaseAdmin: { from: (t: string) => (h.db.current as FakeDb).from(t), rpc: (name: string, args: Record<string, unknown>) => (h.db.current as FakeDb).rpc(name, args) } }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: h.audit }));
 
 import handler from "@/pages/api/admin/engagement-progress";
@@ -33,6 +34,7 @@ beforeEach(() => {
     },
     { engagement_findings: { status: "draft" }, engagement_activity: { shared_at: null } },
   );
+  addEngagementFunctions(db.functions, (t) => (db.tables[t] ??= []));
   h.db.current = db;
 });
 
@@ -138,9 +140,33 @@ describe("lists of test areas", () => {
     expect((await lists("api")).status).toBe(200);
   });
 
+  it("records who changed the lists, since they are part of the report", async () => {
+    const save = vi.spyOn(db.functions, "set_coverage_lists");
+    await lists("web", "api");
+    expect(save).toHaveBeenCalledWith({ p_engagement_id: EID, p_lists: ["web", "api"], p_by: "admin-1" });
+  });
+
+  it("changes nothing while the report is being saved or has just been published", async () => {
+    db.failing.set_coverage_lists = { code: "55000", message: "busy" };
+    const r = await lists("web", "api");
+    expect(r.status).toBe(409);
+    expect(r.json.error).toMatch(/report/);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
   it("is fixed once the report is published", async () => {
     db.tables.engagement_reports = [{ id: "r1", engagement_id: EID, status: "published" }];
     expect((await lists("api")).status).toBe(409);
+  });
+
+  it("changes no test area while the report is being saved or has just been published", async () => {
+    // Read normally, refused by the trigger on the write.
+    const from = db.from;
+    db.from = (t) => ({ ...from(t), ...(t === "engagement_coverage" ? { upsert: async () => ({ data: null, error: { code: "55000", message: "busy" } }) } : {}) });
+    const r = await post("coverage", { areas: [{ area: "ATHN", status: "done" }] });
+    expect(r.status).toBe(409);
+    expect(r.json.error).toMatch(/report/);
+    expect(h.audit).not.toHaveBeenCalled();
   });
 
   it("answers a read that failed", async () => {
@@ -254,6 +280,26 @@ describe("findings", () => {
     expect((await post("add_finding", { finding: { ...FINDING, evidence: "The password is Winter2026!" } })).json.error).toMatch(/Passwords and keys/);
     expect((await post("edit_finding", { findingId: FID, changes: { evidence: "api_key=9f8e7d6c5b" } })).status).toBe(400);
     expect(JSON.stringify(db.tables)).not.toMatch(/Winter2026|9f8e7d/);
+  });
+
+  it("refuses a password in the reason a finding is withdrawn, which the customer reads", async () => {
+    await post("edit_finding", { findingId: FID, status: "confirmed" });
+    const r = await post("edit_finding", { findingId: FID, status: "withdrawn", withdrawnReason: "Not real: password is Winter2026!" });
+    expect(r.status).toBe(400);
+    expect(r.json.error).toMatch(/Passwords and keys/);
+    expect(db.tables.engagement_findings[0]).toMatchObject({ status: "confirmed", withdrawn_reason: null });
+  });
+
+  it("refuses a password in any coverage note, saving none of them", async () => {
+    const r = await post("coverage", { areas: [{ area: "ATHN", status: "done" }, { area: "APIT", status: "not_applicable", note: "api_key=9f8e7d6c5b" }] });
+    expect(r.status).toBe(400);
+    expect(r.json.error).toMatch(/Passwords and keys/);
+    expect(db.tables.engagement_coverage ?? []).toEqual([]);
+  });
+
+  it("keeps a CVSS 4.0 vector", async () => {
+    expect((await post("add_finding", { finding: { ...FINDING, cvssVector: "cvss:4.0/av:n/ac:l/at:n/pr:n/ui:n/vc:h/vi:h/va:h/sc:n/si:n/sa:n" } })).status).toBe(201);
+    expect(db.tables.engagement_findings.at(-1)).toMatchObject({ cvss_vector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N" });
   });
 
   it("refuses a CVSS vector it can't score", async () => {

@@ -6,7 +6,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { loadScopeChoices } from "@/lib/engagementScopeChoices";
-import { applyScopeChanges, loadEngagement, markDetailsChanged, sendEngagementFailure } from "@/lib/engagements";
+import { applyScopeChanges, loadEngagement, sendEngagementFailure } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { parseBody } from "@/lib/validate";
 
@@ -49,10 +49,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (loaded.data.state !== "booked" && loaded.data.state !== "scoped") {
     return res.status(409).json({ error: "Scope can't change once an engagement is authorised.", state: loaded.data.state });
   }
-
-  const marked = await markDetailsChanged(supabaseAdmin, loaded.data, adminId);
-  if (marked.status !== "ok") return sendEngagementFailure(res, ROUTE, marked);
-  if (!marked.data) return res.status(409).json({ error: "The engagement changed while this request was running. Reload and try again." });
 
   const result = await applyScopeChanges(supabaseAdmin, loaded.data, adminId, body);
   if (result.status !== "ok") return sendEngagementFailure(res, ROUTE, result);

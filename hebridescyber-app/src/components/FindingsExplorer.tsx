@@ -11,22 +11,24 @@
 //
 // Types only from findingsView.ts / estatePriority.ts: their loaders are server code.
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Download, ShieldCheck } from "lucide-react";
+import { Download, Search, ShieldCheck } from "lucide-react";
 import { ExploitabilityChip, ExploitabilityPanel } from "@/components/ExploitabilityDetails";
 import { FindingWorkPanel, SeverityBadge, StatusBadge } from "@/components/FindingWorkflow";
 import { Alert } from "@/components/ui/alert";
+import RecheckFinding from "@/components/RecheckFinding";
 import { ReviewDateField, canHaveReviewDate } from "@/components/ReviewDateField";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Label } from "@/components/ui/input";
+import { Input, Label } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { SNOOZE_PRESET_DAYS, TRIAGE_BULK_MAX, TRIAGE_REASON_MAX, TRIAGE_REASON_MIN, TRIAGE_STATE_LABELS, reasonLength } from "@/lib/findingTriage";
 import { SavedViews, savedKey, type ViewKey } from "@/components/SavedViews";
 import type { Priority } from "@/lib/estatePriority";
-import { EMPTY_FINDING_FILTERS, STARTER_FINDING_VIEWS, type FindingViewFilters, type FindingViewSpec, type SavedFindingView } from "@/lib/findingViewSpec";
+import { rightsFor } from "@/lib/accountRights";
+import { EMPTY_FINDING_FILTERS, SEARCH_MAX, STARTER_FINDING_VIEWS, type FindingViewFilters, type FindingViewSpec, type SavedFindingView } from "@/lib/findingViewSpec";
 import type { Facets, FindingGroup, FindingRow, FindingSeverity } from "@/lib/findingsView";
 import { FINDING_STATUS_LABELS, WORK_STATUSES, isWorkStatus } from "@/lib/findingStatus";
 import { callApi, withAccount } from "@/components/threatWatch/api";
@@ -77,11 +79,17 @@ type Account = { ownerId: string; email: string | null; role: string; own: boole
 const ReadOnlyContext = createContext(false);
 
 /** What a finding's "Status and comments" panel needs from the Explorer. */
-const WorkflowContext = createContext<{ account: string; workAvailable: boolean; reload: (message: string) => void }>({
-  account: "",
-  workAvailable: false,
-  reload: () => {},
-});
+const WorkflowContext = createContext<{
+  account: string;
+  workAvailable: boolean;
+  /** Change its status. */
+  canAct: boolean;
+  canRecheck: boolean;
+  /** Empty when there's nobody else to give it to, or this isn't the caller's to assign. */
+  people: Assignee[];
+  assign: (rows: FindingRow[], assigneeId: string | null) => void;
+  reload: (message: string) => void;
+}>({ account: "", workAvailable: false, canAct: false, canRecheck: false, people: [], assign: () => {}, reload: () => {} });
 const assigneeLabel = (a: Assignee) => `${a.email ?? "Unknown user"}${a.role === "owner" ? " (you)" : ""}`;
 
 const SEVERITY_OPTIONS: ReadonlyArray<{ value: "" | FindingSeverity; label: string }> = [
@@ -125,6 +133,7 @@ function buildQuery(filters: Filters, view: ViewMode, page: number, format?: "cs
   if (filters.minAgeDays) p.set("minAgeDays", filters.minAgeDays);
   if (filters.assignee) p.set("assignee", filters.assignee);
   if (filters.status) p.set("status", filters.status);
+  if (filters.search.trim()) p.set("q", filters.search.trim());
   if (view === "priority") p.set("sort", "priority");
   if (format) {
     p.set("format", format);
@@ -165,6 +174,45 @@ function FilterSelect({
   );
 }
 
+/** Asks for the words once typing stops, or at once on Enter. */
+function SearchBox({ value, onSearch }: { value: string; onSearch: (words: string) => void }) {
+  const id = useId();
+  const [text, setText] = useState(value);
+  // Changed from outside: a saved view was opened, or the filters were reset.
+  const [last, setLast] = useState(value);
+  if (value !== last) {
+    setLast(value);
+    if (value !== text.trim()) setText(value);
+  }
+  const search = useRef(onSearch);
+  useEffect(() => {
+    search.current = onSearch;
+  });
+  useEffect(() => {
+    const words = text.trim();
+    if (words === value) return;
+    const timer = setTimeout(() => search.current(words), 350);
+    return () => clearTimeout(timer);
+  }, [text, value]);
+
+  return (
+    <form
+      role="search"
+      className="space-y-1.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (text.trim() !== value) onSearch(text.trim());
+      }}
+    >
+      <Label htmlFor={id}>Search findings</Label>
+      <div className="relative">
+        <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-cybermuted" />
+        <Input id={id} type="search" value={text} maxLength={SEARCH_MAX} onChange={(e) => setText(e.target.value)} placeholder="Problem, site or CVE number" className="pl-9 max-md:h-11" />
+      </div>
+    </form>
+  );
+}
+
 function Flags({ row }: { row: Pick<FindingRow, "knownExploited" | "ransomware" | "epss"> }) {
   return (
     <>
@@ -199,6 +247,8 @@ function FindingLine({
   const readOnly = useContext(ReadOnlyContext);
   const workflow = useContext(WorkflowContext);
   const status = row.status ?? "open";
+  const canAssign = workflow.people.length > 0;
+  const about = `${row.title} on ${row.host}`;
   return (
     <li className="flex items-start gap-3 py-2">
       {!readOnly && (
@@ -237,15 +287,8 @@ function FindingLine({
           {isWorkStatus(status) && row.stillDetected && (
             <span className="rounded-sm border border-warning/40 px-1.5 py-0.5 text-[11px] text-warning">Still detected</span>
           )}
-          {row.assignee && (
+          {row.assignee && !canAssign && (
             <span className="rounded-sm border border-cyberborder px-1.5 py-0.5 text-[11px] text-cybertext/80">Assigned to {row.assignee.email ?? "a team member"}</span>
-          )}
-          {workflow.workAvailable && (
-            <Button variant="ghost" size="sm" aria-expanded={workOpen} aria-controls={`${id}-work`} onClick={() => setWorkOpen((v) => !v)}>
-              {workOpen ? "Hide status and comments" : "Status and comments"}
-              {" "}
-              <span className="sr-only">for {row.title} on {row.host}</span>
-            </Button>
           )}
         </div>
         <p className="break-all text-xs text-cybermuted">
@@ -263,6 +306,33 @@ function FindingLine({
         </p>
         {row.priority && <p className="text-xs text-cybertext/80">Why here: {row.priority.reason}</p>}
         {row.triage && <p className="text-xs text-cybermuted">Reason: {row.triage.reason}</p>}
+        <div className="flex flex-wrap items-center gap-2 pt-1 empty:hidden">
+          {canAssign && (
+            <select
+              aria-label={`Assign ${about}`}
+              className={cn(SELECT_CLASS, "h-8 w-auto max-w-56 text-xs max-md:h-11")}
+              value={row.assignee?.id ?? ""}
+              onChange={(e) => workflow.assign([row], e.target.value || null)}
+            >
+              <option value="">Nobody assigned</option>
+              {workflow.people.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {assigneeLabel(a)}
+                </option>
+              ))}
+            </select>
+          )}
+          {workflow.workAvailable && (
+            <Button variant="secondary" size="sm" className="max-md:h-11" aria-expanded={workOpen} aria-controls={`${id}-work`} onClick={() => setWorkOpen((v) => !v)}>
+              {workOpen ? "Hide status and comments" : "Status and comments"}
+              {" "}
+              <span className="sr-only">for {about}</span>
+            </Button>
+          )}
+          {workflow.canRecheck && token && row.seenScanId && !row.triage && (
+            <RecheckFinding scanId={row.seenScanId} token={token} checkId={row.checkId} by={row.recheckBy} of={about} inList />
+          )}
+        </div>
         {whyOpen && row.scanId && <ExploitabilityPanel id={`${id}-why`} token={token} scanId={row.scanId} checkId={row.checkId} />}
         {workOpen && (
           <FindingWorkPanel
@@ -272,7 +342,7 @@ function FindingLine({
             finding={{ host: row.host, checkId: row.checkId, title: row.title, status }}
             since={row.statusSince ?? null}
             stillDetected={row.stillDetected === true}
-            canAct={!readOnly}
+            canAct={workflow.canAct}
             onMoved={(item) => workflow.reload(`${row.title} on ${row.host}: moved to ${FINDING_STATUS_LABELS[item.status]}.`)}
           />
         )}
@@ -519,7 +589,7 @@ export default function FindingsExplorer({
   }, [loading, data]);
   // Keyed by account, so switching accounts never shows the last one's people.
   const [assigneesFor, setAssigneesFor] = useState<{ account: string; list: Assignee[] }>({ account: "", list: [] });
-  const assignees = assigneesFor.account === account ? assigneesFor.list : [];
+  const assignees = useMemo(() => (assigneesFor.account === account ? assigneesFor.list : []), [assigneesFor, account]);
 
   // Who findings can be assigned to (the owner and their team). Empty when
   // the server hasn't got migration 078, which hides the controls.
@@ -657,9 +727,8 @@ export default function FindingsExplorer({
     }
   }
 
-  async function applyAssign(assigneeId: string | null) {
+  const assignRows = useCallback(async (rows: FindingRow[], assigneeId: string | null) => {
     if (!token) return;
-    const rows = [...selected].map((k) => byKey.get(k)).filter((r): r is FindingRow => Boolean(r));
     setBulk({ kind: "saving" });
     try {
       for (let i = 0; i < rows.length; i += TRIAGE_BULK_MAX) {
@@ -673,18 +742,19 @@ export default function FindingsExplorer({
         if (!res.ok) throw new Error(body.error ?? "Could not assign the findings");
       }
       const who = assigneeId ? assignees.find((a) => a.id === assigneeId) : null;
-      setSelected(new Set());
+      setSelected((prev) => new Set([...prev].filter((key) => !rows.some((r) => r.key === key))));
       setBulk({
         kind: "done",
         message: who
           ? `${rows.length} finding${rows.length === 1 ? "" : "s"} assigned to ${who.email ?? "a team member"}.`
           : `${rows.length} finding${rows.length === 1 ? "" : "s"} unassigned.`,
       });
+      focusAfterReload.current = true;
       setReloads((n) => n + 1);
     } catch (err) {
       setBulk({ kind: "error", message: (err as Error).message });
     }
-  }
+  }, [token, assignees]);
 
   async function exportCsv() {
     if (!token) return;
@@ -708,17 +778,24 @@ export default function FindingsExplorer({
   const readOnly = Boolean(data?.readOnly);
   const viewing = account ? accounts.find((a) => a.ownerId === account) : null;
   const workAvailable = data?.workAvailable === true;
+  // On a team's account, only what the role allows, and nothing until it's known.
+  const role = account ? (viewing ? (viewing.own ? "owner" : viewing.role) : null) : "owner";
+  const { triage: canAct, retest: canRecheck } = rightsFor(role);
   const workflowValue = useMemo(
     () => ({
       account,
       workAvailable,
+      canAct,
+      canRecheck,
+      people: readOnly || role !== "owner" || assignees.length < 2 ? [] : assignees,
+      assign: (rows: FindingRow[], assigneeId: string | null) => void assignRows(rows, assigneeId),
       reload: (message: string) => {
         setBulk({ kind: "done", message });
         focusAfterReload.current = true;
         setReloads((n) => n + 1);
       },
     }),
-    [account, workAvailable]
+    [account, workAvailable, canAct, canRecheck, readOnly, role, assignees, assignRows]
   );
 
   function switchAccount(value: string) {
@@ -753,7 +830,8 @@ export default function FindingsExplorer({
       )}
       {readOnly && (
         <Alert>
-          You&apos;re viewing {viewing?.email ?? "a team owner"}&apos;s findings as a team member. Only they can triage or assign them.
+          You&apos;re viewing {viewing?.email ?? "a team owner"}&apos;s findings as a team member.{" "}
+          {canAct ? "You can change a finding's status, comment and check whether it's fixed. Only they can assign findings or change many at once." : "Only they can change them."}
         </Alert>
       )}
       {token && (
@@ -776,6 +854,7 @@ export default function FindingsExplorer({
         />
       )}
       <section aria-label="Filters" className="space-y-3">
+        <SearchBox value={filters.search} onSearch={(words) => updateFilter("search", words)} />
         <div className="flex flex-wrap gap-3">
           <FilterSelect
             label="Site"
@@ -904,10 +983,12 @@ export default function FindingsExplorer({
       {exportError && <Alert variant="danger">{exportError}</Alert>}
       <div ref={announceRef} tabIndex={-1} className="outline-hidden">
         {bulk.kind === "done" && <Alert variant="success">{bulk.message}</Alert>}
+        {/* With findings selected, the bar at the bottom says it. */}
+        {bulk.kind === "error" && selected.size === 0 && <Alert variant="danger">{bulk.message}</Alert>}
       </div>
       {data && !data.detailComplete && (
         <Alert variant="warning" title="Some detail is missing">
-          Exploit data (KEV / EPSS) couldn&apos;t be read from your latest scans, so those filters may miss findings.
+          Exploit data (KEV / EPSS) couldn&apos;t be read from your latest scans, so those filters, and a search for a CVE number, may miss findings.
         </Alert>
       )}
       {data?.sort === "priority" && data.priorityComplete === false && (
@@ -1003,7 +1084,7 @@ export default function FindingsExplorer({
           onApply={applyBulk}
           onClear={() => setSelected(new Set())}
           assignees={assignees}
-          onAssign={applyAssign}
+          onAssign={(who) => void assignRows([...selected].map((k) => byKey.get(k)).filter((r): r is FindingRow => Boolean(r)), who)}
         />
       )}
     </div>

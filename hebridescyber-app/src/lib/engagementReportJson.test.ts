@@ -21,6 +21,8 @@ describe("engagementReportJson", () => {
     expect(out.findings.map((f) => f.title)).toEqual(["Missing HSTS", "Second"]);
     expect(out.findings[0].cvss).toMatchObject({ version: "3.1", score: 9.8 });
     expect(out.findings[1].cvss).toBeNull();
+    const four = "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N";
+    expect(engagementReportJson(input({ items: [item({ cvss_vector: four })] })).findings[0].cvss).toEqual({ version: "4.0", score: 9.3, vector: four });
     expect(out.findings[0].retest).toEqual({ status: "fixed", tested_at: "2026-12-20", note: "Header present" });
     expect(out.coverage).toHaveLength(12);
     expect(out.coverage![0]).toMatchObject({ list: "web", area: "INFO", tests: null });

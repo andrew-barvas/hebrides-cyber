@@ -9,6 +9,7 @@ vi.mock("../_shared", async (original) => ({ ...(await original<typeof import(".
 
 const FINDING = { id: "f1", source: "scan", host: "a.example", check_id: "x", area: null, severity: "high", cvss_vector: null, title: "Old software", evidence: "", business_impact: "", remediation: "", attack_refs: [], status: "draft", withdrawn_reason: null, scan_id: null, found_at: "2026-12-02T09:00:00Z", confirmed_at: null, updated_at: "1" };
 const ENTRY = { id: "a1", host: "a.example", area: null, kind: "automated", description: "Automated checks", source_ip: null, started_at: "2026-12-02T09:00:00Z", ended_at: null, shared_at: null, response: null, noticed_at: null, response_note: "", responded_at: null };
+const READY = [{ id: "ready:sql", title: "Database queries can be changed", severity: "critical", area: "INPV", cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", business_impact: "Data could be read.", remediation: "Use fixed queries." }];
 const ENTRY_KEPT = { id: "l1", title: "Weak lock-out", severity: "low", area: "ATHN", cvss_vector: null, business_impact: "Guessing works.", remediation: "Lock it." };
 let findings: object[];
 let library: object[];
@@ -16,7 +17,7 @@ let library: object[];
 beforeEach(() => {
   findings = [FINDING];
   library = [ENTRY_KEPT];
-  apiFetch.mockReset().mockImplementation(async (url: string, _token: string, init?: RequestInit) => (init ? { added: 1, shared: 1 } : url === "/api/admin/finding-library" ? { entries: library } : url.startsWith("/api/admin/engagement-checklist") ? { tests: [] } : { coverage: fullCoverage([]), lists: ["web"], findings, activity: [ENTRY], defence: summariseDefence([]) }));
+  apiFetch.mockReset().mockImplementation(async (url: string, _token: string, init?: RequestInit) => (init ? { added: 1, shared: 1 } : url === "/api/admin/finding-library" ? { entries: library, ready: READY } : url.startsWith("/api/admin/engagement-checklist") ? { tests: [] } : { coverage: fullCoverage([]), lists: ["web"], findings, activity: [ENTRY], defence: summariseDefence([]) }));
 });
 
 const show = (state: "in_window" | "scoped" = "in_window") => render(<EngagementProgressPanel engagementId="e1" state={state} hosts={["a.example"]} token="t" />);
@@ -64,6 +65,27 @@ describe("EngagementProgressPanel", () => {
     fireEvent.change(document.getElementById("new-finding-library")!, { target: { value: "l1" } });
     fireEvent.click(screen.getByRole("button", { name: "Add as draft" }));
     await waitFor(() => expect(sent()).toEqual({ engagementId: "e1", action: "add_finding", finding: { host: "a.example", title: "Weak lock-out", severity: "low", area: "ATHN", cvssVector: null, evidence: "Seen it", businessImpact: "Guessing works.", remediation: "Lock it." } }));
+  });
+
+  it("offers ready-made wording apart from our own, which can't be deleted", async () => {
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a finding by hand" }));
+    const picker = document.getElementById("new-finding-library")!;
+    expect([...picker.querySelectorAll("optgroup")].map((g) => [g.label, g.textContent])).toEqual([["Saved by us", "[low] Weak lock-out"], ["Ready-made", "[critical] Database queries can be changed"]]);
+    expect(screen.queryByRole("button", { name: /Delete Database queries/ })).toBeNull();
+    expect(screen.queryByText(/a starting point/)).toBeNull();
+    fireEvent.change(picker, { target: { value: "ready:sql" } });
+    expect(document.getElementById("new-finding-title")).toHaveValue("Database queries can be changed");
+    expect(screen.getByText(/a starting point/)).toBeInTheDocument();
+    expect(screen.getByText("CVSS 3.1 base score 9.8 (critical)")).toBeInTheDocument();
+  });
+
+  it("offers ready-made wording when nothing has been saved yet", async () => {
+    library = [];
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a finding by hand" }));
+    expect(document.getElementById("new-finding-library")).toHaveTextContent("[critical] Database queries can be changed");
+    expect(screen.queryByText(/Finding library \(/)).toBeNull();
   });
 
   it("saves wording to the library with the customer taken out, once someone has read it", async () => {
@@ -122,7 +144,10 @@ describe("EngagementProgressPanel", () => {
     fireEvent.change(screen.getByLabelText(/CVSS/), { target: { value: "CVSS:3.1/AV:N" } });
     expect(add).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/CVSS/), { target: { value: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" } });
-    expect(screen.getByText("Base score 9.8 (critical)")).toBeInTheDocument();
+    expect(screen.getByText("CVSS 3.1 base score 9.8 (critical)")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/CVSS/), { target: { value: "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N" } });
+    expect(screen.getByText("CVSS 4.0 base score 9.3 (critical)")).toBeInTheDocument();
+    expect(add).toBeEnabled();
     fireEvent.click(add);
     await waitFor(() => expect(sent()).toMatchObject({ action: "add_finding", finding: { host: "a.example", title: "Weak lock-out", severity: "medium" } }));
   });

@@ -130,7 +130,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
         windowStart: at(-0.05),
         windowEnd: at(2),
         expiresAt: at(3),
-        contract: { signedAt: at(-1), signedByName: "Pat Customer", signedByRole: "Director" },
+        contract: { signedAt: at(-1), signedByName: "Pat Customer", signedByRole: "Director", documentRef: "Contracts/rehearsal.pdf" },
         roe: { documentRef: "ROE v1", signedAt: at(-1), signedByName: "Pat Customer", signedByRole: "Director" },
       },
     });
@@ -138,16 +138,36 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
     await call(ANALYST, "PUT", "engagements/[id]/windows", { query, body: { windows: [{ startsAt: at(-0.04), endsAt: at(1) }] } });
     await call(ANALYST, "PATCH", "engagements/[id]/index", { query, body: { to: "scoped" } });
 
+    type Shown = { detailsVersion: number; scope: Array<{ host: string; consentWording: string; authorization: { coversTerms: boolean } | null }> };
+    const shown = async (who: string) => call<Shown>(who, "GET", "engagements/[id]/index", { query });
+    const refused = async (who: string, version: number) => (await call<{ blockers?: Array<{ reason: string }>; error: string }>(who, "PATCH", "engagements/[id]/index", { query, body: { to: "authorised", version }, expect: 409 }));
+    /** The customer reads the wording on their page and agrees to exactly that. */
+    const sign = async (wording?: string, expected = 200) => {
+      const scope = wording ?? (await shown(CUSTOMER)).scope.find((s) => s.host === host)!.consentWording;
+      return call(CUSTOMER, "POST", "account/offensive-authorization", { body: { targetUrl: `https://${host}`, acknowledge: true, expiresAt: at(20), engagementId: id, scope }, expect: expected });
+    };
+
     // The customer hasn't authorised it yet, so nobody can move it on.
-    const early = await call<{ blockers: Array<{ reason: string }> }>(APPROVER, "PATCH", "engagements/[id]/index", { query, body: { to: "authorised" }, expect: 409 });
-    expect(early.blockers.map((b) => b.reason)).toEqual(["authorization_missing"]);
-    await call(CUSTOMER, "POST", "account/offensive-authorization", { body: { targetUrl: `https://${host}`, acknowledge: true, expiresAt: at(20), engagementId: id } });
+    const { detailsVersion } = await shown(APPROVER);
+    expect((await refused(APPROVER, detailsVersion)).blockers?.map((b) => b.reason)).toEqual(["authorization_missing"]);
+    // Only our wording for these terms counts, never the caller's own.
+    await sign("Test whatever you like", 409);
+    await sign();
+
+    // More testing time than they agreed to: signed again, and what was read before no longer approves.
+    await call(ANALYST, "PUT", "engagements/[id]/windows", { query, body: { windows: [{ startsAt: at(-0.04), endsAt: at(1.5) }] } });
+    expect((await refused(APPROVER, detailsVersion)).error).toMatch(/changed since you opened it/);
+    const { detailsVersion: version, scope } = await shown(APPROVER);
+    expect(scope.find((s) => s.host === host)?.authorization).toMatchObject({ coversTerms: false });
+    expect((await refused(APPROVER, version)).blockers?.map((b) => b.reason)).toEqual(["consent_out_of_date"]);
+    await sign();
+    expect(await row("select agreed ->> 'windowStart' is not null as kept from offensive_scan_authorizations where engagement_id = $1 and revoked_at is null", [id])).toEqual({ kept: true });
 
     // Whoever set it up can't also approve it.
-    const own = await call<{ blockers: Array<{ reason: string }> }>(ANALYST, "PATCH", "engagements/[id]/index", { query, body: { to: "authorised" }, expect: 409 });
-    expect(own.blockers.map((b) => b.reason)).toEqual(["second_approver_needed"]);
+    expect((await refused(ANALYST, version)).blockers?.map((b) => b.reason)).toEqual(["second_approver_needed"]);
     expect((await evaluateOffensiveGate(client, CUSTOMER, `https://${host}`)).allowed).toBe(false);
-    await call(APPROVER, "PATCH", "engagements/[id]/index", { query, body: { to: "authorised" } });
+    await call(APPROVER, "PATCH", "engagements/[id]/index", { query, body: { to: "authorised", version } });
+    expect(await row("select approved_by, approved_version = details_version as same from engagements where id = $1", [id])).toEqual({ approved_by: APPROVER, same: true });
     await call(ANALYST, "PATCH", "engagements/[id]/index", { query, body: { to: "in_window" } });
   }
 
@@ -396,10 +416,13 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
 
     it("nothing can start again: the gate refuses, the sign-in is erased and the engagement can't be reopened", async () => {
       expect(await engagementState(id)).toBe("aborted");
-      expect((await evaluateOffensiveGate(client, CUSTOMER, `https://${SECOND_HOST}`)).allowed).toBe(false);
+      // The stop is the reason, though it also withdrew the authorisation: the worker ends the job for one and not the other.
+      expect(await evaluateOffensiveGate(client, CUSTOMER, `https://${SECOND_HOST}`)).toEqual({ allowed: false, reason: "engagement_stopped", engagementId: id });
       expect((await row<{ live: string }>("select count(*) as live from engagement_secrets where engagement_id = $1 and erased_at is null", [id])).live).toBe("0");
       await call(APPROVER, "PATCH", "engagements/[id]/index", { query: { id }, body: { to: "in_window" }, expect: 409 });
       await call(CUSTOMER, "POST", "account/offensive-authorization", { body: { targetUrl: `https://${SECOND_HOST}`, acknowledge: true, expiresAt: at(2), engagementId: id }, expect: 409 });
+      // Nor from outside the engagement.
+      expect(await call(CUSTOMER, "POST", "account/offensive-authorization", { body: { targetUrl: `https://${SECOND_HOST}`, acknowledge: true, expiresAt: at(2) }, expect: 409 })).toMatchObject({ reason: "engagement_stopped" });
     });
   });
 });

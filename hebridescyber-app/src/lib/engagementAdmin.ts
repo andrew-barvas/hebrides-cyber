@@ -20,8 +20,10 @@ export function passiveRunWarning(profile: "safe" | "exposure" | "offensive"): s
 /** Why a state change was refused, as the analyst should read it: what to do next. */
 export const REFUSAL_TEXT: Readonly<Record<TransitionRefusal, string>> = {
   transition_not_allowed: "That isn't the next step from the engagement's current state.",
-  second_approver_needed: "You were the last to set or change this engagement's details, so someone else has to authorise it. Ask another admin to check it and move it on.",
+  second_approver_needed: "You set or changed this engagement's details, so someone else has to authorise it. Ask an admin who hasn't changed them to check it and move it on.",
   contract_not_signed: "Record the signed contract first.",
+  contract_not_filed: "Record where the signed contract is filed first, in its document reference.",
+  signed_in_future: "The contract or the rules of engagement has a signed date in the future. Correct it first.",
   roe_not_signed: "Record the signed rules of engagement first.",
   window_not_set: "Set the engagement window, with an end after its start, first.",
   expiry_not_set: "Set an expiry on or after the end of the engagement window first.",
@@ -29,6 +31,7 @@ export const REFUSAL_TEXT: Readonly<Record<TransitionRefusal, string>> = {
   no_included_hosts: "Add at least one in-scope host first.",
   domain_not_verified: "The customer hasn't verified ownership of this host's domain.",
   authorization_missing: "The customer hasn't signed a current authorisation for this host, linked to this engagement.",
+  consent_out_of_date: "The window, testing times or exclusions have widened since the customer authorised this host. Ask them to read the new terms and authorise it again.",
   authorization_ends_before_window: "The customer's authorisation for this host ends before the engagement window does. Ask them to sign a new one that lasts until the window closes, or shorten the window.",
   outside_window: "The engagement window isn't open now.",
   engagement_expired: "The engagement has expired.",

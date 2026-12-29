@@ -46,19 +46,21 @@ beforeEach(() => {
 
 describe("/api/account/offensive-authorization with an engagement", () => {
   const ENGAGEMENT = "e1000000-0000-4000-8000-000000000001";
-  const body = { targetUrl: URL_OK, acknowledge: true, expiresAt: EXP, engagementId: ENGAGEMENT };
+  const body = { targetUrl: URL_OK, acknowledge: true, expiresAt: EXP, engagementId: ENGAGEMENT, scope: "the words on the page" };
+  const agreed = { windowStart: "2026-11-01T00:00:00.000Z" };
+  const accepted = (engagementExpiresAt: string | null) => ({ status: "ok", data: { ok: true, engagementExpiresAt, scope: "the words we built", agreed } });
 
   it("links the authorisation once the engagement accepts this host", async () => {
-    linkMock.mockReset().mockResolvedValue({ status: "ok", data: { ok: true, engagementExpiresAt: null } });
+    linkMock.mockReset().mockResolvedValue(accepted(null));
     expect((await call("POST", body)).statusCode).toBe(200);
-    expect(linkMock.mock.calls[0].slice(1)).toEqual(["owner-1", ENGAGEMENT, "shop.example.com"]);
-    expect(recordMock.mock.calls[0][1]).toMatchObject({ engagementId: ENGAGEMENT });
+    expect(linkMock.mock.calls[0].slice(1)).toEqual(["owner-1", ENGAGEMENT, "shop.example.com", "the words on the page"]);
+    expect(recordMock.mock.calls[0][1]).toMatchObject({ engagementId: ENGAGEMENT, scope: "the words we built", agreed });
   });
 
   it("never lets a linked authorisation outlast the engagement", async () => {
     const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
     const engagementEnds = days(5);
-    linkMock.mockReset().mockResolvedValue({ status: "ok", data: { ok: true, engagementExpiresAt: engagementEnds } });
+    linkMock.mockReset().mockResolvedValue(accepted(engagementEnds));
     await call("POST", { ...body, expiresAt: days(20) });
     expect(recordMock.mock.calls.at(-1)?.[1]).toMatchObject({ expiresAt: engagementEnds });
     const sooner = days(2);
@@ -69,11 +71,13 @@ describe("/api/account/offensive-authorization with an engagement", () => {
   it.each([
     ["host_not_in_scope", 409],
     ["state_disallows", 409],
+    ["terms_changed", 409],
+    ["window_not_set", 409],
   ])("records nothing on %s", async (reason, status) => {
     linkMock.mockReset().mockResolvedValue({ status: "ok", data: { ok: false, reason } });
     const res = await call("POST", body);
     expect(res.statusCode).toBe(status);
-    expect((res._getJSONData() as { reason?: string }).reason).toBe(reason);
+    expect(res._getJSONData()).toEqual({ error: expect.stringMatching(/\.$/), reason });
     expect(recordMock).not.toHaveBeenCalled();
   });
 
@@ -146,9 +150,10 @@ describe("/api/account/offensive-authorization", () => {
     expect(recordMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ owner: "owner-1", authorizedBy: "owner-1", expiresAt: EXP, scope: expect.stringContaining("Authorised offensive") }));
   });
 
-  it("passes through a custom scope", async () => {
+  it("records our wording, never the caller's", async () => {
     await call("POST", { targetUrl: URL_OK, acknowledge: true, scope: "login only", expiresAt: EXP });
-    expect(recordMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ scope: "login only", expiresAt: EXP }));
+    expect(recordMock.mock.calls[0][1].scope).toMatch(/^Authorised offensive/);
+    expect(recordMock.mock.calls[0][1].agreed).toBeUndefined();
   });
 
   it("requires an expiry (audit M5), and says why one is refused", async () => {
@@ -167,6 +172,16 @@ describe("/api/account/offensive-authorization", () => {
   ])("maps a record failure of %s to %i", async (reason, status) => {
     recordMock.mockResolvedValue({ ok: false, reason });
     expect((await call("POST", { targetUrl: URL_OK, acknowledge: true, expiresAt: EXP })).statusCode).toBe(status);
+  });
+
+  it.each([
+    ["engagement_open", /engagement/i],
+    ["engagement_stopped", /stopped/i],
+  ])("409s, saying why, when an engagement holds the host: %s", async (reason, text) => {
+    recordMock.mockResolvedValue({ ok: false, reason });
+    const res = await call("POST", { targetUrl: URL_OK, acknowledge: true, expiresAt: EXP });
+    expect(res.statusCode).toBe(409);
+    expect(res._getJSONData()).toEqual({ error: expect.stringMatching(text), reason });
   });
 
   it("DELETE revokes without needing Tier A or an acknowledgement", async () => {

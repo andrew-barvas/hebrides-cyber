@@ -15,6 +15,14 @@ export const STATE_LABEL: Readonly<Record<EngagementState, { title: string; deta
   aborted: { title: "Stopped", detail: "Testing was stopped and every authorisation for this engagement was withdrawn." },
 };
 
+/**
+ * What a stop ends and what it doesn't, wherever we say so. The worker holds to
+ * it: tests end (offensiveWatchdog.ts), a job set up as a test isn't run at all,
+ * and any other scan keeps only its passive checks (engagementHold.ts).
+ */
+export const STOP_EFFECT =
+  "Any test still running on these systems ends within about half a minute, and no new test of them starts. Routine scans that only look at your sites carry on, except of a site whose scan type is authorised testing: we don't scan that one until its scan type is changed.";
+
 /** The stop button shows for every state but closed and already stopped. */
 /** One system can be taken out only once the test is authorised. Before that, the scope can still be edited. */
 export const canTakeOut = (state: EngagementState): boolean => state === "authorised" || state === "in_window";

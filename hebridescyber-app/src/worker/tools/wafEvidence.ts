@@ -9,6 +9,7 @@
 //
 // Three GET requests to the scanned address itself. Redirects are not
 // followed: the address they lead to may not be the customer's to test.
+import { haltableFetch } from "../../lib/toolHalt";
 
 const TIMEOUT_MS = 10_000;
 /** What WAFs answer a refused request with. 429 is rate limiting, 404 and 500 are the app's own. */
@@ -39,7 +40,7 @@ async function request(targetUrl: string, value: string | null): Promise<{ statu
   const url = new URL(targetUrl);
   url.hash = "";
   if (value !== null) url.searchParams.set("q", value);
-  const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const res = await haltableFetch(url, { redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
   await res.body?.cancel();
   return { status: res.status, headers: res.headers };
 }

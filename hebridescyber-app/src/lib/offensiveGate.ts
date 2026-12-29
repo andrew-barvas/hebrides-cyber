@@ -12,8 +12,8 @@
 //   2. a current per-target authorisation (offensive_scan_authorizations),
 //   2a. the owner's own proof of the target's domain (isDomainVerifiedByOwner,
 //      with no admin shortcut: audit gap G-03),
-//   3. when that authorisation was signed for an engagement: the target inside
-//      that engagement's signed scope, now (checkScope "active": state
+//   3. that authorisation signed for an engagement, and the target inside that
+//      engagement's signed scope, now (checkScope "active": state
 //      authorised/in_window, inside the window and any testing window, before
 //      the expiry, host listed and not excluded, domain verified, authorisation
 //      linked to this engagement), and the engagement allowing the offensive
@@ -21,15 +21,17 @@
 // The worker's own ownership check runs before this, but it lets an admin
 // account through; 2a does not.
 //
-// A legacy Tier A authorisation with no engagement keeps today's behaviour
-// unless OFFENSIVE_REQUIRE_ENGAGEMENT=1, which makes an engagement mandatory for
-// every offensive run. Whether to turn that on at launch is the owner's call
-// (EXPLOITABILITY-ENGINE.md §13 Q2).
+// An authorisation with no engagement (every one from before engagements) is
+// refused. OFFENSIVE_REQUIRE_ENGAGEMENT=0 on the scan workers is the one way
+// back, and is the owner's call (EXPLOITABILITY-ENGINE.md §13 Q2). Even then it
+// never works on a host that an open or stopped engagement names
+// (engagementHold.ts), so it can't be a way round one.
 //
 // Fail-closed: every lookup here degrades to "no", never to "yes".
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { activeTestingEnabled } from "./activeTesting";
 import { logAuditEvent } from "./audit";
+import { activeToolsHold, unlinkedAuthorizationHold, type EngagementHold } from "./engagementHold";
 import { loadEngagementScopeFacts } from "./exploitability/load";
 import { checkScope } from "./exploitability/scope/scopeGuard";
 import type { ScopeRefusal } from "./exploitability/types";
@@ -45,15 +47,18 @@ export type OffensiveRefusal =
   | "domain_not_verified"
   | "engagement_required"
   | "out_of_engagement_scope"
-  | "engagement_profile_disallows";
+  | "engagement_profile_disallows"
+  | "engagement_stopped"
+  | "authorization_outside_engagement"
+  | "engagement_unreadable";
 
 export type OffensiveGateDecision =
   | { allowed: true; engagementId: string | null }
   | { allowed: false; reason: OffensiveRefusal; engagementId: string | null; scopeRefusal?: ScopeRefusal };
 
-/** Is an engagement mandatory for every offensive run? Off unless the owner turns it on. */
+/** Is an engagement mandatory for every offensive run? Yes, unless the owner sets exactly "0". */
 export function requireEngagementForOffensive(env: Record<string, string | undefined> = process.env): boolean {
-  return env.OFFENSIVE_REQUIRE_ENGAGEMENT === "1";
+  return env.OFFENSIVE_REQUIRE_ENGAGEMENT !== "0";
 }
 
 const REASON_TEXT: Record<OffensiveRefusal, string> = {
@@ -64,10 +69,47 @@ const REASON_TEXT: Record<OffensiveRefusal, string> = {
   engagement_required: "offensive runs need an engagement and this authorization has none",
   out_of_engagement_scope: "target is outside the engagement's signed scope or window",
   engagement_profile_disallows: "the engagement doesn't allow the offensive profile",
+  engagement_stopped: "the engagement for this target was stopped",
+  authorization_outside_engagement: "this target belongs to an engagement and the authorization wasn't signed for it",
+  engagement_unreadable: "we couldn't read whether an engagement covers this target",
 };
 
+export type Refusal = Extract<OffensiveGateDecision, { allowed: false }>;
+
+const ENGAGEMENT_REFUSALS: ReadonlySet<OffensiveRefusal> = new Set<OffensiveRefusal>([
+  "out_of_engagement_scope",
+  "engagement_stopped",
+  "authorization_outside_engagement",
+  "engagement_unreadable",
+]);
+
+/**
+ * Did an engagement say no: stopped, or this host or time is outside it? Then the
+ * job ends. Any other refusal lowers it to a passive scan. So does an engagement
+ * whose agreed profile is a passive one, which agrees to exactly that.
+ */
+export function isEngagementRefusal(decision: Refusal): boolean {
+  return ENGAGEMENT_REFUSALS.has(decision.reason);
+}
+
+function holdRefusal(hold: EngagementHold): Refusal {
+  if (hold.reason === "unreadable") return { allowed: false, reason: "engagement_unreadable", engagementId: null };
+  if (hold.reason === "excluded") return { allowed: false, reason: "out_of_engagement_scope", engagementId: hold.engagementId, scopeRefusal: "host_explicitly_excluded" };
+  return { allowed: false, reason: hold.reason === "stopped" ? "engagement_stopped" : "authorization_outside_engagement", engagementId: hold.engagementId };
+}
+
+/**
+ * Why an ordinary scan may not use tools that send test input on this target,
+ * or null when it may. It needs no authorisation, but a stop or an exclusion binds it.
+ */
+export async function activeToolsRefusal(admin: SupabaseClient, owner: string, targetUrl: string): Promise<Refusal | null> {
+  const host = authHostFromUrl(targetUrl);
+  const hold = host ? await activeToolsHold(admin, owner, host) : null;
+  return hold && holdRefusal(hold);
+}
+
 /** A plain sentence for logs and the audit record. */
-export function describeRefusal(decision: Extract<OffensiveGateDecision, { allowed: false }>): string {
+export function describeRefusal(decision: Refusal): string {
   return decision.scopeRefusal ? `${REASON_TEXT[decision.reason]} (${decision.scopeRefusal})` : REASON_TEXT[decision.reason];
 }
 
@@ -89,15 +131,17 @@ export async function evaluateOffensiveGate(
     return { allowed: false, reason: "offensive_switched_off", engagementId: authorization?.engagementId ?? null };
   }
   if (!tierOk) return { allowed: false, reason: "not_tier_a", engagementId: authorization?.engagementId ?? null };
-  if (!authorization) return { allowed: false, reason: "no_authorization", engagementId: null };
+  if (!authorization) return withoutAuthorization(admin, owner, targetUrl);
   if (!domainVerified) return { allowed: false, reason: "domain_not_verified", engagementId: authorization.engagementId };
 
   const { engagementId } = authorization;
+  const host = authHostFromUrl(targetUrl);
   if (!engagementId) {
-    return requireEngagement ? { allowed: false, reason: "engagement_required", engagementId: null } : { allowed: true, engagementId: null };
+    const hold = host ? await unlinkedAuthorizationHold(admin, owner, host) : null;
+    if (hold) return holdRefusal(hold);
+    return requireEngagement || !host ? { allowed: false, reason: "engagement_required", engagementId: null } : { allowed: true, engagementId: null };
   }
 
-  const host = authHostFromUrl(targetUrl);
   if (!host) return { allowed: false, reason: "out_of_engagement_scope", engagementId, scopeRefusal: "host_not_in_scope" };
   const facts = await loadEngagementScopeFacts(admin, engagementId, host);
   // Linking already requires the same owner (checkAuthorizationLink); this is
@@ -107,6 +151,15 @@ export async function evaluateOffensiveGate(
   if (!scope.ok) return { allowed: false, reason: "out_of_engagement_scope", engagementId, scopeRefusal: scope.reason };
   if (facts.engagement?.scanProfile !== "offensive") return { allowed: false, reason: "engagement_profile_disallows", engagementId };
   return { allowed: true, engagementId };
+}
+
+/** Stopping an engagement withdraws its authorisations, and they run out with its window, so say when an engagement is why there is none. */
+async function withoutAuthorization(admin: SupabaseClient, owner: string, targetUrl: string): Promise<OffensiveGateDecision> {
+  const host = authHostFromUrl(targetUrl);
+  const hold = host ? await unlinkedAuthorizationHold(admin, owner, host) : null;
+  if (hold && hold.reason !== "open") return holdRefusal(hold);
+  if (hold?.state === "authorised" || hold?.state === "in_window") return { allowed: false, reason: "out_of_engagement_scope", engagementId: hold.engagementId, scopeRefusal: "authorization_missing" };
+  return { allowed: false, reason: "no_authorization", engagementId: null };
 }
 
 /**
@@ -149,7 +202,24 @@ export async function auditOffensiveGate(
       engagement_id: decision.engagementId,
     },
   });
-  if (decision.engagementId && (decision.reason === "out_of_engagement_scope" || decision.reason === "engagement_profile_disallows")) {
+  await auditOnEngagement(admin, job, decision);
+}
+
+/** An ordinary scan that had to leave out the tools that send test input. */
+export async function auditActiveToolsRefusal(admin: SupabaseClient, job: { id: string; owner: string; target_url: string }, refusal: Refusal, profile: string): Promise<void> {
+  await logAuditEvent(admin, {
+    actorId: job.owner,
+    ownerId: job.owner,
+    action: "active_scan.refused",
+    resourceType: "scan_job",
+    resourceId: job.id,
+    metadata: { target_url: job.target_url, reason: describeRefusal(refusal), code: refusal.reason, profile, engagement_id: refusal.engagementId },
+  });
+  await auditOnEngagement(admin, job, refusal);
+}
+
+async function auditOnEngagement(admin: SupabaseClient, job: { id: string; owner: string; target_url: string }, decision: Refusal): Promise<void> {
+  if (decision.engagementId && (isEngagementRefusal(decision) || decision.reason === "engagement_profile_disallows")) {
     await logAuditEvent(admin, {
       actorId: job.owner,
       ownerId: job.owner,

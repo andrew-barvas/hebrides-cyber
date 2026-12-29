@@ -1,7 +1,7 @@
 "use client";
 
 // The library of finding wording (/api/admin/finding-library, migration 159):
-// fill a finding from an entry, save a finding's wording with the customer taken
+// fill a finding from an entry or from ready-made wording, save a finding's wording with the customer taken
 // out, and delete an entry. Never holds evidence.
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -13,23 +13,38 @@ export type Wording = { title: string; severity: string; area: string; cvssVecto
 /** Sends one change to the library; true when it went through. */
 export type LibraryAct = (body: Record<string, unknown>, done: string) => Promise<boolean>;
 
-export function LibraryPicker({ id, entries, disabled, onPick }: { id: string; entries: LibraryEntry[]; disabled: boolean; onPick: (w: Wording) => void }) {
-  if (entries.length === 0) return null;
+/** What we saved, and the wording that comes with the product. */
+export type Library = { entries: LibraryEntry[]; ready: LibraryEntry[] };
+
+export function LibraryPicker({ id, library, disabled, onPick }: { id: string; library: Library | null; disabled: boolean; onPick: (w: Wording) => void }) {
+  const [fromReady, setFromReady] = useState(false);
+  const groups = [
+    { label: "Saved by us", entries: library?.entries ?? [] },
+    { label: "Ready-made", entries: library?.ready ?? [] },
+  ].filter((g) => g.entries.length > 0);
+  if (groups.length === 0) return null;
   const pick = (chosen: string) => {
-    const e = entries.find((x) => x.id === chosen);
-    if (e) onPick({ title: e.title, severity: e.severity, area: e.area ?? "", cvssVector: e.cvss_vector ?? "", businessImpact: e.business_impact, remediation: e.remediation });
+    const e = groups.flatMap((g) => g.entries).find((x) => x.id === chosen);
+    if (!e) return;
+    setFromReady(e.id.startsWith("ready:"));
+    onPick({ title: e.title, severity: e.severity, area: e.area ?? "", cvssVector: e.cvss_vector ?? "", businessImpact: e.business_impact, remediation: e.remediation });
   };
   return (
     <div className="space-y-1">
       <Label htmlFor={`${id}-library`}>Fill from the library (evidence stays as it is)</Label>
       <select id={`${id}-library`} className="block h-10 w-full max-w-md rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext" value="" disabled={disabled} onChange={(e) => pick(e.target.value)}>
         <option value="">Choose one</option>
-        {entries.map((e) => (
-          <option key={e.id} value={e.id}>
-            [{e.severity}] {e.title}
-          </option>
+        {groups.map((g) => (
+          <optgroup key={g.label} label={g.label}>
+            {g.entries.map((e) => (
+              <option key={e.id} value={e.id}>
+                [{e.severity}] {e.title}
+              </option>
+            ))}
+          </optgroup>
         ))}
       </select>
+      {fromReady && <p className="text-xs text-cybermuted">Ready-made wording is a starting point. Set the severity and score for this system, and change anything that doesn&apos;t fit.</p>}
     </div>
   );
 }

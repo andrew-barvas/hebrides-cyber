@@ -17,7 +17,7 @@ type Data = {
   secrets: SecretEntry[];
   ended: boolean;
   evidence: { days: number; deleteOn: string | null; deletedAt: string | null };
-  approval: { required: boolean; createdBy: string | null; changedBy: string | null; approvedBy: string | null; approvedAt: string | null; yours: boolean };
+  approval: { required: boolean; createdBy: string | null; changedBy: string[]; approvedBy: string | null; approvedAt: string | null; yours: boolean };
 };
 
 export default function EngagementHandlingPanel({ engagementId, hosts, token }: { engagementId: string; hosts: string[]; token: string }) {
@@ -65,10 +65,11 @@ export default function EngagementHandlingPanel({ engagementId, hosts, token }: 
       <CardTitle as="h3">Approval, passwords and evidence</CardTitle>
       {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
       <p className="text-sm">
-        Set up by {approval.createdBy ?? "an unknown account"}.{approval.changedBy ? ` Last changed by ${approval.changedBy}.` : ""}{" "}
+        Set up by {approval.createdBy ?? "an unknown account"}.{approval.changedBy.length > 0 ? ` Changed by ${approval.changedBy.join(", ")}.` : ""}{" "}
         {approval.approvedAt ? `Authorised by ${approval.approvedBy ?? "an unknown account"} on ${approval.approvedAt.slice(0, 10)}.` : approval.required ? "Someone else must move it to authorised." : "Not authorised yet."}
       </p>
-      {approval.required && !approval.approvedAt && approval.yours && <p className="text-sm text-warning">You were the last to set or change this, so you can&apos;t authorise it. Ask another admin to check it and move it on.</p>}
+      {approval.required && !approval.approvedAt && approval.yours && <p className="text-sm text-warning">You set or changed this, so you can&apos;t authorise it. Ask an admin who hasn&apos;t changed it to check it and move it on.</p>}
+      {!approval.required && !approval.approvedAt && <p className="text-sm text-cybermuted">The two-person check is off, so whoever sets this up can also authorise it. To turn it on, set EXPLOIT_SECOND_APPROVER to true on the server.</p>}
 
       <h4 className="text-sm font-medium">Passwords and keys</h4>
       <p className="text-sm text-cybermuted">Never put one in a finding, a note or a message. Each time you open one, it&apos;s recorded. They&apos;re erased when the engagement ends.</p>

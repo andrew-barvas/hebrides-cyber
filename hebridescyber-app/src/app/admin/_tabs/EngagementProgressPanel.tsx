@@ -12,12 +12,11 @@ import { Button } from "@/components/ui/button";
 import { CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { scoreCvss31 } from "@/lib/cvss";
+import { scoreCvss } from "@/lib/cvss";
 import { COVERAGE_LABEL, COVERAGE_LISTS, COVERAGE_STATUSES, areaName, byList, coverageProgress, type CoverageEntry, type CoverageListId, type CoverageStatus } from "@/lib/engagementCoverage";
 import { REPORT_ANCHORS } from "@/lib/engagementReportRules";
 import { RESPONSE_LABEL, type DefenceSummary } from "@/lib/engagementDefence";
 import type { ActivityEntry, LiveFinding } from "@/lib/engagementProgress";
-import type { LibraryEntry } from "@/lib/findingLibrary";
 import type { Screenshot } from "@/lib/screenshotRules";
 import { fromLocalInput } from "@/lib/engagementAdmin";
 import { formatWhen } from "@/lib/engagementStatus";
@@ -26,7 +25,7 @@ import { toolOf } from "@/lib/toolImport/tools";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "../_shared";
 import EngagementChecklist from "./EngagementChecklist";
-import { LibraryList, LibraryPicker, SaveToLibrary, type LibraryAct } from "./FindingLibrary";
+import { LibraryList, LibraryPicker, SaveToLibrary, type Library, type LibraryAct } from "./FindingLibrary";
 import FindingScreenshots, { type ScreenshotAct } from "./FindingScreenshots";
 import ImportResults, { roomNote } from "./ImportResults";
 
@@ -47,7 +46,7 @@ export default function EngagementProgressPanel({ engagementId, state, hosts, to
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
   /** null: it couldn't be read, which mustn't stop work on the findings. */
-  const [library, setLibrary] = useState<LibraryEntry[] | null>([]);
+  const [library, setLibrary] = useState<Library | null>({ entries: [], ready: [] });
 
   const load = useCallback(async () => {
     try {
@@ -59,7 +58,7 @@ export default function EngagementProgressPanel({ engagementId, state, hosts, to
 
   const loadLibrary = useCallback(async () => {
     try {
-      setLibrary((await apiFetch<{ entries: LibraryEntry[] }>(LIBRARY, token)).entries);
+      setLibrary(await apiFetch<Library>(LIBRARY, token));
     } catch {
       setLibrary(null);
     }
@@ -186,7 +185,7 @@ const draftOf = (f: LiveFinding): FindingDraft => ({
 const bodyOf = ({ host: _host, ...d }: FindingDraft) => ({ ...d, area: d.area || null, cvssVector: d.cvssVector.trim() || null });
 
 function FindingFields({ id, value, onChange, disabled }: { id: string; value: FindingDraft; onChange: (v: FindingDraft) => void; disabled: boolean }) {
-  const scored = value.cvssVector.trim() ? scoreCvss31(value.cvssVector) : null;
+  const scored = value.cvssVector.trim() ? scoreCvss(value.cvssVector) : null;
   const set = (change: Partial<FindingDraft>) => onChange({ ...value, ...change });
   const area = (key: "evidence" | "businessImpact" | "remediation", label: string, max: number) => (
     <div className="space-y-1">
@@ -213,9 +212,9 @@ function FindingFields({ id, value, onChange, disabled }: { id: string; value: F
         </div>
         <AreaSelect id={`${id}-area`} value={value.area} disabled={disabled} onChange={(v) => set({ area: v })} />
         <div className="w-full max-w-md space-y-1">
-          <Label htmlFor={`${id}-cvss`}>CVSS 3.1 vector (optional)</Label>
+          <Label htmlFor={`${id}-cvss`}>CVSS vector, 3.1 or 4.0 (optional)</Label>
           <Input id={`${id}-cvss`} className="font-mono text-xs" value={value.cvssVector} disabled={disabled} aria-invalid={value.cvssVector.trim() !== "" && !scored} placeholder="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N" onChange={(e) => set({ cvssVector: e.target.value })} />
-          {value.cvssVector.trim() !== "" && <p className={cn("text-xs", scored ? "text-cybermuted" : "text-danger")}>{scored ? `Base score ${scored.score.toFixed(1)} (${scored.rating})` : "Not a complete CVSS 3.1 base vector."}</p>}
+          {value.cvssVector.trim() !== "" && <p className={cn("text-xs", scored ? "text-cybermuted" : "text-danger")}>{scored ? `CVSS ${scored.version} base score ${scored.score.toFixed(1)} (${scored.rating})` : "Not a complete CVSS 3.1 or 4.0 base vector."}</p>}
         </div>
       </div>
       {area("evidence", "Evidence (what was seen, never working attack steps or real passwords)", 4000)}
@@ -261,12 +260,12 @@ function HostSelect({ id, hosts, value, onChange, disabled }: { id: string; host
   );
 }
 
-type LibraryProps = { engagementId: string; library: LibraryEntry[] | null; /** The library can be used whatever state the engagement is in. */ busy: boolean; libraryAct: LibraryAct; token: string; screenshotAct: ScreenshotAct; tester: boolean };
+type LibraryProps = { engagementId: string; library: Library | null; /** The library can be used whatever state the engagement is in. */ busy: boolean; libraryAct: LibraryAct; token: string; screenshotAct: ScreenshotAct; tester: boolean };
 
 function FindingsPanel({ findings, hosts, disabled, act, ...lib }: { findings: Finding[]; hosts: string[]; disabled: boolean; act: Act } & LibraryProps) {
   const [importing, setImporting] = useState(false);
   const [adding, setAdding] = useState<FindingDraft | null>(null);
-  const valid = (d: FindingDraft) => d.title.trim() !== "" && (d.cvssVector.trim() === "" || scoreCvss31(d.cvssVector) !== null);
+  const valid = (d: FindingDraft) => d.title.trim() !== "" && (d.cvssVector.trim() === "" || scoreCvss(d.cvssVector) !== null);
   return (
     <Panel id={REPORT_ANCHORS.findings} title="Findings" hint={lib.tester ? "Add what you find as a draft. An admin checks each one, and the customer sees it once it is confirmed. You can't change it after that. If it's urgent, call us as well." : "Drafts are only for us. Confirming a finding shows it to the customer straight away, and it goes at the top of the report."}>
       <div className="flex flex-wrap gap-2">
@@ -283,11 +282,11 @@ function FindingsPanel({ findings, hosts, disabled, act, ...lib }: { findings: F
         )}
       </div>
       {importing && <ImportResults hosts={hosts} listed={findings} disabled={disabled} act={act} />}
-      {lib.tester && lib.library ? null : lib.library ? <LibraryList entries={lib.library} disabled={lib.busy} act={lib.libraryAct} /> : <p className="text-sm text-cybermuted">The finding library couldn&apos;t be loaded. Reload to try again.</p>}
+      {lib.tester && lib.library ? null : lib.library ? <LibraryList entries={lib.library.entries} disabled={lib.busy} act={lib.libraryAct} /> : <p className="text-sm text-cybermuted">The finding library couldn&apos;t be loaded. Reload to try again.</p>}
       {adding && (
         <div className="space-y-3 rounded-md border border-cyberborder p-3">
           <HostSelect id="new-finding-host" hosts={hosts} value={adding.host} disabled={disabled} onChange={(host) => setAdding({ ...adding, host })} />
-          <LibraryPicker id="new-finding" entries={lib.library ?? []} disabled={disabled} onPick={(w) => setAdding({ ...adding, ...w })} />
+          <LibraryPicker id="new-finding" library={lib.library} disabled={disabled} onPick={(w) => setAdding({ ...adding, ...w })} />
           <FindingFields id="new-finding" value={adding} onChange={setAdding} disabled={disabled} />
           <div className="flex gap-2">
             <Button disabled={disabled || !adding.host || !valid(adding)} onClick={async () => (await act("add_finding", { finding: { host: adding.host, ...bodyOf(adding) } }, "Draft finding added.")) && setAdding(null)}>
@@ -330,7 +329,7 @@ function FindingRow({ finding: f, hosts, disabled, valid, act, engagementId, lib
       <div className="mt-3 space-y-3">
         {fixed ? <p className="text-sm">{f.withdrawn_reason ? `Withdrawn: ${f.withdrawn_reason}` : "Withdrawn."}</p> : (
           <>
-            {f.status === "draft" && <LibraryPicker id={f.id} entries={library ?? []} disabled={disabled} onPick={(w) => setDraft({ ...draft, ...w })} />}
+            {f.status === "draft" && <LibraryPicker id={f.id} library={library} disabled={disabled} onPick={(w) => setDraft({ ...draft, ...w })} />}
             <FindingFields id={f.id} value={draft} onChange={setDraft} disabled={disabled || locked} />
           </>
         )}

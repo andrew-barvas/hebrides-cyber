@@ -8,6 +8,7 @@
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npm run easm:discover [-- --dry-run]
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { runEasmPipeline } from "../lib/easmPipeline";
+import { onlyPublic, ourDatabase } from "../lib/publicNetwork";
 
 async function main() {
   const dryRun = process.argv.includes("--dry-run");
@@ -15,7 +16,7 @@ async function main() {
   const supabaseAdmin = createScriptSupabase();
 
   console.log(dryRun ? "DRY RUN — enumerating targets, discovering nothing." : "Running EASM discovery sweep…");
-  const r = await runEasmPipeline(supabaseAdmin, { dryRun });
+  const r = await onlyPublic(() => runEasmPipeline(supabaseAdmin, { dryRun }), { allow: ourDatabase() });
   console.log(
     `EASM sweep: ${r.targetsSwept}/${r.targetsConsidered} target(s) swept, ` +
       `${r.newAssets} new asset(s), ${r.hostnamesReported} new hostname(s) reported, ` +

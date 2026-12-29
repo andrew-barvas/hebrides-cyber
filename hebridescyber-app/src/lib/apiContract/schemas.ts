@@ -281,7 +281,7 @@ export const engagementFindingsSchema = z.object({
       host: z.string(),
       title: z.string(),
       severity,
-      cvss: z.object({ version: z.literal("3.1"), score: z.number(), vector: z.string() }).nullable().describe("null when it wasn't scored."),
+      cvss: z.object({ version: z.enum(["3.1", "4.0"]), score: z.number(), vector: z.string() }).nullable().describe("null when it wasn't scored."),
       area: z.object({ id: z.string(), name: z.string() }).nullable().describe("The test area it belongs to."),
       status: z.enum(["open", "fixed"]).describe("fixed only when a retest showed it and no scan has seen it since."),
       fix_by: z.string().nullable().describe("The date agreed for fixing it. A date only suggested isn't given."),
