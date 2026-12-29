@@ -97,8 +97,8 @@ describe("WorkList", () => {
   });
 
   it("opens a scan finding's ticket on the scan that saw it", async () => {
-    list = body();
-    list!.items = list!.items.map((i) => (i.key === "scan-1" ? { ...i, ticket: null, ticketScanId: "saw-it" } : i)) as typeof list.items;
+    const full = body();
+    list = { ...full, items: full.items.map((i) => (i.key === "scan-1" ? { ...i, ticket: null, ticketScanId: "saw-it" } : i)) };
     const r = await open();
     fireEvent.click(r.scan.getByRole("button", { name: /Create ticket/ }));
     await waitFor(() => expect(writes().map((w) => [w.url, w.body])).toEqual([["/api/scans/saw-it/create-ticket", { checkId: "tls.old" }]]));
