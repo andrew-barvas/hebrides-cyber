@@ -422,7 +422,7 @@ describe("FindingsExplorer", () => {
       listBody = () => one();
       serve();
       render(<FindingsExplorer token="tok" initialView="rows" />);
-      fireEvent.click(await screen.findByRole("button", { name: "Check it's fixed: Missing HSTS on a.example" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Check it's fixed for Missing HSTS on a.example" }));
       expect(await screen.findByText(/Fixed — confirmed just now/)).toBeInTheDocument();
       expect(fetchMock.mock.calls.some((c) => c[0] === "/api/scans/scan-9/retest-finding" && c[1]?.method === "POST")).toBe(true);
     });

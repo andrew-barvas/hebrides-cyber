@@ -87,7 +87,7 @@ export default function RecheckFinding({
     return (
       <Button size="sm" variant="secondary" className={inList ? "max-md:h-11" : "mt-3 print:hidden"} onClick={recheck}>
         Check it&apos;s fixed{by === "full" && " (full scan)"}
-        {of && <span className="sr-only">: {of}</span>}
+        {of && <span className="sr-only"> for {of}</span>}
       </Button>
     );
   }
@@ -101,7 +101,7 @@ export default function RecheckFinding({
   const again = (label: string) => (
     <Button size="sm" variant="ghost" onClick={recheck}>
       {label}
-      {of && <span className="sr-only">: {of}</span>}
+      {of && <span className="sr-only"> for {of}</span>}
     </Button>
   );
   return (

@@ -89,7 +89,7 @@ test("someone searches, gives one finding to a colleague and checks another is f
   await expect(page.getByText("1 finding assigned to dev@example.com.")).toBeVisible();
   expect(api.to("PUT", "/api/findings/assign")[0].body).toEqual({ items: [{ targetHost: "a.example", checkId: "headers.hsts" }], titles: ["Missing HSTS"], assigneeId: DEV });
 
-  await page.getByRole("button", { name: "Check it's fixed: Missing HSTS on a.example" }).click();
+  await page.getByRole("button", { name: "Check it's fixed for Missing HSTS on a.example" }).click();
   await expect(page.getByText(/Fixed — confirmed just now/)).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/findings-desktop.png`, fullPage: true });
 });
