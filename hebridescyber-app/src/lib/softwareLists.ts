@@ -7,12 +7,13 @@
 // listed, without a severity.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { deliverNotice, loadOwner, type OwnerNotice } from "./attackSurfaceMonitor";
+import { logAuditEvent } from "./audit";
 import { escapeHtml } from "./email";
 import { planGate } from "./planAccess";
 import { forPublicLog } from "./publicLog";
 import { cveIdsOf, fetchOsvVulnDetails, fixedVersionFromVulns, osvSeverity, queryOsvBatch, type OsvVulnDetail } from "./scanners/osv";
 import { loadKev, type KevIndex } from "./scanners/threatIntel";
-import type { SkippedParts, SoftwareEcosystem, SoftwareListFormat, SoftwarePart } from "./softwareListParse";
+import type { ParsedSoftwareList, SkippedParts, SoftwareEcosystem, SoftwareListFormat, SoftwarePart } from "./softwareListParse";
 import { THREAT_EXPOSURES_TIER } from "./threatWatch/config";
 
 export const MAX_SOFTWARE_LISTS = 10;
@@ -27,6 +28,7 @@ const MAX_LISTS_PER_RUN = 100;
 const MAX_FAILURES_PER_RUN = 3;
 /** Parts named in one alert. The rest are counted. */
 const MAX_LISTED_PARTS = 10;
+const SITE_URL = () => process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 
 export type SoftwareFlaw = { id: string; cves: string[]; severity: "critical" | "high" | "medium" | "low" | null; exploited: boolean; summary: string };
 export type AffectedPart = { e: SoftwareEcosystem; n: string; v: string; flaws: string[]; fixed: string | null };
@@ -142,13 +144,126 @@ async function tellOwner(supabase: SupabaseClient, list: { id: string; owner: st
   return { sent: false, errors: [...got.errors, ...(undo.error ? [`an alert that wasn't sent is marked as sent: ${undo.error.message}`] : [])] };
 }
 
+/** The caller's lists, by name. */
+export async function loadSoftwareLists(supabase: SupabaseClient, owner: string): Promise<{ lists: SoftwareListRow[]; error: { message: string } | null }> {
+  const { data, error } = await supabase.from("software_lists").select(SOFTWARE_LIST_SUMMARY_COLUMNS).eq("owner", owner).order("name", { ascending: true }).limit(MAX_SOFTWARE_LISTS);
+  return { lists: (data ?? []) as unknown as SoftwareListRow[], error };
+}
+
+export type SaveOutcome = { ok: true; row: SoftwareListRow } | { ok: false; reason: "limit"; error: string } | { ok: false; reason: "failed"; error: { message: string } };
+
+/**
+ * Saves a list, replacing the owner's one of the same name, and checks it
+ * straight away. A check that fails is said to have failed on the row.
+ *
+ * `via: "page"`: the owner is looking at the result, so it needs no alert, and
+ * a replaced list starts again. `via: "api"`: a build sent it and nobody is
+ * looking, so an exploited flaw is alerted now. It can't wait for the daily
+ * recheck: a list replaced by every build never gets old enough for one. What
+ * the owner has been told is kept, so the next build doesn't tell them again.
+ */
+export async function saveSoftwareList(
+  supabase: SupabaseClient,
+  input: { owner: string; name: string; via: "page" | "api"; list: ParsedSoftwareList },
+  opts: { now?: Date; deps?: CheckDeps; deliver?: typeof deliverNotice; siteUrl?: string } = {}
+): Promise<SaveOutcome> {
+  const { owner, name, via, list } = input;
+  const { now = new Date(), deliver = deliverNotice, siteUrl = SITE_URL() } = opts;
+  const existing = await supabase.from("software_lists").select("id, name").eq("owner", owner);
+  if (existing.error) return { ok: false, reason: "failed", error: existing.error };
+  const names = ((existing.data ?? []) as Array<{ name: string }>).map((l) => l.name);
+  const replaced = names.includes(name);
+  if (!replaced && names.length >= MAX_SOFTWARE_LISTS) return { ok: false, reason: "limit", error: `You can keep up to ${MAX_SOFTWARE_LISTS} lists. Delete one you no longer need first.` };
+
+  // A replaced list's old result was about other parts, so it goes.
+  const saved = await supabase
+    .from("software_lists")
+    .upsert(
+      { owner, name, format: list.format, components: list.parts, total_parts: list.total, skipped: list.skipped, result: null, checked_at: null, check_failed_at: null, ...(via === "page" && { told_flaws: [] }), updated_at: now.toISOString() },
+      { onConflict: "owner,name" }
+    )
+    .select("id")
+    .single();
+  if (saved.error) return { ok: false, reason: "failed", error: saved.error };
+  const id = (saved.data as { id: string }).id;
+  await logAuditEvent(supabase, {
+    actorId: owner,
+    ownerId: owner,
+    action: replaced ? "software_list.replaced" : "software_list.created",
+    resourceType: "software_list",
+    resourceId: id,
+    metadata: { name, parts: list.parts.length, ...(via === "api" && { via }) },
+  });
+
+  const checked = await checkAndSave(supabase, { id, owner, components: list.parts }, now, opts.deps, via === "page");
+  if (checked.failed) console.warn(`[software lists] check failed: ${checked.failed}`);
+  if (checked.error || !checked.row) return { ok: false, reason: "failed", error: checked.error ?? { message: "the list went missing" } };
+  if (via === "api" && !checked.failed) {
+    // An alert that can't be sent is left for the next check, and never fails the build's request.
+    try {
+      // Read after the check, so what another build has just told them counts.
+      const told = await supabase.from("software_lists").select("told_flaws").eq("id", id).maybeSingle();
+      if (told.error) throw new Error(told.error.message);
+      const sent = await tellOwner(supabase, { id, owner, told_flaws: (told.data as { told_flaws: string[] | null } | null)?.told_flaws ?? null }, checked.row, { deliver, siteUrl });
+      for (const e of sent.errors) console.warn(`[software lists] alert: ${forPublicLog(e)}`);
+    } catch (err) {
+      console.warn(`[software lists] alert: ${forPublicLog((err as Error).message)}`);
+    }
+  }
+  return { ok: true, row: checked.row };
+}
+
+/** A list as /api/v1 answers it. Whatever isn't known is null, never 0 or an empty list. */
+export function apiSoftwareList(row: SoftwareListRow) {
+  const { result, skipped } = row;
+  const reasons = { no_package_url: skipped.unidentified ?? 0, no_version: skipped.noVersion ?? 0, unsupported_source: skipped.unsupported ?? 0, over_limit: skipped.overLimit ?? 0 };
+  const flaws = result ? Object.values(result.flaws) : [];
+  const count = (severity: SoftwareFlaw["severity"]) => flaws.filter((f) => f.severity === severity).length;
+  return {
+    id: row.id,
+    name: row.name,
+    format: row.format,
+    status: row.check_failed_at ? ("check_failed" as const) : result ? ("checked" as const) : ("not_checked" as const),
+    checked_at: row.checked_at,
+    check_failed_at: row.check_failed_at,
+    updated_at: row.updated_at,
+    parts: {
+      total: row.total_parts,
+      checked: result?.checked ?? 0,
+      couldnt_check: result ? Object.values(reasons).reduce((a, b) => a + b, 0) : row.total_parts,
+      couldnt_check_reasons: reasons,
+    },
+    flaws: result && {
+      total: flaws.length,
+      critical: count("critical"),
+      high: count("high"),
+      medium: count("medium"),
+      low: count("low"),
+      unknown_severity: count(null),
+      exploited: result.exploitedKnown ? exploitedIn(result).length : null,
+    },
+    affected:
+      result &&
+      result.affected.map((a) => ({
+        ecosystem: a.e,
+        name: a.n,
+        version: a.v,
+        fixed_version: a.fixed,
+        flaws: a.flaws.map((id) => {
+          const f = result.flaws[id];
+          return { id, cve_ids: f.cves, severity: f.severity, exploited: result.exploitedKnown ? f.exploited : null, summary: f.summary };
+        }),
+      })),
+  };
+}
+
 /**
  * Checks every list again about once a day, from the Threat Watch run. An
  * account whose plan no longer covers it is left as it was. Stops after a few
  * failures, as OSV.dev is then likely to be down for all of them.
  */
 export async function recheckSoftwareLists(supabase: SupabaseClient, opts: { now?: Date; deps?: CheckDeps; deliver?: typeof deliverNotice; siteUrl?: string } = {}): Promise<{ checked: number; failed: number; told: number; errors: string[] }> {
-  const { now = new Date(), deliver = deliverNotice, siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk" } = opts;
+  const { now = new Date(), deliver = deliverNotice, siteUrl = SITE_URL() } = opts;
   const out = { checked: 0, failed: 0, told: 0, errors: [] as string[] };
   const before = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
   const due = await supabase

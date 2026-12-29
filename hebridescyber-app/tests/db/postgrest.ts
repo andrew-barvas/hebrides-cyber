@@ -30,6 +30,8 @@ function jwt(role: string): string {
 export interface Postgrest {
   /** A service-role supabase-js client, as server code uses. */
   client: SupabaseClient;
+  /** Waits for every request the client has sent, including ones the code under test doesn't wait for. */
+  settled(): Promise<void>;
   stop(): void;
 }
 
@@ -62,9 +64,20 @@ export async function startPostgrest(db: TestDb, port: number): Promise<Postgres
       res.end(Buffer.from(await upstream.arrayBuffer()));
     });
   }).listen(apiPort, "127.0.0.1");
-  const client = createClient(`http://127.0.0.1:${apiPort}`, jwt("service_role"), { auth: { persistSession: false } });
+  const open = new Set<Promise<Response>>();
+  const counted: typeof fetch = (...args) => {
+    const sent = fetch(...args);
+    open.add(sent);
+    const done = () => void open.delete(sent);
+    sent.then(done, done);
+    return sent;
+  };
+  const client = createClient(`http://127.0.0.1:${apiPort}`, jwt("service_role"), { auth: { persistSession: false }, global: { fetch: counted } });
   return {
     client,
+    async settled() {
+      while (open.size > 0) await Promise.allSettled(open);
+    },
     stop() {
       server.kill();
       proxy.close();
