@@ -4,12 +4,13 @@
 // theirs, and a report for each. A client is only a label on sites, so nothing
 // here gives a client access or touches a scan.
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Building2 } from "lucide-react";
 import type { ClientReport, ClientsPage } from "@/lib/clientReports";
 import type { ClientSummary, SiteSummary } from "@/lib/clients";
 import ClientReportForm from "@/components/ClientReportForm";
+import LogoPicker from "@/components/LogoPicker";
 import { savePortfolioReport } from "@/components/PortfolioReportButton";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -55,83 +56,18 @@ function SiteLine({ site }: { site: SiteSummary }) {
   );
 }
 
-const LOGO_TYPES = ["image/png", "image/jpeg"];
-const MAX_LOGO_BYTES = 1024 * 1024;
-const dataUrlOf = (file: File) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-
-/** Saved as soon as it's chosen, apart from the rest of the form. */
 function ClientLogo({ client, token, query, call }: { client: ClientSummary; token: string | null; query: string; call: Call }) {
-  const id = useId();
-  const [shown, setShown] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Our file storage isn't a place the page may load pictures from, so this asks the API for it.
-  useEffect(() => {
-    let gone = false;
-    let made: string | null = null;
-    void (async () => {
-      if (!client.logo) return;
-      const res = await fetch(`/api/clients/${client.id}/logo${query}`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
-      if (!res?.ok || gone) return;
-      const picture = await res.blob();
-      if (gone) return;
-      made = URL.createObjectURL(picture);
-      setShown(made);
-    })();
-    return () => {
-      gone = true;
-      setShown(null);
-      if (made) URL.revokeObjectURL(made);
-    };
-  }, [client.id, client.logo, query, token]);
-
-  async function run(send: () => Promise<string | null>) {
-    setBusy(true);
-    setError(await send().catch(() => FAILED));
-    setBusy(false);
-  }
-  const choose = (file: File) =>
-    run(async () => {
-      if (!LOGO_TYPES.includes(file.type)) return "The logo must be a PNG or JPG file.";
-      if (file.size > MAX_LOGO_BYTES) return "The logo must be 1 MB or smaller.";
-      return call("PUT", `/${client.id}/logo`, { dataUrl: await dataUrlOf(file) });
-    });
-
+  const path = `/${client.id}/logo`;
   return (
-    <div className="space-y-1">
-      <Label htmlFor={id}>Logo</Label>
-      <div className="flex flex-wrap items-center gap-3">
-        {client.logo && (
-          // White, as it will be on the report.
-          <span className="flex h-14 w-32 shrink-0 items-center justify-center rounded-md border border-cyberborder bg-white p-1">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {shown ? <img src={shown} alt={`${client.name}'s logo`} className="max-h-full max-w-full object-contain" /> : <span className="text-xs text-slate-600">Logo saved</span>}
-          </span>
-        )}
-        <input
-          id={id}
-          type="file"
-          accept={LOGO_TYPES.join(",")}
-          disabled={busy}
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file) void choose(file);
-          }}
-          className="min-h-11 min-w-0 max-w-full text-sm text-cybermuted file:mr-3 file:min-h-9 file:rounded-md file:border file:border-solid file:border-cyberborder file:bg-cyberbg file:px-3 file:text-sm file:text-cybertext disabled:opacity-50 max-md:file:min-h-11"
-        />
-        {client.logo && <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(() => call("DELETE", `/${client.id}/logo`))}>Remove logo</Button>}
-      </div>
-      <p className="text-xs text-cybermuted">Goes on their reports, opposite your own. PNG or JPG, up to 1 MB. Saved as soon as you choose it.</p>
-      {error && <Alert variant="danger" role="alert">{error}</Alert>}
-    </div>
+    <LogoPicker
+      url={`/api/clients${path}${query}`}
+      logo={client.logo}
+      token={token}
+      name={`${client.name}'s logo`}
+      hint="Goes on their reports, opposite your own."
+      save={(dataUrl) => call("PUT", path, { dataUrl })}
+      remove={() => call("DELETE", path)}
+    />
   );
 }
 

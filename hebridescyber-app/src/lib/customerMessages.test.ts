@@ -36,6 +36,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/pages/api/engagements/[id]/readiness.ts": { why: "to us" },
   "src/pages/api/engagements/[id]/risks.ts": { why: "to us" },
   "src/pages/api/engagements/[id]/messages.ts": ["engagement"],
+  "src/pages/api/engagements/[id]/take-out.ts": ["engagement"],
   "src/pages/api/findings/assign.ts": ["assigned"],
   "src/pages/api/plans/[token]/done.ts": ["plan-item-done"],
   "src/pages/api/profile/[slug]/documents/[id]/request.ts": ["document-request"],

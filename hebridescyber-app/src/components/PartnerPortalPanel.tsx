@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useLogo } from "@/components/LogoPicker";
 
 type PartnerStats = {
   brandName: string | null;
@@ -15,6 +16,7 @@ type PartnerStats = {
 export default function PartnerPortalPanel({ token }: { token: string | null }) {
   const [stats, setStats] = useState<PartnerStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const { src: logoSrc, problem: logoProblem } = useLogo("/api/account/branding-logo", stats?.brandLogoUrl ?? null, token);
 
   useEffect(() => {
     if (!token) return;
@@ -71,11 +73,12 @@ export default function PartnerPortalPanel({ token }: { token: string | null }) 
 
       {/* White-label status */}
       <div className="mb-4 flex items-center gap-3">
-        {stats.brandLogoUrl ? (
+        {logoSrc ? (
+          // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={stats.brandLogoUrl}
+            src={logoSrc}
             alt={stats.brandName ?? "Brand logo"}
-            className="h-8 w-8 rounded-sm object-contain bg-cyberbg border border-cyberborder"
+            className="h-8 w-8 rounded-sm object-contain bg-white border border-cyberborder"
           />
         ) : (
           <div className="h-8 w-8 rounded-sm bg-cyberbg border border-cyberborder flex items-center justify-center">
@@ -87,7 +90,7 @@ export default function PartnerPortalPanel({ token }: { token: string | null }) 
             {stats.brandName ?? "No brand name set"}
           </p>
           <p className="text-[10px] text-cybermuted">
-            {stats.brandLogoUrl ? "White-label active" : "No custom branding — reports use HebridesCyber branding"}
+            {logoProblem ?? (stats.brandLogoUrl || stats.brandName ? "Your branding is on your reports" : "No branding set. Reports use the Hebrides Cyber header")}
           </p>
         </div>
       </div>

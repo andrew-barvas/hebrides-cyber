@@ -70,7 +70,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
   {
     title: "Penetration tests",
     messages: [
-      { id: "engagement", title: "Test progress", when: "Testing opens or stops, a critical finding is confirmed, a report or retest is ready, or we reply to you.", goesTo: `${OWNER}. Progress alerts also go to Slack and Teams if you turn that on for the test`, control: { note: ALWAYS } },
+      { id: "engagement", title: "Test progress", when: "Testing opens or stops, we take a system out of it, a critical finding is confirmed, a report or retest is ready, or we reply to you.", goesTo: `${OWNER}. Progress alerts also go to Slack and Teams if you turn that on for the test`, control: { note: ALWAYS } },
       { id: "test-finding-assigned", title: "Test finding assigned", when: "You give a penetration-test finding to a colleague to fix.", goesTo: "Email to that colleague", control: { note: ALWAYS } },
       { id: "test-finding-back", title: "A fixed problem may be back", when: "A regular scan sees something again that a retest showed was fixed.", goesTo: OWNER, control: { note: ALWAYS } },
     ],

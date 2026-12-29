@@ -28,6 +28,14 @@ export function notifyCustomer(admin: SupabaseClient, engagement: { id: string; 
   return notifyOwner(admin, engagement.owner, `Engagement ${engagement.reference}: ${what}`, detail, `/dashboard/engagements/${engagement.id}`);
 }
 
+/** Everyone with a sign-in to this engagement now (migration 172). One failed email doesn't stop the others. */
+export async function notifyTesters(admin: SupabaseClient, engagement: { id: string; reference: string }, what: string, detail: string, now = new Date()): Promise<void> {
+  const live = await admin.from("engagement_tester_access").select("tester_id").eq("engagement_id", engagement.id).is("removed_at", null).gt("ends_at", now.toISOString());
+  if (live.error) return console.error("[engagement-notify] could not read the testers:", live.error.message);
+  const ids = ((live.data ?? []) as Array<{ tester_id: string | null }>).flatMap((r) => (r.tester_id ? [r.tester_id] : []));
+  await Promise.all(ids.map((id) => notifyOwner(admin, id, `Engagement ${engagement.reference}: ${what}`, detail, "/testing", "Open the test")));
+}
+
 /** An email to an account's owner, with a link to a page of ours. */
 export async function notifyOwner(admin: SupabaseClient, owner: string, subject: string, detail: string, path: string, linkText = "Open your engagement"): Promise<boolean> {
   const { data, error } = await admin.from("users").select("email").eq("id", owner).maybeSingle();

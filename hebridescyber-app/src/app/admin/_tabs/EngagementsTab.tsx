@@ -19,7 +19,7 @@ import { RiskDecisions } from "@/components/engagements/RiskDecisions";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminEngagementSummary, ContactKind, EngagementView, ScopeChanges, WindowProblem } from "@/lib/engagements";
 import { NEXT_STATE, SCOPE_REFUSAL_TEXT, SHA256, WINDOW_PROBLEM_TEXT, describeBlockers, describeRefusal, editedDates, fromLocalInput, parseHosts, passiveRunWarning, toLocalInput } from "@/lib/engagementAdmin";
-import { CONTACT_LABEL, STATE_LABEL, canStop, formatWhen } from "@/lib/engagementStatus";
+import { CONTACT_LABEL, STATE_LABEL, canStop, canTakeOut, formatWhen } from "@/lib/engagementStatus";
 import type { EngagementTotals } from "@/lib/engagementTotals";
 import { cn } from "@/lib/utils";
 import { ApiError, apiFetch } from "../_shared";
@@ -34,6 +34,7 @@ import RecheckPlanPanel from "./RecheckPlanPanel";
 import RepeatEngagementPanel from "./RepeatEngagementPanel";
 import ScopePicker from "./ScopePicker";
 import ExploitReadinessPanel from "./ExploitReadinessPanel";
+import { TakeSystemOut } from "@/components/engagements/TakeSystemOut";
 import TestersPanel, { EngagementTesters } from "./TestersPanel";
 
 type Row = AdminEngagementSummary & { owner_email: string | null };
@@ -354,6 +355,16 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
     return true;
   }
 
+  async function takenOut(text: string) {
+    onChanged();
+    try {
+      await load();
+      setNotice({ variant: "success", text });
+    } catch {
+      setNotice({ variant: "warning", text: `${text} The page couldn't reload the engagement, so it may be out of date. Open it again to see the latest.` });
+    }
+  }
+
   if (!view) {
     return notice ? <Alert variant={notice.variant}>{notice.text}</Alert> : null;
   }
@@ -397,7 +408,7 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
         </Alert>
       )}
       {passive && <Alert variant="warning">{passive}</Alert>}
-      {!editable && e.state !== "aborted" && e.state !== "closed" && <Alert variant="info">Scope, contacts, windows and signed documents are fixed once an engagement is authorised, so what was checked stays on record.</Alert>}
+      {!editable && e.state !== "aborted" && e.state !== "closed" && <Alert variant="info">Scope, contacts, windows and signed documents are fixed once an engagement is authorised, so what was checked stays on record. A system can still be taken out while testing runs.</Alert>}
 
       <StateControls
         state={e.state}
@@ -413,7 +424,7 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
         }
       />
 
-      <ScopeSection view={view} editable={editable} busy={busy} send={send} id={id} token={token} onDirty={markDirty} />
+      <ScopeSection view={view} editable={editable} busy={busy} send={send} id={id} token={token} onDirty={markDirty} onTakenOut={takenOut} />
 
       <DetailsSection key={`d-${e.window_start}-${e.window_end}-${e.expires_at}-${e.customer_name}`} view={view} editable={editable} busy={busy} patch={patch} onDirty={markDirty} />
 
@@ -442,11 +453,11 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
         <MessageThread engagementId={id} accessToken={token} asTeam />
       </Section>
 
-      <EngagementHandlingPanel key={`h-${e.state}`} engagementId={id} hosts={view.scope.filter((h) => h.included).map((h) => h.host)} token={token} />
+      <EngagementHandlingPanel key={`h-${e.state}`} engagementId={id} hosts={view.scope.filter((h) => h.included || h.takenOut).map((h) => h.host)} token={token} />
 
       <EngagementTesterAccessPanel engagementId={id} state={e.state} expiresAt={e.expires_at} token={token} />
 
-      <EngagementProgressPanel engagementId={id} state={e.state} hosts={view.scope.filter((h) => h.included).map((h) => h.host)} token={token} />
+      <EngagementProgressPanel engagementId={id} state={e.state} hosts={view.scope.filter((h) => h.included || h.takenOut).map((h) => h.host)} token={token} />
 
       <EngagementReportPanel engagementId={id} state={e.state} token={token} />
 
@@ -555,7 +566,7 @@ function StateControls({
   );
 }
 
-function ScopeSection({ view, editable, busy, send, id, token, onDirty }: { view: EngagementView; editable: boolean; busy: boolean; send: Send; id: string; token: string; onDirty: OnDirty }) {
+function ScopeSection({ view, editable, busy, send, id, token, onDirty, onTakenOut }: { view: EngagementView; editable: boolean; busy: boolean; send: Send; id: string; token: string; onDirty: OnDirty; onTakenOut: (message: string) => Promise<void> }) {
   const [hosts, setHosts] = useState("");
   const [included, setIncluded] = useState(true);
   const isDirty = editable && parseHosts(hosts).length > 0;
@@ -586,7 +597,8 @@ function ScopeSection({ view, editable, busy, send, id, token, onDirty }: { view
           {view.scope.map((h) => (
             <li key={h.host} className="flex flex-wrap items-center gap-3">
               <span className="font-mono">{h.host}</span>
-              <span className={h.included ? "text-neon" : "text-cybermuted"}>{h.included ? "In scope" : "Excluded"}</span>
+              <span className={h.included ? "text-neon" : "text-cybermuted"}>{h.included ? "In scope" : h.takenOut ? `Taken out ${formatWhen(h.takenOut.at)}${h.takenOut.reason ? `: ${h.takenOut.reason}` : ""}` : "Excluded"}</span>
+              {h.included && canTakeOut(view.engagement.state) && <TakeSystemOut engagementId={id} host={h.host} accessToken={token} onDone={onTakenOut} />}
               {h.included && <span className="text-xs text-cybermuted">{h.authorization ? `Customer authorised ${formatWhen(h.authorization.authorized_at)}` : "Not yet authorised by the customer"}</span>}
               {editable && (
                 <Button variant="ghost" size="sm" disabled={busy} onClick={() => send(`/api/engagements/${id}/scope`, { method: "POST", body: JSON.stringify({ remove: [h.host] }) }, scopeDone)} aria-label={`Remove ${h.host}`}>

@@ -11,7 +11,7 @@ export const NEEDS_TWO_STEP = "Sign in with two-step sign-in to open this page."
 export type TesterEngagement = Pick<EngagementRow, "id" | "reference" | "customer_name" | "state" | "scan_profile" | "window_start" | "window_end"> & { yourAccessEnds: string; mayOpenSecrets: boolean };
 export type TesterView = {
   engagement: TesterEngagement;
-  scope: Array<{ host: string; included: boolean }>;
+  scope: Array<{ host: string; included: boolean; takenOutAt: string | null }>;
   contacts: Array<Pick<EngagementContact, "kind" | "name" | "role" | "email" | "phone">>;
   testingWindows: Array<{ starts_at: string; ends_at: string }>;
   /** Why nothing may be tested at this moment, or null when it may. */
@@ -28,7 +28,7 @@ export function testerView(view: EngagementView, a: Assignment, now = new Date()
   const allowed = testingAllowedNow(view.engagement, view.testingWindows, now);
   return {
     engagement: testerEngagement(view.engagement, a),
-    scope: view.scope.map(({ host, included }) => ({ host, included })),
+    scope: view.scope.map(({ host, included, takenOut }) => ({ host, included, takenOutAt: takenOut?.at ?? null })),
     contacts: view.contacts.filter((c) => c.kind !== "authoriser").map(({ kind, name, role, email, phone }) => ({ kind, name, role, email, phone })),
     testingWindows: view.testingWindows.map(({ starts_at, ends_at }) => ({ starts_at, ends_at })),
     notNow: !allowed.allowed ? allowed.why : view.engagement.state !== "in_window" ? "Testing hasn't been opened yet" : null,

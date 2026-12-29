@@ -51,6 +51,7 @@ function stubDeps(over: Partial<AlertDeps> = {}) {
     sendTeams: vi.fn(async () => {}),
     forwardSiem: vi.fn(async () => {}),
     triggerOncall: vi.fn(async () => ({ sent: 0, errors: [] as string[] })),
+    push: vi.fn(async () => {}),
     ...over,
   };
 }
@@ -147,6 +148,8 @@ describe("runThreatAlerts", () => {
     expect(s.errors).toEqual([]);
     expect(subjects(deps.sendEmail)).toEqual(["Possibly exposed: NemesIIS (1 asset)", "Urgent: Exposed: NemesIIS (1 asset)"]);
     expect(db.rows("threat_alerts").map((r) => [r.verdict_rank, r.route])).toEqual([[1, "possibly"], [2, "urgent"]]);
+    // Only the urgent one goes to their devices.
+    expect(vi.mocked(deps.push).mock.calls).toEqual([[db.client, OWNER, "/dashboard/threats/nemesiis"]]);
 
     const [delivery] = db.rows("webhook_deliveries");
     expect(delivery).toMatchObject({ webhook_id: "wh1", event_type: "threat.exposure.changed", status: "pending" });
