@@ -199,6 +199,7 @@ export const OPERATIONS: Operation[] = [
       { name: "status", schema: oneOf(["open", "in_progress", "mitigated", "awaiting_validation"]) },
       { name: "sla", schema: oneOf(["breached", "due_soon", "on_track"]) },
       { name: "minAgeDays", schema: int(0) },
+      { name: "q", description: "Words that must all appear in the title, detail, site, check id or CVE numbers. Up to 100 characters.", schema: text() },
       { name: "assignee", description: "unassigned or a user id.", schema: text() },
       { name: "page", schema: int(1, undefined, 1) },
       { name: "pageSize", schema: int(1, 100) },

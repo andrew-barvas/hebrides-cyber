@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { WORK_STATUSES } from "./findingStatus";
 import { SEVERITIES, TRIAGE_FILTERS, type TriageFilter } from "./findingsView";
-import { EMPTY_FINDING_FILTERS, FINDING_LISTS, type FindingViewSpec } from "./findingViewSpec";
+import { EMPTY_FINDING_FILTERS, FINDING_LISTS, SEARCH_MAX, type FindingViewSpec } from "./findingViewSpec";
 import { fitsFilters, viewSettings, viewStore } from "./savedViews";
 
 const orAny = <T extends z.ZodType>(s: T) => z.union([z.literal(""), s]);
@@ -22,6 +22,7 @@ export const findingFilterSchema = z
     /** "me" is whoever opens the view. */
     assignee: z.union([z.enum(["", "me", "unassigned"]), z.uuid()]).default(""),
     status: z.enum(["", "open", ...WORK_STATUSES]).default(""),
+    search: z.string().trim().max(SEARCH_MAX).default(""),
   })
   .strict();
 const fields = { ...viewSettings, filters: findingFilterSchema.refine(fitsFilters, "too many values to save"), list: z.enum(FINDING_LISTS) };

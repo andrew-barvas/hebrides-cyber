@@ -137,7 +137,7 @@ describe("FindingCard — RetestFindingButton (E-30)", () => {
     fireEvent.click(screen.getByText("Check it's fixed"));
     expect(await screen.findByText(/confirmed just now/)).toBeInTheDocument();
     // A single check keeps no report to link to.
-    expect(screen.queryByText(/View full scan/)).toBeNull();
+    expect(screen.queryByText(/See the new report/)).toBeNull();
   });
 
   it("never says 'Fixed' when the check that found it didn't run", async () => {

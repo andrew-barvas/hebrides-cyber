@@ -105,6 +105,13 @@ export function recheckTools(checkIds: readonly string[]): ExtendedToolName[] | 
   return tools.size > 0 ? [...tools] : null;
 }
 
+/** How big a recheck is: a quick scan, only the tools that found it, or a full scan of the site. */
+export type RecheckBy = "quick" | "tool" | "full";
+export function recheckBy(checkIds: readonly string[]): RecheckBy {
+  if (!checkIds[0] || !extendedToolOf(checkIds[0])) return "quick";
+  return recheckTools(checkIds) ? "tool" : "full";
+}
+
 /** recheckTools, kept to what the site's own profile runs. Empty when it runs none of them. */
 export function toolsForRecheck(checkIds: readonly string[], profile: ScanProfile, overrides?: Partial<Record<ExtendedToolName, boolean>>): ExtendedToolName[] {
   const allowed = resolveToolConfig(profile, overrides);

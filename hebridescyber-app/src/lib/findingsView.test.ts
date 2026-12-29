@@ -48,6 +48,52 @@ function row(over: Partial<FindingRow> = {}): FindingRow {
   };
 }
 
+describe("searching", () => {
+  const rows = [
+    row({ key: "hsts", title: "Missing HSTS header", detail: "Browsers may use plain HTTP." }),
+    row({ key: "apache", host: "shop.example", checkId: "nuclei.cve:CVE-2021-41773", title: "Old Apache", cveIds: ["CVE-2021-41773"], severity: "critical" }),
+    row({ key: "spf", host: "shop.example", checkId: "dns.spf", title: "No SPF record", triage: { state: "snoozed", reason: "x", expiresAt: null } }),
+  ];
+  const find = (q: string, over: Partial<FindingFilters> = {}) => applyFilters(rows, { ...DEFAULT_FILTERS, ...over, search: q }).map((r) => r.key);
+
+  it("looks in the title, detail, site, check and CVE numbers, whatever the capitals", () => {
+    expect(find("hsts")).toEqual(["hsts"]);
+    expect(find("plain http")).toEqual(["hsts"]);
+    expect(find("SHOP.example")).toEqual(["apache"]);
+    expect(find("nuclei.cve")).toEqual(["apache"]);
+    expect(find("cve-2021-41773")).toEqual(["apache"]);
+  });
+  it("needs every word, in any order and any of those places", () => {
+    expect(find("apache shop")).toEqual(["apache"]);
+    expect(find("apache hsts")).toEqual([]);
+  });
+  it("works with the other filters rather than instead of them", () => {
+    expect(find("shop")).toEqual(["apache"]);
+    expect(find("shop", { triage: "all" })).toEqual(["apache", "spf"]);
+  });
+  it("is read from the address, tidied and kept short", () => {
+    expect(parseFindingsQuery({ q: "  old   Apache " }).filters.search).toBe("old Apache");
+    expect(parseFindingsQuery({ q: "x".repeat(500) }).filters.search).toHaveLength(100);
+    expect(parseFindingsQuery({ q: "   " }).filters.search).toBeUndefined();
+    expect(parseFindingsQuery({}).filters.search).toBeUndefined();
+  });
+});
+
+describe("rechecking from the list", () => {
+  const seen = (checkId: string, corroboratedBy?: Array<{ checkId: string }>, last: string | null = "scan-seen") =>
+    buildFindingRows([life("a.example", checkId, "high", 1, { last_scan_id: last })], new Map([["a.example", { scanId: "scan-latest", findings: [{ checkId, corroboratedBy }] }]]), EMPTY_TRIAGE_INDEX, null, NOW)[0];
+
+  it("names the scan that last saw it, not a later one that may not have looked", () => {
+    expect(seen("headers.hsts")).toMatchObject({ scanId: "scan-latest", seenScanId: "scan-seen" });
+    expect(seen("headers.hsts", undefined, null)).toMatchObject({ seenScanId: "scan-latest" });
+  });
+  it("says how big the recheck is", () => {
+    expect(seen("headers.hsts").recheckBy).toBe("quick");
+    expect(seen("zap.10021").recheckBy).toBe("tool");
+    expect(seen("zap.10021", [{ checkId: "httpx.thing" }]).recheckBy).toBe("full");
+  });
+});
+
 describe("checkBaseOf / categoryOfCheck / humaniseCheckBase", () => {
   it("splits identity from instance key and category", () => {
     expect(checkBaseOf("script-inventory.unreviewed:https://cdn.x")).toBe("script-inventory.unreviewed");

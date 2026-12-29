@@ -53,6 +53,14 @@ describe("saved views of findings", () => {
     expect(r.ok && r.views[0].broken).toBeTruthy();
   });
 
+  it("keep the words searched for, and one saved before search still opens", async () => {
+    const made = await createView(db.client, owner, body({ filters: { search: "apache" } }));
+    expect(made).toMatchObject({ ok: true, view: { filters: { search: "apache" } } });
+    db.rows("saved_views")[0].filters = { severity: "critical" };
+    expect(await listViews(db.client, owner)).toMatchObject({ ok: true, views: [{ broken: null, filters: { ...EMPTY_FINDING_FILTERS, severity: "critical" } }] });
+    expect(findingViewCreateSchema.safeParse({ name: "x", filters: { search: "x".repeat(101) }, list: "rows" }).success).toBe(false);
+  });
+
   it("refuses filters the list doesn't have", () => {
     for (const filters of [{ severity: "dire" }, { triage: "maybe" }, { epssMin: "2" }, { assignee: "bob" }, { other: "1" }, { minAgeDays: "-1" }]) {
       expect(findingViewCreateSchema.safeParse({ name: "x", filters, list: "rows" }).success, JSON.stringify(filters)).toBe(false);
