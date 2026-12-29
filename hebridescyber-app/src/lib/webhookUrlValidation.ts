@@ -43,6 +43,10 @@ function isValidVendorWebhookUrl(url: string, allowedHosts: readonly string[]): 
   return parsed.protocol === "https:" && matchesAllowedHost(parsed.hostname, allowedHosts);
 }
 
+/** Slack's or Teams' own host, whatever the rest of the link says. */
+export const isSlackHost = (url: string) => isValidVendorWebhookUrl(url, SLACK_HOSTS);
+export const isTeamsHost = (url: string) => isValidVendorWebhookUrl(url, TEAMS_HOSTS);
+
 export function isValidSlackWebhookUrl(url: string): boolean {
   return isValidVendorWebhookUrl(url, SLACK_HOSTS);
 }

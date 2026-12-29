@@ -18,7 +18,7 @@ const REPORT = {
     { id: "i1", host: "shop.example.com", severity: "high", title: "Certificate expires in 9 days", priority: 1, analyst_note: "Ask your IT supplier to renew it.", business_impact: "Visitors would see a browser warning.", fix_owner: "it_supplier" },
   ],
   galleryScanId: null,
-  lookalikes: { available: true, newInPeriod: [{ domain: "exmple.com", targetDomain: "example.com", how: "a character removed", spottedAt: "2026-11-10T08:00:00Z" }], totalKnown: 3 },
+  lookalikes: { available: true, newInPeriod: [{ domain: "exmple.com", targetDomain: "example.com", how: "a character removed", spottedAt: "2026-11-10T08:00:00Z", standing: "You reported it on 2026-11-12" }], totalKnown: 3 },
   breaches: {
     available: true,
     sites: [{ host: "example.com", status: "checked", affectedAliasCount: 2, breaches: [{ name: "AcmeLeak", title: "Acme Leak", breachDate: "2025-06-01", affectedAliasCount: 2, dataClasses: ["Email addresses", "Passwords"] }] }],
@@ -55,6 +55,7 @@ test("a customer reads their report, marks it read, and downloads the PDF", asyn
   await expect(page.getByRole("heading", { name: "Lookalike domains" })).toBeVisible();
   // The lookalike's "What to do" panel repeats the domain, so match the row's summary line.
   await expect(page.locator("summary").getByText("exmple.com", { exact: true })).toBeVisible();
+  await expect(page.getByText(/You reported it on 2026-11-12/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Email addresses in known data breaches" })).toBeVisible();
   await expect(page.getByText(/Acme Leak \(2025-06-01\): 2 addresses/)).toBeVisible();
 
@@ -63,6 +64,17 @@ test("a customer reads their report, marks it read, and downloads the PDF", asyn
   await page.getByRole("button", { name: "Download PDF" }).click();
   expect((await download).suggestedFilename()).toBe("lookout-report-2026-11-20.pdf");
   expect(new URL(pdfRequests[0]).searchParams.get("id")).toBe(REPORT_ID);
+
+  // The Word copy: a failure is said beside the button, and the report stays.
+  let wordWorks = false;
+  await page.route("**/api/lookout/report-docx**", (route) => route.fulfill(wordWorks ? { status: 200, contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", body: "PK e2e" } : { status: 500, json: { error: "x" } }));
+  await page.getByRole("button", { name: "Download Word copy" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Couldn't produce the Word file. Please try again." })).toBeVisible();
+  await expect(page.getByText("Certificate expires in 9 days")).toBeVisible();
+  wordWorks = true;
+  const word = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download Word copy" }).click();
+  expect((await word).suggestedFilename()).toBe("lookout-report-2026-11-20.docx");
 
   // Marking it read.
   await page.getByRole("button", { name: "I've read this report" }).click();

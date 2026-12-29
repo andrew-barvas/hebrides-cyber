@@ -23,7 +23,7 @@ describe("controlsFor", () => {
   });
 
   it("uses the area for one found by hand or brought in, and shows none without an honest match", () => {
-    for (const check_id of [manual.check_id, "import:nessus:104743"]) expect(controlsFor({ outcome: "confirmed", check_id }, "ATHZ")).toContainEqual({ framework: "owasp-top-10", framework_name: "OWASP Top 10", control: "A01:2021 – Broken Access Control" });
+    for (const check_id of [manual.check_id, "import:nessus:104743"]) expect(controlsFor({ outcome: "confirmed", check_id }, "ATHZ")).toContainEqual({ framework: "owasp-top-10", framework_name: "OWASP Top 10", control: "A01:2025 – Broken Access Control" });
     for (const area of [null, "AFLO", "ZZZZ"]) expect(controlsFor(manual, area)).toEqual([]);
   });
 
@@ -38,7 +38,7 @@ describe("withControls", () => {
 
   it("finds the area on this engagement's own finding", async () => {
     const got = await run(db(), [{ ...manual, host: "a.example" }]);
-    expect(got.ok && got.data[0].control_refs.map((r) => r.control)).toContain("A02:2021 – Cryptographic Failures");
+    expect(got.ok && got.data[0].control_refs.map((r) => r.control)).toContain("A04:2025 – Cryptographic Failures");
   });
 
   it("fails when the areas can't be read, rather than showing none", async () => {

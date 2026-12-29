@@ -1,0 +1,1 @@
+{"server":false,"bitlocker":0,"firewall":[{"name":"Domain","on":true},{"name":"Private","on":true},{"name":"Public","on":false}],"other_firewall":[],"antivirus":[{"name":"Windows Defender","state":397568}],"defender":{"on":true,"age":1},"lock_seconds":900,"update_service":"Manual","update_policy":null,"rdp_blocked":0,"rdp_nla":1,"guest":false,"admins":2}

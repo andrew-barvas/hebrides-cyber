@@ -45,6 +45,8 @@ type Env struct {
 	GOARCH   string
 	// Glob lists the paths matching a pattern (filepath.Glob).
 	Glob func(pattern string) ([]string, error)
+	// Readlink reads what a symbolic link points to.
+	Readlink func(path string) (string, error)
 	// Getenv reads an environment variable.
 	Getenv func(key string) string
 	// CPUID is nil where the CPU has no CPUID instruction (not x86-64).
@@ -115,6 +117,7 @@ func SystemEnv() Env {
 		GOOS:     runtime.GOOS,
 		GOARCH:   runtime.GOARCH,
 		Glob:     filepath.Glob,
+		Readlink: os.Readlink,
 		Getenv:   os.Getenv,
 		CPUID:    systemCPUID(),
 	}
@@ -136,12 +139,14 @@ func Collect(ctx context.Context, env Env, agentVersion string) inventory.Invent
 	case "windows":
 		collectWindows(ctx, env, &inv)
 		collectFacts(ctx, env, &inv)
+		collectPosture(ctx, env, &inv)
 	case "darwin":
 		collectMacOS(ctx, env, &inv)
 		collectFacts(ctx, env, &inv)
 	case "linux":
 		collectLinux(ctx, env, &inv)
 		collectFacts(ctx, env, &inv)
+		collectPosture(ctx, env, &inv)
 	default:
 		inv.OS = inventory.OS{Family: env.GOOS, Name: env.GOOS, Arch: env.GOARCH}
 		inv.Errors = append(inv.Errors, "unsupported operating system: "+env.GOOS)

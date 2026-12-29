@@ -39,7 +39,7 @@ const CONFIG: Record<
     helpLabel: "Workflows app",
     before: "Post scan results to a Teams channel. In Teams, open the",
     after:
-      "and choose the template “Send webhook alerts to a channel” (not the ones limited to specific people or your organisation). Pick the channel, copy the webhook URL and paste it below. Independent of Slack: set either, both or neither.",
+      "and choose the template “Send webhook alerts to a channel” (not the ones limited to specific people or your organisation). Pick the channel, copy the webhook URL and paste it below. To post to more channels, add each one under Webhooks below.",
   },
 };
 
@@ -49,20 +49,26 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
   const savedUrl = provider === "slack" ? slackWebhookUrl : teamsWebhookUrl;
   const [url, setUrl] = useState(savedUrl);
   const [saving, setSaving] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [testing, setTesting] = useState(false);
   const [failedAt, setFailedAt] = useState<string | null>(null);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const inputId = `${provider}-webhook-url`;
   const retired = provider === "teams" && isRetiredTeamsWebhookUrl(savedUrl);
 
-  async function save(e: React.FormEvent) {
+  function save(e: React.FormEvent) {
     e.preventDefault();
+    void store(url.trim());
+  }
+
+  /** An empty link removes the channel. */
+  async function store(trimmed: string) {
     setSaving(true);
+    setConfirming(false);
     setResult(null);
     try {
       const session = await getSession();
       if (!session) throw new Error("Your session has expired — sign in again.");
-      const trimmed = url.trim();
       const res = await fetch("/api/account/notification-webhooks", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
@@ -75,6 +81,7 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
         ok: true,
         text: trimmed ? "Saved — alerts will post to this channel when scans complete." : "Removed — this channel won't receive alerts.",
       });
+      setUrl(trimmed);
       setFailedAt(null);
       await refreshSubscription();
     } catch (err) {
@@ -164,6 +171,21 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
           <Button type="button" variant="ghost" onClick={sendTest} disabled={testing || saving}>
             {testing ? "Sending…" : "Send test"}
           </Button>
+        )}
+        {savedUrl && !confirming && (
+          <Button type="button" variant="ghost" onClick={() => setConfirming(true)} disabled={testing || saving}>
+            Remove
+          </Button>
+        )}
+        {savedUrl && confirming && (
+          <>
+            <Button type="button" variant="danger" onClick={() => void store("")} disabled={saving}>
+              Yes, remove
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => setConfirming(false)} disabled={saving}>
+              Keep it
+            </Button>
+          </>
         )}
       </form>
       {result && (

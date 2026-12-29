@@ -16,20 +16,24 @@ const [ce, owasp, cis, iso, pci] = [ref("cyber-essentials"), ref("owasp-top-10")
 
 const CE_CONFIG = ce("Secure configuration");
 const CE_ACCESS = ce("User access control");
-const ACCESS = owasp("A01:2021 – Broken Access Control");
-const CRYPTO = owasp("A02:2021 – Cryptographic Failures");
-const INJECTION = owasp("A03:2021 – Injection");
-const MISCONFIGURED = owasp("A05:2021 – Security Misconfiguration");
-const SIGN_IN = owasp("A07:2021 – Identification and Authentication Failures");
+const ACCESS = owasp("A01:2025 – Broken Access Control");
+const CRYPTO = owasp("A04:2025 – Cryptographic Failures");
+const INJECTION = owasp("A05:2025 – Injection");
+const MISCONFIGURED = owasp("A02:2025 – Security Misconfiguration");
+const SIGN_IN = owasp("A07:2025 – Authentication Failures");
 const CIS_DATA = cis("CIS Control 3 – Data Protection");
 const CIS_CONFIG = cis("CIS Control 4 – Secure Configuration of Enterprise Assets and Software");
 const CIS_ACCOUNTS = cis("CIS Control 5 – Account Management");
 const CIS_ACCESS = cis("CIS Control 6 – Access Control Management");
 const CIS_LOGS = cis("CIS Control 8 – Audit Log Management");
 const CIS_SOFTWARE = cis("CIS Control 16 – Application Software Security");
-const ISO_ASSETS = iso("A.8 – Asset Management");
-const ISO_ACCESS = iso("A.9 – Access Control");
-const ISO_OPERATIONS = iso("A.12 – Operations Security");
+const ISO_ASSETS = iso("A.5.9 – Inventory of information and other associated assets");
+const ISO_ACCESS = iso("A.5.15 – Access control");
+const ISO_SIGN_IN = iso("A.8.5 – Secure authentication");
+const ISO_CONFIG = iso("A.8.9 – Configuration management");
+const ISO_CODING = iso("A.8.28 – Secure coding");
+const ISO_LOGGING = iso("A.8.15 – Logging");
+const ISO_CRYPTO = iso("A.8.24 – Use of cryptography");
 const PCI_CONFIG = pci("Requirement 2 – Apply Secure Configurations to All System Components");
 const PCI_SOFTWARE = pci("Requirement 6 – Develop and Maintain Secure Systems and Software");
 const PCI_SIGN_IN = pci("Requirement 8 – Identify Users and Authenticate Access to System Components");
@@ -40,37 +44,37 @@ const PCI_SIGN_IN = pci("Requirement 8 – Identify Users and Authenticate Acces
  * mapping of a single check. Empty means no control we hold is an honest match.
  */
 export const AREA_CONTROLS: Readonly<Record<CoverageAreaId, readonly ComplianceRef[]>> = {
-  INFO: [CE_CONFIG, MISCONFIGURED, ISO_OPERATIONS],
-  CONF: [CE_CONFIG, MISCONFIGURED, CIS_CONFIG, ISO_OPERATIONS, PCI_CONFIG],
+  INFO: [CE_CONFIG, MISCONFIGURED, ISO_CONFIG],
+  CONF: [CE_CONFIG, MISCONFIGURED, CIS_CONFIG, ISO_CONFIG, PCI_CONFIG],
   IDNT: [CE_ACCESS, SIGN_IN, CIS_ACCOUNTS, ISO_ACCESS],
-  ATHN: [CE_ACCESS, SIGN_IN, CIS_ACCESS, ISO_ACCESS, PCI_SIGN_IN],
+  ATHN: [CE_ACCESS, SIGN_IN, CIS_ACCESS, ISO_SIGN_IN, PCI_SIGN_IN],
   ATHZ: [ACCESS, CIS_SOFTWARE, ISO_ACCESS],
   SESS: [SIGN_IN, CIS_SOFTWARE],
-  INPV: [INJECTION, CIS_SOFTWARE, PCI_SOFTWARE],
-  ERRH: [CE_CONFIG, MISCONFIGURED, ISO_OPERATIONS],
-  CRYP: [CRYPTO, CIS_DATA],
+  INPV: [INJECTION, CIS_SOFTWARE, ISO_CODING, PCI_SOFTWARE],
+  ERRH: [CE_CONFIG, MISCONFIGURED, ISO_CONFIG],
+  CRYP: [CRYPTO, CIS_DATA, ISO_CRYPTO],
   BUSL: [CIS_SOFTWARE],
   CLNT: [CIS_SOFTWARE, PCI_SOFTWARE],
   APIT: [CIS_SOFTWARE],
 
   AOBJ: [ACCESS, CIS_SOFTWARE, ISO_ACCESS],
-  AAUT: [SIGN_IN, CIS_SOFTWARE, ISO_ACCESS, PCI_SIGN_IN],
+  AAUT: [SIGN_IN, CIS_SOFTWARE, ISO_SIGN_IN, PCI_SIGN_IN],
   APRP: [ACCESS, CIS_DATA, CIS_SOFTWARE],
   // Too much use, and a process abused by automating it: nothing we hold covers either.
   ARES: [],
   AFUN: [ACCESS, CIS_SOFTWARE, ISO_ACCESS],
   AFLO: [],
   ASSR: [CIS_SOFTWARE],
-  ACFG: [CE_CONFIG, MISCONFIGURED, CIS_CONFIG, ISO_OPERATIONS, PCI_CONFIG],
+  ACFG: [CE_CONFIG, MISCONFIGURED, CIS_CONFIG, ISO_CONFIG, PCI_CONFIG],
   AINV: [ISO_ASSETS],
   AUPS: [CIS_SOFTWARE],
 
   CIAM: [CE_ACCESS, CIS_ACCOUNTS, CIS_ACCESS, ISO_ACCESS],
   CSTO: [CE_CONFIG, CIS_DATA],
-  CNET: [ce("Firewalls and internet gateways"), cis("CIS Control 12 – Network Infrastructure Management"), iso("A.13 – Communications Security")],
-  CLOG: [CIS_LOGS, ISO_OPERATIONS],
-  CMON: [CIS_LOGS, ISO_OPERATIONS],
-  CCMP: [CE_CONFIG, CIS_CONFIG, ISO_OPERATIONS],
+  CNET: [ce("Firewalls and internet gateways"), cis("CIS Control 12 – Network Infrastructure Management"), iso("A.8.20 – Networks security")],
+  CLOG: [CIS_LOGS, ISO_LOGGING],
+  CMON: [CIS_LOGS, ISO_LOGGING],
+  CCMP: [CE_CONFIG, CIS_CONFIG, ISO_CONFIG],
   CDAT: [CIS_DATA],
   CKEY: [CIS_DATA, ISO_ACCESS],
 };

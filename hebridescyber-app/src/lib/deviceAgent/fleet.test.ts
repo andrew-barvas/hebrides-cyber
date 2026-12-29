@@ -1,7 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { summariseFleet, type FleetDevice } from "./fleet";
+import { summariseFleet, summariseProtection, type FleetDevice } from "./fleet";
 
 const device = (status: string, family: string | null, ...overdue: string[]): FleetDevice => ({ status, os: { family }, evaluation: { overdue: overdue.map((key) => ({ key, title: `Update ${key}` })) } });
+
+describe("summariseProtection", () => {
+  const posture = (...ids: string[]) => ({ items: ids.map((id) => ({ id, label: id, state: "problem", detail: null, fix: null })) }) as FleetDevice["posture"];
+  it("ranks problems by devices, from recent reports that include them", () => {
+    const got = summariseProtection([
+      { ...device("passes", "windows"), posture: posture("firewall") },
+      { ...device("unknown", "windows"), posture: posture("firewall", "disk_space") },
+      { ...device("stale", "windows"), posture: posture("antivirus") },
+      device("passes", "macos"),
+    ]);
+    expect(got.reporting).toBe(2);
+    expect(got.problems.map((p) => [p.id, p.devices])).toEqual([["firewall", 2], ["disk_space", 1]]);
+  });
+});
 
 describe("summariseFleet", () => {
   it("never counts a silent, lapsed or new device as meeting the rule", () => {

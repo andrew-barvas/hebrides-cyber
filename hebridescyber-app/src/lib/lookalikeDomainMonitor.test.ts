@@ -82,7 +82,7 @@ describe("checkCandidateDomain", () => {
       )
     );
     const result = await checkCandidateDomain("exarnple.com");
-    expect(result).toEqual({ status: "exists", firstSeen: "2024-01-01T00:00:00" });
+    expect(result).toEqual({ status: "exists", firstSeen: "2024-01-01T00:00:00", latestSeen: "2024-03-01T00:00:00" });
     vi.unstubAllGlobals();
   });
 
@@ -118,7 +118,7 @@ describe("checkCandidateDomain", () => {
   it("matches a wildcard certificate against its base name", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(crtShResponse([{ name_value: "*.exarnple.com", not_before: "2024-01-01T00:00:00" }])));
     const result = await checkCandidateDomain("exarnple.com");
-    expect(result).toEqual({ status: "exists", firstSeen: "2024-01-01T00:00:00" });
+    expect(result).toEqual({ status: "exists", firstSeen: "2024-01-01T00:00:00", latestSeen: "2024-01-01T00:00:00" });
     vi.unstubAllGlobals();
   });
 });

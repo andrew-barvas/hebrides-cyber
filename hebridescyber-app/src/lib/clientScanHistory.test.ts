@@ -10,6 +10,11 @@ describe("coverageForFindings", () => {
     expect(coverage["cis-controls-v8"]).toBe(1);
   });
 
+  it("counts a finding whose check is gone, stored under an older edition's label", () => {
+    const coverage = coverageForFindings([{ severity: "high", checkId: "gone.check", complianceRefs: [{ framework: "owasp-top-10", control: "A03:2021 – Injection" }] }]);
+    expect(coverage["owasp-top-10"]).toBeLessThan(1);
+  });
+
   it("ignores info-severity findings entirely", () => {
     const coverage = coverageForFindings([{ severity: "info", checkId: "sqlmap.sqli" }]);
     expect(coverage["owasp-top-10"]).toBe(1);

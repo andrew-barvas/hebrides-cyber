@@ -296,7 +296,16 @@ device.
   "overdue_count": 1,
   "due_soon_count": 0,
   "overdue": [{ "kind": "pending_update", "title": "openssl 3.0.13-0ubuntu3.5", "subject": "openssl", "severity": "important", "due_by": "2026-12-20" }],
-  "gaps": []
+  "gaps": [],
+  "protection": {
+    "problem_count": 1,
+    "items": [{ "id": "firewall", "label": "Firewall", "state": "problem", "detail": "ufw is off and there are no other rules", "fix": "Turn the firewall on…" }],
+    "administrators": 2,
+    "started_at": "2026-12-20T06:00:00Z",
+    "restart_needed": false,
+    "disks": [{ "name": "/", "total_mb": 40188, "used_percent": 61 }],
+    "open_ports": [{ "protocol": "tcp", "port": 22, "program": "sshd" }]
+  }
 }
 ```
 
@@ -305,6 +314,12 @@ something overdue. `unknown` means the last report wasn't enough to say, and
 `stale`, `never_reported` and `token_expired` mean there's no current report.
 `overdue` lists at most 25 items; `overdue_count` has them all, and is `null`
 for a device that has never been checked. Revoked devices aren't listed.
+
+`protection` is what the last report (`last_seen_at`) said about security
+settings, disk space and open ports. It is `null` for a device that hasn't sent
+them, such as a Mac. An item's `state` is `ok`, `problem`, `unknown` (it
+couldn't be checked, which isn't good news) or `not_applicable`. `open_ports`
+lists what is listening for other machines: a firewall may still refuse them.
 
 ### `GET /api/v1/scans/{id}`
 
@@ -483,7 +498,9 @@ doesn't mean it isn't exploitable.
 Cyber Essentials, OWASP Top 10, and/or CIS Controls v8 where genuinely
 applicable. Deliberately not exhaustive: a finding with no compliance refs
 either hasn't been categorised yet or doesn't map cleanly to any of the
-three frameworks — never force-fitted.
+three frameworks — never force-fitted. The names are those of the current
+editions (OWASP Top 10:2025, ISO 27001:2022), also for a scan made before the
+names changed.
 
 ### `GET /api/v1/scans/{id}/compliance`
 
@@ -1191,6 +1208,19 @@ detail, only what the dashboard shows:
 
 `previous_verdict` and `previous_status` appear on `changed` events only.
 
+### Slack and Microsoft Teams channels
+
+Register a Slack or Teams link and the same events arrive as a readable message
+in that channel instead of the JSON above, without the `hc-` headers. Both need
+Pro and up. A chat link is the key to its channel, so it is never shown back in
+full.
+
+### Testing a webhook
+
+**Send test** (`POST /api/webhooks/test { id }` from a session, up to 20 an
+hour) sends `"event": "webhook.test"` with empty `data`, signed as usual, and
+says whether your endpoint accepted it.
+
 ### Headers
 
 | Header | Value |
@@ -1283,7 +1313,9 @@ anything older than a few minutes.
 - After 20 consecutive failed deliveries, the webhook is automatically
   disabled (visible in **Dashboard → Integrations → Webhooks**) rather than retried forever
   against a dead or mistyped endpoint. Its queued deliveries are then marked
-  dead. Re-registering with a working URL starts the failure count fresh.
+  dead. We email you once when this happens, and the page shows why the last
+  delivery failed. **Test and turn back on** starts it again once a test gets
+  through (audited as `webhook.turned_on`).
 
 ---
 
@@ -1394,6 +1426,8 @@ Every known host for your account, grouped by registrable domain: `web` (the new
 ## Lookout reports (`/api/lookout/reports`)
 
 Session-authenticated, the customer's own reports only. `GET /api/lookout/reports` lists published reports, newest first; drafts are never returned. `GET /api/lookout/reports/{id}` returns the report and its included items in priority order (another customer's report or a draft answers 404). `POST /api/lookout/reports/{id}` with `{ "action": "acknowledge" }` records "I've read this report" once; it does not accept any risk. Admins write reports through `/api/admin/lookout/reports` (admin panel, "Lookout reports" tab). `GET /api/lookout/report-pdf?id={id}` downloads the report as a dated PDF (`lookout-report-<period end>.pdf`) with the estate gallery, up to 12 screenshots from the latest scan by the period's end; it is rate-limited because each call renders a PDF. The report's `GET` also returns `galleryScanId`, the scan those screenshots come from. It also returns `lookalikes` (`available`, `newInPeriod` with each lookalike domain, the domain it imitates, how it differs and when our weekly sweep spotted it, and `totalKnown`); the PDF and new drafts' summaries include the same. It also returns `breaches` (`available`, and per site either `checked` with the breach count and each breach's name, date, address count and data types, or `not_verified`); the section is left out while `HIBP_API_KEY` isn't set, and individual addresses are never stored or shown. Admins preview any report, drafts marked DRAFT, at `/api/admin/lookout/report-pdf?id={id}`.
+
+`GET /api/lookout/report-docx?id={id}` returns the same published report as a Word file, with the same access rules and rate limit as the PDF.
 
 **Admin report routes** (admin session only):
 
@@ -1780,6 +1814,9 @@ while the board is paused, and 600 requests an hour per account (`429` with
   without the systems, evidence or fixes. Left out or `full` gives the full
   report; anything else is `400`. Admins preview either with
   `GET /api/admin/engagement-report-pdf?id=&version=`.
+- `GET /api/engagements/{id}/report-docx?version=board` → the same report as a
+  Word file, with the same access rules and versions as the PDF. It says it is a
+  copy that can be edited.
 - `POST /api/account/two-factor` `{ change: "enabled" | "removed", factorId }`
   records a change to the caller's own two-factor sign-in, if Supabase's list
   of their authenticators agrees (`409` if not). The page sends it after the
@@ -1981,6 +2018,19 @@ the `/threats` address, such as `?vendor=Cisco&status=exploited`. Each entry has
 `cvss`, `epss`, `cwes`, `sources`, `url` and `csaf` (our own advisories, in CSAF
 2.0). `404` while the pages are off; `503`, never an empty list, when it can't
 be read.
+
+### `GET /POST /api/threats/software`, `POST /DELETE /api/threats/software/{id}`
+
+Software parts lists (SBOMs) checked for known flaws. Logged-in session only, Pro and up, your own account's lists only, up to 10.
+
+- `GET` → `{ "lists": [], "limit": 10 }`. Each list has `name`, `format`, `total_parts`, `skipped` (parts that couldn't be checked, by reason), `result`, `checked_at` and `check_failed_at`. A `result` of `null` means it has never been checked, not that it has no known flaws.
+- `POST { "name", "format": "cyclonedx" | "spdx", "parts": [{ "e", "n", "v" }], "total", "skipped" }` → `201 { "list" }`. Up to 2,000 parts: registry (`npm`, `PyPI`, `Packagist`, `Go`, `Maven`, `RubyGems`, `crates.io` or `NuGet`), name and version. The page reads the file in the browser and sends only these. The same name replaces a list. It is saved even if the check fails; `check_failed_at` then says so.
+- `POST /{id}` checks a list again. `DELETE /{id}` removes it. Another account's list is `404`.
+- 30 uploads and checks an hour, then `429`.
+
+### `PATCH /api/lookalikes`
+
+What you did about a lookalike domain. Logged-in session only, your own account's domains only. `{ "domain", "status": "new" | "reported" | "down" | "ours" | "unrelated", "reportedTo": ["registrar" | "host" | "ncsc" | "police"], "note" }` → `{ "case" }`. It replaces what was saved before. `404` when the domain isn't on your list.
 
 ### `GET /POST /api/threat-searches`, `DELETE /api/threat-searches/{id}`
 

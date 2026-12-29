@@ -10,7 +10,7 @@ platforms="$*"
 repo=https://github.com/andrew-barvas/hebrides-cyber
 
 cat <<EOF
-The HebridesCyber device agent, version $version. Once a day it reports a machine's OS version, installed software and pending updates to your HebridesCyber dashboard. It never scans the network.
+The HebridesCyber device agent, version $version. Once a day it reports a machine's OS version, installed software, pending updates and, on Windows and Linux, security settings, disk space and open ports to your HebridesCyber dashboard. It never scans the network.
 
 | System | File |
 |---|---|

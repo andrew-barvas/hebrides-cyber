@@ -101,9 +101,15 @@ describe("our own ZAP, beside the scan worker", () => {
 });
 
 describe("every file that checks an address before a request", () => {
-  it.each(["lib/ownership.ts", "lib/siemIntegration.ts", "lib/webhookQueue.ts", "lib/webhooks.ts", "lib/instantCheck.ts"])("%s sends it with publicFetch", (file) => {
+  it.each(["lib/ownership.ts", "lib/siemIntegration.ts", "lib/webhookSend.ts", "lib/instantCheck.ts"])("%s sends it with publicFetch", (file) => {
     const code = readFileSync(`src/${file}`, "utf8").replace(/^\s*(\/\/|\*).*$/gm, "");
     expect(code).toMatch(/publicFetch/);
+    expect(code).not.toMatch(/(?<![\w.])fetch\(/);
+  });
+
+  it.each(["lib/webhookQueue.ts", "lib/webhooks.ts", "pages/api/webhooks/test.ts"])("%s sends through webhookSend.ts", (file) => {
+    const code = readFileSync(`src/${file}`, "utf8").replace(/^\s*(\/\/|\*).*$/gm, "");
+    expect(code).toMatch(/sendWebhook\(/);
     expect(code).not.toMatch(/(?<![\w.])fetch\(/);
   });
 

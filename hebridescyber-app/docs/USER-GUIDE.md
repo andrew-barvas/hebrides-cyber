@@ -124,9 +124,10 @@ program under its own licence. The full list, with each licence, is in
 ### 3.2 Compliance mapping
 
 Every finding that genuinely maps to one is tagged against Cyber Essentials
-(the UK NCSC scheme), OWASP Top 10:2021, and/or CIS Controls v8 — plus a
+(the UK NCSC scheme), OWASP Top 10:2025, and/or CIS Controls v8 — plus a
 Cyber Essentials-specific 5-control breakdown on the scan report,
-explicitly labelled an automated indicator, never a certification claim. A
+explicitly labelled an automated indicator, never a certification claim.
+ISO 27001 controls are those of the 2022 edition. A
 finding with no framework tag means "doesn't genuinely apply to any of the
 three," never a forced mapping.
 
@@ -214,7 +215,7 @@ Basic), outbound webhooks when a scan completes, fails or finds something new
 (HMAC-signed, for anyone building their own integration), and the monthly
 digest email.
 
-**Setting up Microsoft Teams.** In Teams, open the Workflows app and choose the template "Send webhook alerts to a channel" (not the ones limited to specific people or your organisation). Pick the channel, copy the webhook URL, and paste it under Dashboard → Integrations → Microsoft Teams. Save, then press "Send test" and check that the message appears in the channel. Links made with the older Incoming Webhook connector no longer work, because Microsoft retired it in May 2026; the Integrations page tells you if yours is one. Slack has the same "Send test" button. If Slack or Teams stops accepting your alerts, we email you once and show a warning on the Integrations page until it works again.
+**Setting up Microsoft Teams.** In Teams, open the Workflows app and choose the template "Send webhook alerts to a channel" (not the ones limited to specific people or your organisation). Pick the channel, copy the webhook URL, and paste it under Dashboard → Integrations → Microsoft Teams. Save, then press "Send test" and check that the message appears in the channel. Links made with the older Incoming Webhook connector no longer work, because Microsoft retired it in May 2026; the Integrations page tells you if yours is one. Slack has the same "Send test" button, and **Remove** takes a saved channel away. To post to several channels, add each Teams or Slack link under Integrations → Webhooks and choose its events: we post a readable message there. If Slack or Teams stops accepting your alerts, we email you once and show a warning on the Integrations page until it works again.
 
 **Scan windows.** Under Assets → monitored sites → scan window, choose the hours a site's scheduled scans may start in, and the time zone. The shortest is 4 hours. We check a few times a day, so a longer window is less likely to miss a day. "Scan now" ignores the window.
 
@@ -260,6 +261,17 @@ during them:
   than 80 and 443) or a technology that none of the site's last five scans
   saw, you get an email, and a Slack or Teams message if set up. Active plans
   only.
+- **Lookalike domains** — every week or so we check public certificate records
+  for registered domains one character away from yours. For each one, record
+  where it stands, who you reported it to and a note. If you mark one as taken
+  down and a new certificate is later issued for it, it goes back on your list
+  and we tell you again. We never contact the domain, and can't have one taken
+  down for you.
+- **Software parts lists** (Pro and up) — upload a supplier's or your own SBOM
+  (CycloneDX or SPDX 2, in JSON) under Threat Watch. We check each part's version
+  against published flaws about once a day, say which are being used in attacks
+  and which version fixes them, and email you when a new one is. Parts we couldn't
+  check are counted, so a short list is never mistaken for an all-clear.
 - **DMARC aggregate (RUA) reports** (E-66) — the half of the retired NCSC Mail
   Check a DNS lookup can't give you. A DNS check only tells you a DMARC record
   exists and its policy; the daily aggregate reports mailbox providers send to

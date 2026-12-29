@@ -61,8 +61,8 @@ test("compliance badges appear on findings and in the control-area summary", asy
   await expect(control("Malware protection")).toContainText("✓");
 
   await summary.getByRole("button", { name: "OWASP Top 10" }).click();
-  await expect(control("A05:2021 – Security Misconfiguration")).toContainText("✗");
-  await expect(control("A03:2021 – Injection")).toContainText("✓");
+  await expect(control("A02:2025 – Security Misconfiguration")).toContainText("✗");
+  await expect(control("A05:2025 – Injection")).toContainText("✓");
 });
 
 test("the executive summary counts open findings", async ({ page }) => {
