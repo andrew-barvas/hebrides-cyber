@@ -77,6 +77,16 @@ describe("recordOffensiveAuthorization", () => {
     expect(r).toEqual({ ok: false, reason: "invalid_expiry" });
     expect(from).not.toHaveBeenCalled();
   });
+
+  it("stores the terms that were agreed with the authorisation", async () => {
+    const insert = vi.fn<(row: object) => Promise<{ error: null }>>().mockResolvedValue({ error: null });
+    const q: Record<string, unknown> = { insert, then: (ok: (r: object) => unknown) => ok({ error: null }) };
+    for (const m of ["update", "eq", "is"]) q[m] = () => q;
+    const agreed = { windowStart: "2026-11-21T00:00:00.000Z", windowEnd: "2026-11-22T00:00:00.000Z", testingTimes: [], excludedHosts: [] };
+    const params = { owner: "o", authorizedBy: "o", targetUrl: "https://a.example.com", scope: "s", expiresAt: "2026-11-25T00:00:00Z", engagementId: "eng-1" };
+    await recordOffensiveAuthorization({ from: () => q } as unknown as SupabaseClient, { ...params, agreed }, new Date("2026-11-20T00:00:00Z"));
+    expect(insert.mock.calls[0][0]).toMatchObject({ scope: "s", engagement_id: "eng-1", agreed });
+  });
 });
 
 describe("loadCurrentOffensiveAuthorization", () => {

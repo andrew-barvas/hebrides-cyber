@@ -171,6 +171,13 @@ describe("EngagementReportPanel", () => {
     });
   });
 
+  it("says when the two-person check is off", async () => {
+    current = { report: report("draft"), items: [ITEM], sign_off: { required: false, blocked: null } } as never;
+    render(<EngagementReportPanel engagementId={EID} state="reported" token="t" />);
+    expect(await screen.findByText(/two-person check is off, so whoever writes this report can also publish it/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publish" })).toBeEnabled();
+  });
+
   it("shows when each finding's source scan ran", async () => {
     current = { report: report("draft"), items: [ITEM] };
     render(<EngagementReportPanel engagementId={EID} state="reported" token="t" />);

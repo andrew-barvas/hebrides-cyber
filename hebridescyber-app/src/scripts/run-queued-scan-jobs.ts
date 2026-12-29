@@ -25,6 +25,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { pathToFileURL } from "node:url";
 import { validateNoSsrf, isDomainVerified } from "../lib/ownership";
+import { onlyPublic, ourDatabase } from "../lib/publicNetwork";
 import { executeScan } from "../lib/scanExecution";
 import { executeVersionRecheck } from "../lib/versionRecheck";
 import { executeFindingRecheck } from "../lib/findingRecheck";
@@ -33,9 +34,9 @@ import { loadRetestSite } from "../lib/retestSite";
 import { isMissingSchemaError } from "../lib/dbErrors";
 import { planGate, profileAllowedForPlan } from "../lib/planAccess";
 import { logAuditEvent } from "../lib/audit";
-import { auditOffensiveGate, describeRefusal, evaluateOffensiveGate } from "../lib/offensiveGate";
-import { runOffensiveScan } from "../lib/offensiveWatchdog";
-import { enablesOffensiveTools } from "../lib/scanProfiles";
+import { activeToolsRefusal, auditActiveToolsRefusal, auditOffensiveGate, describeRefusal, evaluateOffensiveGate, isEngagementRefusal } from "../lib/offensiveGate";
+import { runActiveScan, runOffensiveScan } from "../lib/offensiveWatchdog";
+import { enablesOffensiveTools, toolsSendTestInput, usesActiveTools } from "../lib/scanProfiles";
 import type { ScanProfile, ExtendedToolName } from "../lib/scanProfiles";
 import { findThreatRecheckForJob, rechecksPaused, settleThreatRecheckForJob } from "../lib/threatWatch/recheck";
 import { recheckScanConfig as threatRecheckScanConfig } from "../lib/threatWatch/safeChecks";
@@ -46,7 +47,7 @@ import { settleFailedJob } from "../lib/scanJobFailure";
 import { sweepScanFailures } from "../lib/scanFailureEmail";
 import type { FailureClass } from "../lib/scanFailure";
 import { CANCEL_POLL_MS, cancelRequested, watchForCancel } from "../lib/scanCancel";
-import { HaltController, runWithHalt } from "../lib/toolHalt";
+import { HaltController, runWithHalt, ToolHaltedError } from "../lib/toolHalt";
 import { isWithinScanWindow } from "../lib/scanWindows";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
@@ -134,7 +135,7 @@ export async function workQueue(supabaseAdmin: SupabaseClient, workerId: string,
       retryAt = at;
     };
     try {
-      ok = await runOne(supabaseAdmin, job, workerId, { now: clock.now, onRetry });
+      ok = await onlyPublic(() => runOne(supabaseAdmin, job, workerId, { now: clock.now, onRetry }), { allow: ourDatabase() });
     } catch (err) {
       await failJobRow(supabaseAdmin, job, workerId, err, { now: clock.now, onRetry, stage: "run" });
     }
@@ -275,6 +276,30 @@ function jobContext(job: { id: string; scan_id: string | null; target_url: strin
   return { workerId, jobId: job.id, scanId: job.scan_id, targetUrl: job.target_url };
 }
 
+const STOPPED: FailureClass = { temporary: false, code: "stopped" };
+const wasStopped = (error: string) => error.startsWith("Testing was stopped part-way");
+
+/**
+ * Runs a scan or a recheck so that it can be stopped part-way: by its customer
+ * cancelling it, or by a halt inside `run`. A halt that throws, as one before
+ * anything started does, comes back as an error like any other.
+ */
+async function stoppable<T>(supabaseAdmin: SupabaseClient, jobId: string, run: () => Promise<T>): Promise<{ outcome: T | { ok: false; error: string }; cancelled: boolean }> {
+  const controller = new HaltController();
+  const watch = watchForCancel(supabaseAdmin, jobId, controller, CANCEL_POLL_MS);
+  let outcome: T | { ok: false; error: string };
+  try {
+    outcome = await runWithHalt(controller, run);
+  } catch (err) {
+    if (!(err instanceof ToolHaltedError)) throw err;
+    outcome = { ok: false, error: err.message };
+  } finally {
+    watch.stop();
+    await controller.settled();
+  }
+  return { outcome, cancelled: controller.halted };
+}
+
 type FailJob = (message: string, unexpected?: boolean, failure?: FailureClass) => Promise<void>;
 
 /** The finding a "Check it's fixed" job is about, or null for any other job. Throws when that can't be read, so it never runs as a scan of the site. */
@@ -315,11 +340,20 @@ async function runFindingRecheck(supabaseAdmin: SupabaseClient, job: QueuedJob, 
   const profile = profileAllowedForPlan(chosen, sub.data, Boolean((user.data as { is_admin?: boolean } | null)?.is_admin));
   const tools = toolsForRecheck(checkIds, profile, profile === chosen ? bundle?.tool_overrides : undefined);
   if (tools.length === 0) return refuse("This plan doesn't include the check that found this.");
+  const active = toolsSendTestInput(tools, profile);
+  const held = active ? await activeToolsRefusal(supabaseAdmin, job.owner, job.target_url) : null;
+  if (held) {
+    await auditActiveToolsRefusal(supabaseAdmin, job, held, profile);
+    await failJob(`Not tested: ${describeRefusal(held)}.`, false, STOPPED);
+    return false;
+  }
 
   await supabaseAdmin.from("scans").update({ status: "running" }).eq("id", scanId);
-  const result = await executeFindingRecheck(supabaseAdmin, job, scanId, { checkIds, tools, profile });
+  const recheck = () => executeFindingRecheck(supabaseAdmin, job, scanId, { checkIds, tools, profile });
+  const { outcome: result } = await stoppable(supabaseAdmin, job.id, () => (active ? runActiveScan(supabaseAdmin, job, scanId, recheck) : recheck()));
   if (!result.ok) {
-    if (result.temporary) await failJob(result.error, false, { temporary: true, code: "temporary" });
+    if (wasStopped(result.error)) await failJob(result.error, false, STOPPED);
+    else if ("temporary" in result) await failJob(result.error, false, { temporary: true, code: "temporary" });
     else await failJob(result.error, true);
     return false;
   }
@@ -466,12 +500,15 @@ export async function runOne(
   // the value be stored, but nothing until here decides whether it may actually
   // RUN. evaluateOffensiveGate (src/lib/offensiveGate.ts) decides: the owner on
   // Tier A AND a current per-target authorization (offensive_scan_authorizations)
-  // AND, when that authorization was signed for an engagement, the target inside
-  // the engagement's signed scope, window, testing windows and expiry, with the
-  // engagement allowing the offensive profile. The domain-ownership check above
-  // already ran. If anything is missing we downgrade to a passive "safe" scan
-  // rather than failing the job, and record why. This is the only place the
-  // offensive suite is unlocked; a comment used to be the sole "gate".
+  // signed for an engagement, with the target inside the engagement's signed
+  // scope, window, testing windows and expiry, and the engagement allowing the
+  // offensive profile. The domain-ownership check above already ran.
+  // When it is an engagement that says no (stopped, or this host or time is
+  // outside it) the job ends as stopped: a scan the customer had set up as a test
+  // of a system they've told us to leave alone must not quietly become another.
+  // Anything else missing lowers it to a passive "safe" scan. Either way we
+  // record why. This is the only place the offensive suite is unlocked; a comment
+  // used to be the sole "gate".
   //
   // The condition asks enablesOffensiveTools() rather than comparing the
   // profile to "offensive": that comparison missed `ai-pentest`, which enables
@@ -490,6 +527,11 @@ export async function runOne(
     const requestedProfile = scanConfig.profile;
     const decision = await evaluateOffensiveGate(supabaseAdmin, job.owner, job.target_url);
     await auditOffensiveGate(supabaseAdmin, job, decision, requestedProfile);
+    if (!decision.allowed && isEngagementRefusal(decision)) {
+      console.warn(`${logPrefix({ id: job.id, scan_id: scanId ?? job.scan_id })} not run: ${forPublicLog(describeRefusal(decision))}`);
+      await failJob(`Not tested: ${describeRefusal(decision)}.`, false, STOPPED);
+      return false;
+    }
     if (!decision.allowed) {
       console.warn(`${logPrefix({ id: job.id, scan_id: scanId ?? job.scan_id })} offensive tools refused for profile "${requestedProfile}" (${forPublicLog(describeRefusal(decision))}); downgrading to safe`);
       // Drops toolOverrides along with the profile — a "safe" profile carrying
@@ -527,6 +569,24 @@ export async function runOne(
         // Drops toolOverrides with the profile, as the offensive gate does.
         scanConfig = { profile: allowed };
       }
+    }
+  }
+
+  // Tools outside the offensive suite send test input too, and an ordinary scan
+  // needs no authorisation for them. It still may not use them on a host the
+  // customer left out of an open engagement or stopped one on, or when that can't
+  // be read. Asked about what will really run, after the plan has had its say.
+  // `safe` and not the same profile in passive modes, which could close findings
+  // only the active one can see.
+  let activeRun = false;
+  if (!offensiveRun && usesActiveTools(scanConfig.profile, scanConfig.toolOverrides)) {
+    const refusal = await activeToolsRefusal(supabaseAdmin, job.owner, job.target_url);
+    if (refusal) {
+      console.warn(`${logPrefix({ id: job.id, scan_id: scanId ?? job.scan_id })} active tools refused for profile "${scanConfig.profile}" (${forPublicLog(describeRefusal(refusal))}); running safe`);
+      await auditActiveToolsRefusal(supabaseAdmin, job, refusal, scanConfig.profile);
+      scanConfig = { profile: "safe" };
+    } else {
+      activeRun = true;
     }
   }
 
@@ -611,23 +671,19 @@ export async function runOne(
   // refuses (engagement stopped, authorisation revoked, window or testing
   // window closed, expiry passed, plan lapsed), kills the scan's tool
   // processes and starts no more. executeScan then fails the scan rather than
-  // storing partial results.
+  // storing partial results. An ordinary scan with active tools is watched for a
+  // stopped engagement in the same way.
   // The customer cancelling it stops any scan the same way.
-  const controller = new HaltController();
-  const watch = watchForCancel(supabaseAdmin, job.id, controller, CANCEL_POLL_MS);
-  let outcome: Awaited<ReturnType<typeof runScan>>;
-  try {
-    outcome = await runWithHalt(controller, () => (offensiveRun ? runOffensiveScan(supabaseAdmin, job, scanId, offensiveRun.engagementId, runScan) : runScan()));
-  } finally {
-    watch.stop();
-    await controller.settled();
-  }
-  if (!outcome.ok && (controller.halted || (await cancelRequested(supabaseAdmin, job.id)))) {
+  const { outcome, cancelled: haltedByCancel } = await stoppable(supabaseAdmin, job.id, () => {
+    if (offensiveRun) return runOffensiveScan(supabaseAdmin, job, scanId, offensiveRun.engagementId, runScan);
+    return activeRun ? runActiveScan(supabaseAdmin, job, scanId, runScan) : runScan();
+  });
+  if (!outcome.ok && (haltedByCancel || (await cancelRequested(supabaseAdmin, job.id)))) {
     await failJob(outcome.error, false, cancelled);
     return false;
   }
-  if (!outcome.ok && offensiveRun && outcome.error.startsWith("Testing was stopped part-way")) {
-    await failJob(outcome.error, false, { temporary: false, code: "stopped" });
+  if (!outcome.ok && (offensiveRun || activeRun) && wasStopped(outcome.error)) {
+    await failJob(outcome.error, false, STOPPED);
     return false;
   }
   if (!outcome.ok) {

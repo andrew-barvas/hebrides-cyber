@@ -1,4 +1,4 @@
-// The customer's engagement page: taking one system out of a running test.
+// The customer's engagement page: authorising a system, stopping, and taking one system out of a running test.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
@@ -19,31 +19,108 @@ vi.mock("./ChainMapSection", () => ({ default: () => null }));
 
 import EngagementStatusPage from "./page";
 
-const host = (name: string, more: object = {}) => ({ host: name, included: true, targetUrls: [], authorization: null, takenOut: null, ...more });
-let state: string;
-let scope: ReturnType<typeof host>[];
-const sent = vi.fn();
+const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+const WORDING = "I give Hebrides Cyber permission to test shop.test. Terms reference: abc.";
+const host = (over: object = {}) => ({ host: "shop.test", included: true, targetUrls: ["https://shop.test"], authorization: null, consentWording: WORDING, ...over });
+let view: { engagement: object; scope: object[]; contacts: object[]; testingWindows: object[] };
+const request = vi.fn();
 
 beforeEach(() => {
-  state = "in_window";
-  scope = [host("a.example"), host("b.example"), host("never.example", { included: false })];
-  sent.mockReset();
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    if (init?.method === "POST") {
-      sent(url, JSON.parse(init.body as string));
-      scope = scope.map((s) => (s.host === "a.example" ? host("a.example", { included: false, takenOut: { at: "2026-12-28T10:00:00Z", reason: "Busy week" } }) : s));
-      return { ok: true, json: async () => ({}) } as Response;
-    }
-    return { ok: true, json: async () => ({ engagement: { id: "e1", reference: "ENG-1", state, scan_profile: "exposure", window_start: null, window_end: null, expires_at: null }, scope, contacts: [], testingWindows: [] }) } as Response;
-  }));
+  view = {
+    engagement: { id: "e1", owner: "o1", reference: "ENG-1", customer_name: "Acme", state: "scoped", scan_profile: "offensive", window_start: day(1), window_end: day(2), expires_at: day(3), contract_signed_at: null, roe_signed_at: null, aborted_at: null, closed_at: null, abort_reason: null },
+    scope: [host()],
+    contacts: [],
+    testingWindows: [],
+  };
+  request.mockReset().mockImplementation(async (_url: string, init?: RequestInit) => ({ ok: true, status: 200, json: async () => (init?.method ? {} : view) }));
+  vi.stubGlobal("fetch", request);
 });
-// The page goes first: one still on screen would load again with the real fetch.
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
+const sent = (path: string) => request.mock.calls.filter((c) => c[0] === path && c[1]?.method === "POST").map((c) => JSON.parse(c[1].body));
+
+describe("authorising a system", () => {
+  it("shows the wording we built and sends back exactly that", async () => {
+    render(<EngagementStatusPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Authorise testing" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: WORDING }));
+    fireEvent.click(screen.getByRole("button", { name: "Authorise" }));
+    await waitFor(() => expect(sent("/api/account/offensive-authorization")).toMatchObject([{ targetUrl: "https://shop.test", acknowledge: true, engagementId: "e1", scope: WORDING }]));
+  });
+
+  it("asks again when the terms have widened since, and only then", async () => {
+    view.scope = [host({ authorization: { authorized_at: day(-1), expires_at: day(3), coversTerms: false } })];
+    const { unmount } = render(<EngagementStatusPage />);
+    expect(await screen.findByText(/terms have changed since you authorised this/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Authorise testing" })).toBeInTheDocument();
+    unmount();
+    view.scope = [host({ authorization: { authorized_at: day(-1), expires_at: day(3), coversTerms: true } })];
+    render(<EngagementStatusPage />);
+    expect(await screen.findByText(/^Authorised until/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Authorise testing" })).not.toBeInTheDocument();
+  });
+
+  it("doesn't ask again once testing is approved, when it can no longer be signed", async () => {
+    view.engagement = { ...view.engagement, state: "in_window" };
+    view.scope = [host({ authorization: { authorized_at: day(-1), expires_at: day(3), coversTerms: false } })];
+    render(<EngagementStatusPage />);
+    expect(await screen.findByText(/^Authorised until/)).toBeInTheDocument();
+    expect(screen.queryByText(/terms have changed/)).not.toBeInTheDocument();
+  });
+
+  it("has nothing to sign before the window is set", async () => {
+    view.scope = [host({ consentWording: null })];
+    render(<EngagementStatusPage />);
+    expect(await screen.findByText(/once the testing window is set/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Authorise testing" })).not.toBeInTheDocument();
+  });
+});
+
+it("keeps the stop button working when an authorisation fails to send", async () => {
+  render(<EngagementStatusPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Authorise testing" }));
+  fireEvent.click(screen.getByRole("checkbox"));
+  request.mockRejectedValueOnce(new Error("offline"));
+  fireEvent.click(screen.getByRole("button", { name: "Authorise" }));
+  expect(await screen.findByText(/Couldn't record the authorisation/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Stop testing now" }));
+  expect(screen.getByRole("button", { name: "Yes, stop testing" })).toBeEnabled();
+});
+
+it("leaves the stop button ready to press again when the connection drops", async () => {
+  view.engagement = { ...view.engagement, state: "in_window" };
+  render(<EngagementStatusPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Stop testing now" }));
+  request.mockRejectedValueOnce(new Error("offline"));
+  const stop = screen.getByRole("button", { name: "Yes, stop testing" });
+  fireEvent.click(stop);
+  expect(await screen.findByText(/The stop didn't go through. Try again/)).toBeInTheDocument();
+  expect(stop).toBeEnabled();
 });
 
 describe("taking a system out, on the customer's page", () => {
+  const system = (name: string, more: object = {}) => ({ host: name, included: true, targetUrls: [], authorization: null, takenOut: null, ...more });
+  let state: string;
+  let scope: ReturnType<typeof system>[];
+  const sent = vi.fn();
+
+  beforeEach(() => {
+    state = "in_window";
+    scope = [system("a.example"), system("b.example"), system("never.example", { included: false })];
+    sent.mockReset();
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        sent(url, JSON.parse(init.body as string));
+        scope = scope.map((s) => (s.host === "a.example" ? system("a.example", { included: false, takenOut: { at: "2026-12-28T10:00:00Z", reason: "Busy week" } }) : s));
+        return { ok: true, json: async () => ({}) } as Response;
+      }
+      return { ok: true, json: async () => ({ engagement: { id: "e1", reference: "ENG-1", state, scan_profile: "exposure", window_start: null, window_end: null, expires_at: null }, scope, contacts: [], testingWindows: [] }) } as Response;
+    }));
+  });
+  // The page goes first: one still on screen would load again with the real fetch.
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
   it("moves it to its own list with when and why, and leaves the others in", async () => {
     render(<EngagementStatusPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Take a.example out of the test" }));

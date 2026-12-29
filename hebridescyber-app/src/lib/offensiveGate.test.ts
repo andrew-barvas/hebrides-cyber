@@ -2,15 +2,16 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EngagementScopeFacts } from "./exploitability/scope/scopeGuard";
 
-const m = vi.hoisted(() => ({ tier: vi.fn(), auth: vi.fn(), facts: vi.fn(), audit: vi.fn(), killRows: vi.fn(), verified: vi.fn() }));
+const m = vi.hoisted(() => ({ tier: vi.fn(), auth: vi.fn(), facts: vi.fn(), audit: vi.fn(), killRows: vi.fn(), verified: vi.fn(), hold: vi.fn() }));
 vi.mock("./planAccess", () => ({ hasTierAAccess: m.tier }));
 vi.mock("./offensiveAuthorization", async (original) => ({ ...(await original<typeof import("./offensiveAuthorization")>()), loadCurrentOffensiveAuthorization: m.auth }));
 vi.mock("./exploitability/load", () => ({ loadEngagementScopeFacts: m.facts }));
+vi.mock("./engagementHold", () => ({ unlinkedAuthorizationHold: m.hold }));
 vi.mock("./audit", () => ({ logAuditEvent: m.audit }));
 vi.mock("./ownership", async (original) => ({ ...(await original<typeof import("./ownership")>()), isDomainVerifiedByOwner: m.verified }));
 vi.mock("./toolKillSwitch", async (original) => ({ ...(await original<typeof import("./toolKillSwitch")>()), loadKillSwitchRows: m.killRows }));
 
-import { auditOffensiveGate, describeRefusal, evaluateOffensiveGate, requireEngagementForOffensive, type OffensiveGateDecision } from "./offensiveGate";
+import { auditOffensiveGate, describeRefusal, evaluateOffensiveGate, isEngagementRefusal, requireEngagementForOffensive, type OffensiveGateDecision } from "./offensiveGate";
 
 const admin = {} as SupabaseClient;
 const OWNER = "owner-1";
@@ -48,6 +49,7 @@ beforeEach(() => {
   m.facts.mockResolvedValue(facts());
   m.killRows.mockResolvedValue([]);
   m.verified.mockResolvedValue(true);
+  m.hold.mockResolvedValue(null);
 });
 
 describe("evaluateOffensiveGate", () => {
@@ -70,10 +72,11 @@ describe("evaluateOffensiveGate", () => {
     expect(m.facts).not.toHaveBeenCalled();
   });
 
-  it("keeps a legacy unlinked authorisation working unless an engagement is required", async () => {
+  it("refuses an authorisation with no engagement, unless the owner has turned that rule off", async () => {
     m.auth.mockResolvedValue({ engagementId: null });
     expect(await gate({ requireEngagement: false })).toEqual({ allowed: true, engagementId: null });
     expect(await gate({ requireEngagement: true })).toEqual({ allowed: false, reason: "engagement_required", engagementId: null });
+    expect(await gate()).toEqual({ allowed: false, reason: "engagement_required", engagementId: null });
     expect(m.facts).not.toHaveBeenCalled();
   });
 
@@ -141,9 +144,59 @@ describe("evaluateOffensiveGate: the offensive.all switch and domain proof", () 
 });
 
 describe("requireEngagementForOffensive", () => {
-  it("is on only for exactly 1", () => {
-    expect(requireEngagementForOffensive({ OFFENSIVE_REQUIRE_ENGAGEMENT: "1" })).toBe(true);
-    for (const v of [undefined, "", "0", "true", "yes"]) expect(requireEngagementForOffensive({ OFFENSIVE_REQUIRE_ENGAGEMENT: v })).toBe(false);
+  it("is off only for exactly 0", () => {
+    expect(requireEngagementForOffensive({ OFFENSIVE_REQUIRE_ENGAGEMENT: "0" })).toBe(false);
+    for (const v of [undefined, "", "1", "false", "no", " 0"]) expect(requireEngagementForOffensive({ OFFENSIVE_REQUIRE_ENGAGEMENT: v })).toBe(true);
+  });
+});
+
+describe("a host one of the customer's engagements holds", () => {
+  const stopped = { reason: "stopped", engagementId: "eng-9", state: "aborted" };
+
+  it("can't be tested on an authorisation from outside it, even with the rule turned off", async () => {
+    m.auth.mockResolvedValue({ engagementId: null });
+    m.hold.mockResolvedValue(stopped);
+    expect(await gate({ requireEngagement: false })).toEqual({ allowed: false, reason: "engagement_stopped", engagementId: "eng-9" });
+    m.hold.mockResolvedValue({ reason: "open", engagementId: "eng-9", state: "in_window" });
+    expect(await gate({ requireEngagement: false })).toEqual({ allowed: false, reason: "authorization_outside_engagement", engagementId: "eng-9" });
+    m.hold.mockResolvedValue({ reason: "excluded", engagementId: "eng-9", state: "in_window" });
+    expect(await gate({ requireEngagement: false })).toEqual({ allowed: false, reason: "out_of_engagement_scope", engagementId: "eng-9", scopeRefusal: "host_explicitly_excluded" });
+    m.hold.mockResolvedValue({ reason: "unreadable", engagementId: null, state: null });
+    expect(await gate({ requireEngagement: false })).toEqual({ allowed: false, reason: "engagement_unreadable", engagementId: null });
+    expect(m.hold).toHaveBeenCalledWith(admin, OWNER, HOST);
+  });
+
+  it("is refused as stopped once the stop has withdrawn its authorisation", async () => {
+    m.auth.mockResolvedValue(null);
+    m.hold.mockResolvedValue(stopped);
+    expect(await gate()).toEqual({ allowed: false, reason: "engagement_stopped", engagementId: "eng-9" });
+  });
+
+  it("is refused as outside the engagement once a signed one's authorisation has run out", async () => {
+    m.auth.mockResolvedValue(null);
+    for (const state of ["authorised", "in_window"]) {
+      m.hold.mockResolvedValue({ reason: "open", engagementId: "eng-9", state });
+      expect(await gate()).toEqual({ allowed: false, reason: "out_of_engagement_scope", engagementId: "eng-9", scopeRefusal: "authorization_missing" });
+    }
+    // Not signed yet, or already reported: there is simply no authorisation.
+    for (const state of ["booked", "scoped", "reported"]) {
+      m.hold.mockResolvedValue({ reason: "open", engagementId: "eng-9", state });
+      expect(await gate()).toEqual({ allowed: false, reason: "no_authorization", engagementId: null });
+    }
+  });
+
+  it("isn't asked about when the authorisation is linked: its own engagement decides", async () => {
+    m.hold.mockResolvedValue(stopped);
+    expect((await gate()).allowed).toBe(true);
+    expect(m.hold).not.toHaveBeenCalled();
+  });
+});
+
+describe("isEngagementRefusal", () => {
+  it("is true for a stop, a scope or window refusal, and an engagement we couldn't read", () => {
+    const refused = (reason: Extract<OffensiveGateDecision, { allowed: false }>["reason"]) => isEngagementRefusal({ allowed: false, reason, engagementId: null });
+    for (const r of ["out_of_engagement_scope", "engagement_stopped", "authorization_outside_engagement", "engagement_unreadable"] as const) expect(refused(r)).toBe(true);
+    for (const r of ["offensive_switched_off", "not_tier_a", "no_authorization", "domain_not_verified", "engagement_required", "engagement_profile_disallows"] as const) expect(refused(r)).toBe(false);
   });
 });
 
@@ -180,6 +233,12 @@ describe("auditOffensiveGate", () => {
     await auditOffensiveGate(admin, job, { allowed: false, reason: "no_authorization", engagementId: null }, "offensive");
     expect(actions()).toEqual(["offensive_scan.refused"]);
     expect(m.audit.mock.calls[0][1]).toMatchObject({ metadata: { reason: "no current offensive-scan authorization for this target" } });
+  });
+
+  it("puts a stopped engagement's refusal on its record", async () => {
+    await auditOffensiveGate(admin, job, { allowed: false, reason: "engagement_stopped", engagementId: ENG }, "offensive");
+    expect(actions()).toEqual(["offensive_scan.refused", "engagement_scope.refused"]);
+    expect(m.audit.mock.calls[1][1]).toMatchObject({ resourceId: ENG, metadata: { reason: "engagement_stopped" } });
   });
 
   it("doesn't put a Tier A refusal on the engagement's record", async () => {

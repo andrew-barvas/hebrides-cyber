@@ -68,7 +68,6 @@ const KEY_TABLES: TableSpec[] = [
   { table: "engagements", ownerCol: "owner", insert: "insert into engagements (owner, reference, created_by) values ($1, 'ref-new', $1)" },
   { table: "engagement_scope_hosts", ownerCol: "owner", insert: `insert into engagement_scope_hosts (engagement_id, owner, host, included, added_by) values ('${ENG_A}', $1, 'new.test', true, $1)` },
   { table: "exploit_chains", ownerCol: "owner", insert: `insert into exploit_chains (owner, engagement_id, chain_set, chain_count, model_version, catalogue_version) values ($1, '${ENG_A}', '{}', 0, 'exp-v1', 'pc-test')` },
-  { table: "exploit_simulations", ownerCol: "owner", insert: `insert into exploit_simulations (owner, engagement_id, requested_by, plan, model_version) values ($1, '${ENG_A}', $1, '{}', 'exp-v1')` },
   { table: "questionnaires", ownerCol: "owner", insert: "insert into questionnaires (owner, name, source_format, question_column) values ($1, 'new.csv', 'csv', 0)" },
   { table: "questionnaire_answers", ownerCol: "owner", insert: `insert into questionnaire_answers (questionnaire_id, owner, row_index, question) values ('${QN_A}', $1, 99, 'Is MFA enforced?')` },
   { table: "kit_items", ownerCol: "owner", insert: "insert into kit_items (owner, catalogue_id, version) values ($1, 'synology-dsm', '7.2.1')" },
@@ -102,7 +101,7 @@ const SERVICE_WRITE_ONLY = [
   "deletion_requests", "asset_inventory", "dns_snapshots", "offensive_scan_authorizations",
   "lookalike_domain_sweeps", "lookalike_domains", "cloud_credentials", "sla_policies",
   "dmarc_reports", "dmarc_ingest_tokens", "ce_self_assessment", "uptime_monitors", "custom_nuclei_templates", "m365_tenants",
-  "exploitability_assessments", "engagements", "engagement_scope_hosts", "exploit_chains", "exploit_simulations",
+  "exploitability_assessments", "engagements", "engagement_scope_hosts", "exploit_chains",
   "questionnaires", "questionnaire_answers", "kit_items", "finding_comments",
   "threat_alert_routes", "webhook_deliveries",
   "threat_risk_acceptances", "threat_checklist_progress", "threat_rechecks",
@@ -113,7 +112,7 @@ const SERVICE_WRITE_ONLY = [
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check", "audit_log_explained", "trials", "trial_sites", "usage_monthly", "clients", "client_sites"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check", "audit_log_explained", "trials", "trial_sites", "usage_monthly", "clients", "client_sites", "exploit_simulations"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
@@ -132,6 +131,7 @@ const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
   client_sites: { sql: "insert into client_sites (owner, host, client_id) values ($1, 'new.test', gen_random_uuid())", param: A },
   usage_monthly: { sql: "insert into usage_monthly (owner, month, kind) values ($1, '2026-01-01', 'api_call')", param: A },
   trials: { sql: "insert into trials (owner, site, ends_on) values ($1, 'x.test', current_date)", param: A },
+  exploit_simulations: { sql: `insert into exploit_simulations (owner, engagement_id, requested_by, plan, model_version) values ($1, '${ENG_A}', $1, '{}', 'exp-v1')`, param: A },
   version_reads: { sql: "insert into version_reads (scan_id, owner, evidence) values (gen_random_uuid(), $1, '{}')", param: A },
 };
 

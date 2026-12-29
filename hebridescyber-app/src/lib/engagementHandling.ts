@@ -53,12 +53,19 @@ export async function addSecret(admin: SupabaseClient, s: { engagementId: string
   return error ? { ok: false, error } : { ok: true, data: (data as { id: string }).id };
 }
 
-/** One secret, opened. Null when there is no such live secret of these kinds. */
-export async function openSecret(admin: SupabaseClient, engagementId: string, id: string, kinds: readonly SecretKind[]): Promise<Loaded<{ username: string; secret: string } | null>> {
+export const OPENING_NOT_RECORDED = "The opening couldn't be recorded, so it wasn't opened. Try again.";
+
+/**
+ * One secret, opened. Null when there is no such live secret of these kinds.
+ * `record` puts the opening in the log and says whether it was stored: it runs
+ * before the value is unsealed, and nothing is opened unless it succeeds.
+ */
+export async function openSecret(admin: SupabaseClient, engagementId: string, id: string, kinds: readonly SecretKind[], record: () => Promise<boolean>): Promise<Loaded<{ username: string; secret: string } | null> | { ok: false; error: { message: string }; notRecorded: true }> {
   const { data, error } = await admin.from("engagement_secrets").select("username_sealed, secret_sealed").eq("id", id).eq("engagement_id", engagementId).in("kind", [...kinds]).is("erased_at", null).maybeSingle();
   if (error) return { ok: false, error };
   const row = data as { username_sealed: string | null; secret_sealed: string } | null;
   if (!row) return { ok: true, data: null };
+  if (!(await record())) return { ok: false, error: { message: "the opening of a stored secret could not be recorded" }, notRecorded: true };
   try {
     return { ok: true, data: { username: row.username_sealed ? decryptSecret(row.username_sealed) : "", secret: decryptSecret(row.secret_sealed) } };
   } catch {
@@ -188,13 +195,13 @@ export function auditEvidenceRead(admin: SupabaseClient, adminId: string, engage
   return logAuditEvent(admin, { actorId: adminId, ownerId: null, action: "engagement_evidence.viewed", resourceType: "engagement", resourceId: engagementId, metadata: { what } });
 }
 
-export type Handling = { evidence_retention_days: number; evidence_deleted_at: string | null; approved_at: string | null; created_by: string | null; details_changed_by: string | null; approved_by: string | null };
+export type Handling = { evidence_retention_days: number; evidence_deleted_at: string | null; approved_at: string | null; created_by: string | null; details_changed_by: string | null; approved_by: string | null; details_editors: string[]; details_version: number };
 
-/** Whose work an approver checks: the last admin to change it, or whoever created it. */
-export const lastSetBy = (h: Pick<Handling, "created_by" | "details_changed_by">): string | null => h.details_changed_by ?? h.created_by;
+/** Everyone whose work an approver checks: whoever created it and every admin who changed it. */
+export const detailsEditors = (h: Pick<Handling, "created_by" | "details_changed_by" | "details_editors">): string[] => [...new Set([h.created_by, ...h.details_editors, h.details_changed_by].filter((id): id is string => id !== null))];
 
 export async function loadHandling(admin: SupabaseClient, engagementId: string): Promise<Loaded<Handling>> {
-  const { data, error } = await admin.from("engagements").select("evidence_retention_days, evidence_deleted_at, approved_at, created_by, details_changed_by, approved_by").eq("id", engagementId).maybeSingle();
+  const { data, error } = await admin.from("engagements").select("evidence_retention_days, evidence_deleted_at, approved_at, created_by, details_changed_by, approved_by, details_editors, details_version").eq("id", engagementId).maybeSingle();
   if (error || !data) return { ok: false, error: error ?? { message: "no engagement row" } };
   return { ok: true, data: data as Handling };
 }

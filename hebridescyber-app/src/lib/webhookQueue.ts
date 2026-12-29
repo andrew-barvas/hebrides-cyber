@@ -88,7 +88,6 @@ export type DeliverOptions = { now?: () => Date; worker?: string; limit?: number
 /** Claims and sends due deliveries. Never throws; a failed send is data on the row. */
 export async function deliverDueWebhooks(supabase: SupabaseClient, opts: DeliverOptions = {}): Promise<DeliverySummary> {
   const nowFn = opts.now ?? (() => new Date());
-  const fetchImpl = opts.fetchImpl ?? ((url, init) => fetch(url, { ...init, redirect: "manual" }));
   const out: DeliverySummary = { claimed: 0, succeeded: 0, retrying: 0, dead: 0, deadIds: [], errors: [] };
   const { data, error } = await supabase.rpc("claim_webhook_deliveries", { p_worker: opts.worker ?? "worker", p_limit: opts.limit ?? 50 });
   if (error) {
@@ -119,7 +118,7 @@ export async function deliverDueWebhooks(supabase: SupabaseClient, opts: Deliver
     } else {
       const sentAt = now.toISOString();
       const body = deliveryBody(row, sentAt);
-      result = await sendWebhook(hook.url, deliveryHeaders(row, hook.secret, body, Math.floor(now.getTime() / 1000)), body, fetchImpl);
+      result = await sendWebhook(hook.url, deliveryHeaders(row, hook.secret, body, Math.floor(now.getTime() / 1000)), body, opts.fetchImpl);
     }
 
     const base = { attempt: attemptNo, response_code: result.responseCode, error: result.error, duration_ms: result.durationMs, claimed_at: null, claimed_by: null };

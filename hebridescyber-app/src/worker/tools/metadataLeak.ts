@@ -13,6 +13,7 @@
 // - JPEG/TIFF: EXIF IFD0 (Artist, Software, XPAuthor) and the GPS IFD
 
 import { inflateRawSync, inflateSync } from "node:zlib";
+import { haltableFetch } from "../../lib/toolHalt";
 
 export type MetadataFinding = {
   url: string;
@@ -382,7 +383,7 @@ export async function runMetadataLeakCheck(
   try {
     const results = await Promise.allSettled(
       candidateUrls.map(async (url) => {
-        const res = await fetch(url, {
+        const res = await haltableFetch(url, {
           signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
           headers: { "User-Agent": "Mozilla/5.0 HebridesCyber-Scanner/1.0" },
         });

@@ -23,16 +23,16 @@ describe("secrets", () => {
     const saved = await addSecret(client(db), secret());
     if (!saved.ok) throw new Error("expected a saved secret");
     expect(JSON.stringify(db.tables)).not.toMatch(/Winter2026|tester/);
-    expect(await openSecret(client(db), "e1", saved.data, ["for_testing"])).toEqual({ ok: true, data: { username: "tester", secret: "Winter2026!" } });
-    expect(await openSecret(client(db), "e1", saved.data, ["found"])).toEqual({ ok: true, data: null });
-    expect(await openSecret(client(db), "e2", saved.data, ["for_testing"])).toEqual({ ok: true, data: null });
+    expect(await openSecret(client(db), "e1", saved.data, ["for_testing"], async () => true)).toEqual({ ok: true, data: { username: "tester", secret: "Winter2026!" } });
+    expect(await openSecret(client(db), "e1", saved.data, ["found"], async () => true)).toEqual({ ok: true, data: null });
+    expect(await openSecret(client(db), "e2", saved.data, ["for_testing"], async () => true)).toEqual({ ok: true, data: null });
   });
 
   it("say nothing about the value when the key has changed", async () => {
     const db = fakeDb();
     const saved = await addSecret(client(db), secret());
     vi.stubEnv("CREDENTIALS_ENC_KEY", Buffer.alloc(32, 9).toString("base64"));
-    const opened = await openSecret(client(db), "e1", saved.ok ? saved.data : "", ["for_testing"]);
+    const opened = await openSecret(client(db), "e1", saved.ok ? saved.data : "", ["for_testing"], async () => true);
     expect(opened).toMatchObject({ ok: false });
     expect(JSON.stringify(opened)).not.toMatch(/enc:v1|Winter/);
   });

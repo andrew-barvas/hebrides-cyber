@@ -157,6 +157,10 @@ three," never a forced mapping.
   criticality (and whether a site is production or staging). Accepted,
   false-positive and snoozed findings drop out. Also
   `GET /api/v1/findings?sort=priority`.
+- **Search your findings** — type a problem, site or CVE number under Findings.
+  Every word must appear. It works with the filters, the CSV export and saved views.
+  Give a finding to a colleague, change its status or check it's fixed from the
+  list itself. On a team's account, admins and developers can do the last two.
 - **Add several sites at once** — under Assets → monitored sites, paste a list or
   choose a CSV. You see what would happen to every line before anything is
   added. Adding a site doesn't prove it's yours: each domain still needs proof
@@ -190,7 +194,7 @@ three," never a forced mapping.
    no longer finds the issue moves its ticket to your workflow's done status
    and comments when it was verified — nothing in your tracker moves unless
    you turn that on.
-5. **"Check it's fixed"** (on demand, per finding) — just pushed a fix and
+5. **"Check it's fixed"** (on demand, from the report or the Findings list) — just pushed a fix and
    don't want to wait for the next scheduled scan? Most findings are answered
    in a few minutes by a quick scan of the site. A finding from a deep check
    (nuclei, ZAP, nmap, deep TLS, dependency scanning and the like) is answered

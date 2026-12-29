@@ -3,6 +3,7 @@
 // here, so this is where the address is checked: DNS can be pointed somewhere
 // private long after the webhook was added.
 import { validateNoSsrf } from "./ownership";
+import { publicFetch } from "./publicNetwork";
 import { forChat } from "./webhookChat";
 
 export const DELIVERY_TIMEOUT_MS = 8_000;
@@ -12,7 +13,7 @@ export type AttemptResult = { ok: boolean; responseCode: number | null; error: s
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
-export async function sendWebhook(url: string, headers: Record<string, string>, body: string, fetchImpl: FetchLike = (u, init) => fetch(u, init)): Promise<AttemptResult> {
+export async function sendWebhook(url: string, headers: Record<string, string>, body: string, fetchImpl: FetchLike = (u, init) => publicFetch(u, init)): Promise<AttemptResult> {
   let chat: string | null;
   try {
     chat = forChat(url, JSON.parse(body) as Record<string, unknown>);
