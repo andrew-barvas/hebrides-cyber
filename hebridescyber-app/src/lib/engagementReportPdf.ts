@@ -21,6 +21,7 @@ import { loadActivity, loadCoverageWithTests, type ActivityEntry } from "./engag
 import { loadRetests } from "./engagementRetests";
 import { withControls, type ControlRef } from "./engagementControls";
 import { BAND_LABEL, OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, controlsByFramework } from "./engagementReportRules";
+import { SCOPE_CHANGE_LABEL, loadScopeChanges, type ScopeChange } from "./engagementScopeChanges";
 import { openScreenshot, reportScreenshots, type Screenshot } from "./engagementScreenshots";
 
 export { BAND_LABEL, OUTCOME_LABEL, RETEST_LABEL };
@@ -64,6 +65,8 @@ export type EngagementPdfInput = {
   outOfScope: string[];
   /** In scope until this date, then taken out while testing was under way. */
   takenOut?: Array<{ host: string; at: string }>;
+  /** Every change to the scope since the test was authorised, oldest first. */
+  scopeChanges?: ScopeChange[];
   /** What was tested, by area. Left out of the report when empty. */
   coverage?: CoverageEntry[];
   /** The test log shared with the customer, with their answers. Left out until they've answered one. */
@@ -311,6 +314,7 @@ ${STYLE}</head>
   ${hostList(input.inScope, "No systems were in scope.")}
   ${input.outOfScope.length ? `<p><b>Out of scope</b> (not tested)</p>${hostList(input.outOfScope, "")}` : ""}
   ${input.takenOut?.length ? `<p><b>Taken out part-way</b> (tested only until the date shown)</p>${hostList(input.takenOut.map((t) => `${t.host}, ${day(t.at)}`), "")}` : ""}
+  ${input.scopeChanges?.some((c) => c.change !== "taken_out") ? `<p><b>Changed part-way</b> (each system was tested only while it was in scope)</p>${hostList(input.scopeChanges.map((c) => `${c.host}, ${SCOPE_CHANGE_LABEL[c.change]} ${day(c.at)}`), "")}` : ""}
   <p>${engagement.roe_document_ref ? `Testing followed the signed rules of engagement (${e(engagement.roe_document_ref)}, signed ${e(day(engagement.roe_signed_at))}). ` : ""}Testing was limited to the systems in scope and the agreed testing window.</p>
 
   ${coverageSection(input.coverage ?? [])}
@@ -352,7 +356,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   if (error) throw new Error(error.message);
   if (!report) return null;
   const r = report as { engagement_id: string; owner: string; status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
-  const [engagement, scope, items, coverage, activity, retests, shots] = await Promise.all([
+  const [engagement, scope, items, coverage, activity, retests, shots, scopeChanges] = await Promise.all([
     admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at, evidence_deleted_at").eq("id", r.engagement_id).maybeSingle(),
     admin.from("engagement_scope_hosts").select("host, included, taken_out_at").eq("engagement_id", r.engagement_id).is("removed_at", null),
     admin.from("engagement_report_items").select(ITEM_COLUMNS).eq("report_id", reportId).eq("included", true).order("priority", { ascending: true }),
@@ -360,12 +364,14 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
     loadActivity(admin, r.engagement_id, "customer"),
     loadRetests(admin, r.engagement_id),
     reportScreenshots(admin, r.engagement_id),
+    loadScopeChanges(admin, r.engagement_id),
   ]);
   for (const res of [engagement, scope, items]) if (res.error) throw new Error(res.error.message);
   if (!coverage.ok) throw new Error(coverage.error.message);
   if (!activity.ok) throw new Error(activity.error.message);
   if (!retests.ok) throw new Error(retests.error.message);
   if (!shots.ok) throw new Error(shots.error.message);
+  if (!scopeChanges.ok) throw new Error(scopeChanges.error.message);
   // Oldest first, so the newest retest of a finding is the one that stands.
   const notes = new Map([...retests.data].reverse().filter((t) => t.status === "done").flatMap((t) => t.items.map((i) => [i.item_id, i.note] as const)));
   if (!engagement.data) return null;
@@ -381,6 +387,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
     inScope: hosts.filter((h) => h.included).map((h) => h.host).sort(),
     outOfScope: hosts.filter((h) => !h.included && !h.taken_out_at).map((h) => h.host).sort(),
     takenOut: hosts.flatMap((h) => (h.taken_out_at ? [{ host: h.host, at: h.taken_out_at }] : [])).sort((a, b) => a.host.localeCompare(b.host)),
+    scopeChanges: scopeChanges.data,
     coverage: coverage.data,
     activity: activity.data,
   };

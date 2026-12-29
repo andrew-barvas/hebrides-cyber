@@ -168,18 +168,31 @@ export function draftReportSummary(items: DraftEngagementItem[], hostCount: numb
 type LoadResult = { ok: true; findings: CollectedFinding[]; includedHosts: string[] } | { ok: false; error: string };
 
 export type EngagementScan = { id: string; host: string; createdAt: string; startedAt: string | null; completedAt: string | null };
+type ScopeRow = { host: string; included: boolean; taken_out_at?: string | null; joined_at?: string | null; removed_at?: string | null };
 type ScansResult = { ok: true; scans: EngagementScan[]; includedHosts: string[] } | { ok: false; error: string };
 
 /** Completed scans of the engagement's in-scope hosts inside its window, oldest first. `includedHosts` has any taken out part-way too. */
 export async function loadEngagementScans(admin: SupabaseClient, e: Pick<EngagementRow, "id" | "owner" | "window_start" | "window_end">): Promise<ScansResult> {
   if (!e.window_start || !e.window_end) return { ok: false, error: NO_WINDOW_ERROR };
 
-  const { data: scope, error: scopeError } = await admin.from("engagement_scope_hosts").select("host, included, taken_out_at").eq("engagement_id", e.id).is("removed_at", null);
+  const { data: scope, error: scopeError } = await admin.from("engagement_scope_hosts").select("host, included, taken_out_at, joined_at").eq("engagement_id", e.id).is("removed_at", null);
   if (scopeError) return { ok: false, error: scopeError.message };
-  const rows = ((scope ?? []) as Array<{ host: string; included: boolean; taken_out_at?: string | null }>).filter((r) => r.included || r.taken_out_at);
+  const rows = ((scope ?? []) as ScopeRow[]).filter((r) => r.included || r.taken_out_at);
   const includedHosts = [...new Set(rows.map((r) => r.host.toLowerCase()))].sort();
   // One taken out part-way was in scope until then, so only its earlier scans count.
   const until = new Map(rows.flatMap((r) => (r.taken_out_at ? [[r.host.toLowerCase(), Date.parse(r.taken_out_at)] as const] : [])));
+  // One that joined part-way, or was put back, counts only for the times it was in.
+  const joined = new Set(((scope ?? []) as ScopeRow[]).filter((r) => r.joined_at).map((r) => r.host.toLowerCase()));
+  const periods = new Map<string, Array<[number, number]>>();
+  if (joined.size > 0) {
+    const { data: history, error: historyError } = await admin.from("engagement_scope_hosts").select("host, included, joined_at, removed_at").eq("engagement_id", e.id).in("host", [...joined]);
+    if (historyError) return { ok: false, error: historyError.message };
+    for (const r of (history ?? []) as ScopeRow[]) {
+      const host = r.host.toLowerCase();
+      if (r.included && joined.has(host)) periods.set(host, [...(periods.get(host) ?? []), [r.joined_at ? Date.parse(r.joined_at) : -Infinity, r.removed_at ? Date.parse(r.removed_at) : Infinity]]);
+    }
+  }
+  const wasIn = (host: string, at: number) => periods.get(host)?.some(([from, to]) => at >= from && at < to) ?? at < (until.get(host) ?? Infinity);
   if (includedHosts.length === 0) return { ok: true, scans: [], includedHosts };
   const included = new Set(includedHosts);
 
@@ -205,7 +218,7 @@ export async function loadEngagementScans(admin: SupabaseClient, e: Pick<Engagem
   }
   const scans = scanRows.flatMap((s) => {
     const host = hostOf(s.target_url);
-    return host && included.has(host) && Date.parse(s.created_at) < (until.get(host) ?? Infinity) ? [{ id: s.id, host, createdAt: s.created_at, startedAt: s.started_at ?? null, completedAt: s.completed_at ?? null }] : [];
+    return host && included.has(host) && wasIn(host, Date.parse(s.created_at)) ? [{ id: s.id, host, createdAt: s.created_at, startedAt: s.started_at ?? null, completedAt: s.completed_at ?? null }] : [];
   });
   return { ok: true, scans, includedHosts };
 }
