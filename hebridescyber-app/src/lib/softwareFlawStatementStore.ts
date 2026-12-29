@@ -1,4 +1,4 @@
-// Reads and writes "doesn't affect us" statements (migration 184). Server
+// Reads and writes "doesn't affect us" statements (migration 185). Server
 // only. softwareFlawStatements.ts says when one holds.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { chunk, readAllRows, type ReadAll, type ReadError } from "./pagedRead";
