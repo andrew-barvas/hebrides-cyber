@@ -293,7 +293,8 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "offensive_scan.authorized": show("testing", "Active testing authorised", ["scope", "expires_at"]),
   "offensive_scan.revoked": show("testing", "Active testing authorisation withdrawn"),
   "offensive_scan.ran": show("testing", "Active testing scan ran", ["target_url", "profile"], "system"),
-  "offensive_scan.refused": show("testing", "Active testing scan refused, so a safe scan ran", ["target_url", "reason"], "system"),
+  "offensive_scan.refused": show("testing", "Active testing scan refused", ["target_url", "reason"], "system"),
+  "active_scan.refused": show("testing", "Scan ran without the checks that send test input", ["target_url", "reason"], "system"),
   "offensive_scan.halted": show("testing", "Active testing scan stopped", ["target_url", "reason"], "system"),
 
   // Reports and sharing

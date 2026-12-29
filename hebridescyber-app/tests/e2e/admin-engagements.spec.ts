@@ -104,9 +104,10 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean; testing?:
   const row = () => (engagement ? [{ ...engagement, owner_email: EMAIL }] : []);
   const view = () => ({
     engagement,
-    scope: scope.map((h) => ({ ...h, targetUrls: [], authorization: null, takenOut: h.takenOut ?? null })),
+    scope: scope.map((h) => ({ ...h, targetUrls: [], authorization: null, consentWording: null, takenOut: h.takenOut ?? null })),
     contacts,
     testingWindows: windows,
+    detailsVersion: 2,
   });
 
   await mockSupabase(page, {});
@@ -261,7 +262,7 @@ test("an analyst books an engagement, sets its scope, sees why authorising was r
   await page.getByRole("button", { name: "Move to Authorised" }).click();
   await expect(page.getByText("Add at least one emergency stop contact first.")).toBeVisible();
   await expect(page.getByText(/^Scope agreed\. /)).toBeVisible();
-  expect(api.to("PATCH", `/api/engagements/${ID}`).map((c) => c.body)).toEqual([{ to: "scoped" }, { to: "authorised" }]);
+  expect(api.to("PATCH", `/api/engagements/${ID}`).map((c) => c.body)).toEqual([{ to: "scoped" }, { to: "authorised", version: 2 }]);
 
   // Stop: asks once, sends the reason, and the engagement then shows stopped.
   await page.getByRole("button", { name: "Stop engagement" }).click();

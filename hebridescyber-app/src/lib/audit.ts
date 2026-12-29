@@ -8,7 +8,8 @@
 // Deliberately best-effort: logging a security event must never be the
 // reason the action it's describing fails. Every call site should `await`
 // this (so the write actually lands before the response goes out) but never
-// let its result gate anything.
+// let its result gate anything. The one exception is recordAuditEvent, for the
+// few actions that must not happen unless they are on the record first.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type AuditEvent = {
@@ -30,7 +31,17 @@ export type AuditEvent = {
   metadata?: Record<string, unknown> | null;
 };
 
+/** Writes an event without letting a failure reach the caller. For everything that should go ahead either way. */
 export async function logAuditEvent(supabaseAdmin: SupabaseClient, event: AuditEvent): Promise<void> {
+  await recordAuditEvent(supabaseAdmin, event);
+}
+
+/**
+ * Writes an event and says whether it was stored. Only for an action that must be
+ * refused when it can't be recorded, such as opening a stored password: call it
+ * first, and stop on false.
+ */
+export async function recordAuditEvent(supabaseAdmin: SupabaseClient, event: AuditEvent): Promise<boolean> {
   try {
     // Resolved here rather than requiring every call site to look it up —
     // most call sites only have a caller.ownerId (ApiCaller carries no
@@ -53,7 +64,9 @@ export async function logAuditEvent(supabaseAdmin: SupabaseClient, event: AuditE
       metadata: event.metadata ?? null,
     });
     if (error) console.error("[audit] failed to log %s:", event.action, error.message);
+    return !error;
   } catch (err) {
     console.error("[audit] threw while logging %s:", event.action, (err as Error).message);
+    return false;
   }
 }

@@ -1,4 +1,4 @@
-// What the owner did about a lookalike domain (migration 177): where it
+// What the owner did about a lookalike domain (migration 178): where it
 // stands, who it was reported to and a note. Client-safe.
 //
 // We record what the owner tells us. We never contact the domain or its

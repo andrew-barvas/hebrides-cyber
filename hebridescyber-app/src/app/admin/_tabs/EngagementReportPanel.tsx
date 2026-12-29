@@ -12,7 +12,7 @@ import { CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { BAND_LABEL, ENGAGEMENT_OUTCOMES, OUTCOME_LABEL, REPORT_ANCHORS, RETEST_LABEL, RETEST_STATUSES, canDraftReport } from "@/lib/engagementReportRules";
-import { SIGN_OFF_BLOCKED, type SignOffState } from "@/lib/reportSignOff";
+import { SIGN_OFF_BLOCKED, SIGN_OFF_NOT_REQUIRED, type SignOffState } from "@/lib/reportSignOff";
 import type { Problem, ReportCheck } from "@/lib/engagementReportCheck";
 import type { EngagementState } from "@/lib/exploitability/types";
 import { cn } from "@/lib/utils";
@@ -186,6 +186,7 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
       </div>
       {unsaved && report.status === "draft" && <p className="text-xs text-warning">Save your changes before publishing.</p>}
       {!unsaved && blocked && report.status === "draft" && <p className="text-xs text-warning">{SIGN_OFF_BLOCKED[blocked]}</p>}
+      {data.sign_off?.required === false && report.status === "draft" && <p className="text-xs text-cybermuted">{SIGN_OFF_NOT_REQUIRED}</p>}
 
       {!frozen && <CheckResult check={check} published={report.status === "published"} unsaved={unsaved} busy={busy} onAgain={recheck} />}
 

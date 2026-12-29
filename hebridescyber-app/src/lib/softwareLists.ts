@@ -1,4 +1,4 @@
-// Software parts lists (migration 176): checks each part's exact version
+// Software parts lists (migration 177): checks each part's exact version
 // against OSV.dev, and marks a flaw that is on CISA's exploited list. Server
 // only. softwareListParse.ts reads the file.
 //

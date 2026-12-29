@@ -82,6 +82,11 @@ export class HaltController {
     return this.allowedHosts === null || this.allowedHosts.has(hostKey(host));
   }
 
+  /** Whether there is any host this run may not contact. */
+  get limitsHosts(): boolean {
+    return this.allowedHosts !== null || this.blockedHosts.size > 0;
+  }
+
   /** Tracks a tool process until it exits. Called by execTool. A process started after a halt is killed at once. */
   register(child: ChildProcess): void {
     if (this.halted) {
@@ -216,8 +221,50 @@ export function urlAllowedInRun(url: string, base: string): boolean {
   }
 }
 
-/** fetch for checks that send test input: once the run is stopped it sends nothing and rejects. */
-export async function haltableFetch(input: string | URL, init?: RequestInit): Promise<Response> {
+/**
+ * fetch for checks that send test input: once the run is stopped it sends
+ * nothing and rejects. In a run that may only contact some hosts it rejects for
+ * any other, and follows redirects itself so that each hop is asked about before
+ * it is contacted. An ordinary scan's requests are plain fetch.
+ */
+export async function haltableFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
   assertNotHalted();
-  return fetch(input, init);
+  const run = currentHalt();
+  if (!run?.limitsHosts) return fetch(input, init);
+
+  let url = new URL(input);
+  let next: RequestInit = { ...init, redirect: "manual" };
+  for (let hops = 0; ; hops++) {
+    assertNotHalted();
+    // No hostname in the message: worker logs are public.
+    if (!run.allowsHost(url.hostname)) throw new Error("the address is outside this run's agreed scope");
+    const res = await fetch(url, next);
+    const location = REDIRECTS.has(res.status) ? res.headers.get("location") : null;
+    if (location === null || init.redirect === "manual") return res;
+    await res.body?.cancel();
+    if (init.redirect === "error") throw new Error("the site redirected");
+    if (hops === MAX_REDIRECTS) throw new Error("too many redirects");
+    const to = new URL(location, url);
+    if (to.protocol !== "http:" && to.protocol !== "https:") throw new Error("the site redirected to something that isn't a web page");
+    next = redirected(next, res.status, to.origin !== url.origin);
+    url = to;
+  }
+}
+
+const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+/** What fetch itself allows. */
+const MAX_REDIRECTS = 20;
+
+/** The next request after a redirect, by fetch's own rules. */
+function redirected(init: RequestInit, status: number, otherOrigin: boolean): RequestInit {
+  const headers = new Headers(init.headers);
+  const method = (init.method ?? "GET").toUpperCase();
+  const next: RequestInit = { ...init, headers };
+  if ((status === 303 && method !== "GET" && method !== "HEAD") || ((status === 301 || status === 302) && method === "POST")) {
+    next.method = "GET";
+    next.body = undefined;
+    for (const name of ["content-type", "content-length", "content-encoding", "content-language", "content-location"]) headers.delete(name);
+  }
+  if (otherOrigin) for (const name of ["authorization", "cookie", "proxy-authorization", "host"]) headers.delete(name);
+  return next;
 }

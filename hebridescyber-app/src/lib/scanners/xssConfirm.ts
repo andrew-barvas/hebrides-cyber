@@ -17,6 +17,7 @@
 // cookies, no script payloads. An unreadable or non-HTML response is "error" /
 // "not_reflected", never a clean "safe".
 import { randomBytes } from "node:crypto";
+import { haltableFetch } from "../toolHalt";
 
 const REQUEST_TIMEOUT_MS = 8_000;
 const MAX_BODY_CHARS = 1_000_000;
@@ -152,7 +153,7 @@ export async function confirmReflectedXss(url: string, param: string, options: {
   let html: string;
   let csp: boolean;
   try {
-    const res = await fetch(probeUrl, { redirect: "follow", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), headers: { accept: "text/html" } });
+    const res = await haltableFetch(probeUrl, { redirect: "follow", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), headers: { accept: "text/html" } });
     const type = res.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
     if (type !== "text/html" && type !== "application/xhtml+xml") {
       await res.body?.cancel();

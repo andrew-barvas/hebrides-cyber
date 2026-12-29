@@ -1,8 +1,8 @@
 // @vitest-environment node
-// What the triggers in migrations 121, 122 and 125 keep true whoever writes the row.
+// What the triggers in migrations 121, 122, 125 and 176 keep true whoever writes the row.
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { DB_TESTS_ENABLED, createTestDb, type TestDb } from "./harness";
+import { DB_TESTS_ENABLED, asActor, attempt, createTestDb, type TestDb } from "./harness";
 
 const OWNER = "aaaaaaaa-0000-0000-0000-000000000001";
 const ENGAGEMENT = "e1000000-0000-0000-0000-000000000118";
@@ -39,6 +39,24 @@ describe.skipIf(!DB_TESTS_ENABLED)("evidence and host decisions (migrations 121 
       await q("update engagement_report_versions set content = null, content_deleted_at = now()");
       expect((await q("select sha256 from engagement_report_versions")).rows[0].sha256).toBe(sha("{}"));
       await expect(q("update engagement_report_versions set content = '{}', content_deleted_at = null")).rejects.toThrow();
+    });
+  });
+
+  describe("deleting a report version", () => {
+    beforeEach(async () => {
+      const { rows } = await q("insert into engagement_reports (engagement_id, owner) values ($1, $2) returning id", [ENGAGEMENT, OWNER]);
+      await q("insert into engagement_report_versions (report_id, engagement_id, owner, version, content, sha256, published_at) values ($1, $2, $3, 1, '{}', $4, now())", [rows[0].id, ENGAGEMENT, OWNER, sha("{}")]);
+    });
+
+    it.each(["engagement_report_versions", "engagement_reports"])("is refused from %s, whoever asks", async (table) => {
+      await expect(q(`delete from ${table}`)).rejects.toThrow(/a published report version cannot be deleted/);
+      expect(await asActor(db, { role: "service_role" }, (c) => attempt(c, `delete from ${table}`))).toMatchObject({ ok: false });
+      expect((await q("select 1 from engagement_report_versions")).rowCount).toBe(1);
+    });
+
+    it("happens when its engagement is erased", async () => {
+      await q("delete from engagements where id = $1", [ENGAGEMENT]);
+      expect((await q("select 1 from engagement_report_versions")).rowCount).toBe(0);
     });
   });
 

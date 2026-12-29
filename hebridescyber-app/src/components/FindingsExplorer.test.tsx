@@ -370,6 +370,105 @@ describe("FindingsExplorer", () => {
     });
   });
 
+  describe("acting on one finding", () => {
+    const people = [
+      { id: "owner-id", email: "owner@example.com", role: "owner" },
+      { id: "dev-id", email: "dev@example.com", role: "developer" },
+    ];
+    const one = (over: Partial<FindingRow> = {}) => body({ view: "rows", rows: [row({ seenScanId: "scan-9", recheckBy: "quick", ...over })] });
+    const serve = (opts: { put?: () => unknown; role?: string; post?: () => unknown; outcome?: string } = {}) =>
+      fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+        if (url === "/api/findings/accounts") return json(200, { accounts: [{ ownerId: "me-id", email: null, role: "owner", own: true }, ...(opts.role ? [{ ownerId: "boss-id", email: "boss@example.com", role: opts.role, own: false }] : [])] });
+        if (url.startsWith("/api/findings/assign")) return init?.method === "PUT" ? (opts.put?.() ?? json(200, { count: 1 })) : json(200, { available: true, assignees: people });
+        if (url.includes("/retest-finding")) return init?.method === "POST" ? (opts.post?.() ?? json(202, { scanId: "new-scan" })) : json(200, { outcome: opts.outcome ?? "fixed" });
+        if (url.startsWith("/api/findings/views")) return json(200, { views: [] });
+        return json(200, { ...(listBody() as object), workAvailable: true, ...(url.includes("account=boss-id") ? { readOnly: true } : {}) });
+      });
+
+    it("assigns it with one choice, and says so", async () => {
+      listBody = () => one();
+      serve();
+      render(<FindingsExplorer token="tok" initialView="rows" />);
+      fireEvent.change(await screen.findByLabelText("Assign Missing HSTS on a.example"), { target: { value: "dev-id" } });
+      expect(await screen.findByText("1 finding assigned to dev@example.com.")).toBeInTheDocument();
+      const put = fetchMock.mock.calls.find((c) => c[1]?.method === "PUT")!;
+      expect(JSON.parse(put[1].body)).toEqual({ items: [{ targetHost: "a.example", checkId: "headers.hsts" }], titles: ["Missing HSTS"], assigneeId: "dev-id" });
+    });
+
+    it("keeps the other findings ticked when one is assigned from its own row", async () => {
+      listBody = () => body({ view: "rows", rows: [row(), row({ key: "b.example headers.hsts", host: "b.example" })] });
+      serve();
+      render(<FindingsExplorer token="tok" initialView="rows" />);
+      await screen.findByLabelText("Assign Missing HSTS on a.example");
+      for (const box of screen.getAllByRole("checkbox", { name: /^Select Missing/ })) fireEvent.click(box);
+      expect(screen.getByText("2 findings selected")).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Assign Missing HSTS on a.example"), { target: { value: "dev-id" } });
+      expect(await screen.findByText("1 finding selected")).toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: "Select Missing HSTS on b.example" })).toBeChecked();
+    });
+
+    it("says when assigning failed, with nothing selected", async () => {
+      listBody = () => one({ assignee: { id: "dev-id", email: "dev@example.com" } });
+      serve({ put: () => json(500, { error: "Try again shortly" }) });
+      render(<FindingsExplorer token="tok" initialView="rows" />);
+      const who = (await screen.findByLabelText("Assign Missing HSTS on a.example")) as HTMLSelectElement;
+      expect(who.value).toBe("dev-id");
+      fireEvent.change(who, { target: { value: "" } });
+      expect(await screen.findByText("Try again shortly")).toBeInTheDocument();
+      expect(who.value).toBe("dev-id");
+    });
+
+    it("rechecks it against the scan that last saw it", async () => {
+      listBody = () => one();
+      serve();
+      render(<FindingsExplorer token="tok" initialView="rows" />);
+      fireEvent.click(await screen.findByRole("button", { name: "Check it's fixed for Missing HSTS on a.example" }));
+      expect(await screen.findByText(/Fixed — confirmed just now/)).toBeInTheDocument();
+      expect(fetchMock.mock.calls.some((c) => c[0] === "/api/scans/scan-9/retest-finding" && c[1]?.method === "POST")).toBe(true);
+    });
+
+    it("offers no recheck without a scan to check against, or once it's been triaged", async () => {
+      listBody = () => body({ view: "rows", rows: [row({ seenScanId: null, recheckBy: "quick" }), row({ key: "z", host: "z.example", seenScanId: "s", recheckBy: "quick", triage: { state: "accepted_risk", reason: "ok", expiresAt: null } })] });
+      serve();
+      render(<FindingsExplorer token="tok" initialView="rows" />);
+      await screen.findByLabelText("Assign Missing HSTS on a.example");
+      expect(screen.queryByRole("button", { name: /Check it's fixed/ })).toBeNull();
+    });
+
+    it.each([
+      ["developer", true],
+      ["admin", true],
+      ["auditor", false],
+      ["member", false],
+    ])("on a team's account a %s sees only what that role can do", async (role, acts) => {
+      listBody = () => one();
+      serve({ role });
+      render(<FindingsExplorer token="tok" initialAccount="boss-id" initialView="rows" />);
+      expect(await screen.findByText(acts ? /You can change a finding's status/ : /Only they can change them/)).toBeInTheDocument();
+      expect(screen.queryAllByRole("button", { name: /Check it's fixed/ })).toHaveLength(acts ? 1 : 0);
+      expect(screen.queryByLabelText("Assign Missing HSTS on a.example")).toBeNull();
+      expect(screen.queryByRole("checkbox", { name: /^Select/ })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: /Status and comments/ }));
+      expect(screen.queryAllByRole("button", { name: /Move to/ })).toHaveLength(acts ? 1 : 0);
+    });
+  });
+
+  it("searches as you stop typing, straight away on Enter, and Reset empties the box", async () => {
+    render(<FindingsExplorer token="tok" />);
+    await screen.findByText("Missing HSTS");
+    const box = screen.getByRole("searchbox", { name: "Search findings" });
+    fireEvent.change(box, { target: { value: "apa" } });
+    fireEvent.change(box, { target: { value: "apache" } });
+    await waitFor(() => expect(lastList()).toContain("q=apache"));
+    expect(listCalls().filter((u) => /q=apa(&|$)/.test(u))).toEqual([]);
+    fireEvent.change(box, { target: { value: "spf" } });
+    fireEvent.submit(box.closest("form")!);
+    await waitFor(() => expect(lastList()).toContain("q=spf"));
+    fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(box).toHaveValue("");
+    await waitFor(() => expect(lastList()).not.toContain("q="));
+  });
+
   it("switches to a team's account read-only, defaulting to what's assigned to me", async () => {
     const accounts = [
       { ownerId: "me-id", email: null, role: "owner", own: true },

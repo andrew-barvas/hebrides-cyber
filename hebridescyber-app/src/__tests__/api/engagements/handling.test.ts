@@ -4,11 +4,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMocks } from "node-mocks-http";
 import type { NextApiHandler, NextApiRequest, NextApiResponse } from "next";
+import { addEngagementFunctions } from "@/__tests__/helpers/engagementFunctions";
 import { fakeDb } from "@/__tests__/helpers/fakeDb";
 
 const h = vi.hoisted(() => {
-  const db: { current: null | { from: (t: string) => unknown } } = { current: null };
-  return { auth: vi.fn(), requireAdmin: vi.fn(), db, client: { from: (t: string) => db.current!.from(t) } };
+  const db: { current: null | { from: (t: string) => unknown; rpc: (name: string, args: Record<string, unknown>) => unknown } } = { current: null };
+  return { auth: vi.fn(), requireAdmin: vi.fn(), db, client: { from: (t: string) => db.current!.from(t), rpc: (name: string, args: Record<string, unknown>) => db.current!.rpc(name, args) } };
 });
 vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: h.auth, supabaseAdmin: h.client }));
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: h.requireAdmin, supabaseAdmin: h.client }));
@@ -34,11 +35,12 @@ beforeEach(() => {
   h.requireAdmin.mockReset().mockResolvedValue(null);
   db = fakeDb({
     users: [{ id: ADMIN, email: "first@example.test" }, { id: "admin-2", email: "second@example.test" }],
-    engagements: [{ id: EID, owner: "o1", reference: "ENG-1", state: "in_window", expires_at: "2099-01-01T00:00:00Z", closed_at: null, aborted_at: null, evidence_retention_days: 365, evidence_deleted_at: null, created_by: ADMIN, details_changed_by: null, approved_by: "admin-2", approved_at: "2026-12-01T00:00:00Z" }],
+    engagements: [{ id: EID, owner: "o1", reference: "ENG-1", state: "in_window", expires_at: "2099-01-01T00:00:00Z", closed_at: null, aborted_at: null, evidence_retention_days: 365, evidence_deleted_at: null, created_by: ADMIN, details_changed_by: null, details_editors: [ADMIN], details_version: 0, approved_by: "admin-2", approved_at: "2026-12-01T00:00:00Z" }],
     engagement_scope_hosts: [{ engagement_id: EID, host: "a.example", included: true, removed_at: null }],
     engagement_secrets: [],
     audit_logs: [],
   });
+  addEngagementFunctions(db.functions, (t) => (db.tables[t] ??= []));
   h.db.current = db;
 });
 
@@ -65,6 +67,26 @@ describe("handing over a sign-in", () => {
     expect((await asAdmin("POST", { action: "open", secretId: json.id })).json).toEqual({ username: "tester", secret: "Winter2026!" });
     expect(actions()).toEqual(["engagement_secret.added", "engagement_secret.opened"]);
     expect(JSON.stringify(db.tables.audit_logs)).not.toMatch(/Winter|tester|Standard user/);
+  });
+
+  it("isn't opened, by either side, when the opening can't be recorded first", async () => {
+    const ours = (await call(customer, "POST", ADD)).json.id;
+    const found = (await asAdmin("POST", ADD)).json.id;
+    db.failing.audit_logs = { message: "log detail" };
+    for (const r of [await asAdmin("POST", { action: "open", secretId: ours }), await call(customer, "POST", { action: "open", secretId: found })]) {
+      expect(r.status).toBe(500);
+      expect(r.json.error).toMatch(/couldn't be recorded, so it wasn't opened/);
+      expect(r.raw).not.toMatch(/Winter|tester|log detail/);
+    }
+  });
+
+  it("records nothing for one that isn't there, and records an opening that then fails", async () => {
+    expect((await asAdmin("POST", { action: "open", secretId: NONE })).status).toBe(404);
+    expect(actions()).toEqual([]);
+    const { json } = await call(customer, "POST", ADD);
+    vi.stubEnv("CREDENTIALS_ENC_KEY", Buffer.alloc(32, 8).toString("base64"));
+    expect((await asAdmin("POST", { action: "open", secretId: json.id })).status).toBe(500);
+    expect(actions()).toEqual(["engagement_secret.added", "engagement_secret.opened"]);
   });
 
   it.each([
@@ -128,7 +150,11 @@ describe("the admin side", () => {
   });
 
   it("shows who set it up and who approved it, and sets the evidence date", async () => {
-    expect((await asAdmin("GET")).json.approval).toMatchObject({ createdBy: "first@example.test", approvedBy: "second@example.test", yours: true, changedBy: null, required: false });
+    expect((await asAdmin("GET")).json.approval).toMatchObject({ createdBy: "first@example.test", approvedBy: "second@example.test", yours: true, changedBy: [], required: false });
+    db.tables.engagements[0].details_editors = [ADMIN, "admin-2"];
+    expect((await asAdmin("GET")).json.approval).toMatchObject({ changedBy: ["second@example.test"], yours: true });
+    // The customer is told whether it really was a second person.
+    expect((await call(customer, "GET")).json.approval).toMatchObject({ secondPerson: false });
     expect((await asAdmin("POST", { action: "retention", days: 10 })).status).toBe(400);
     expect((await asAdmin("POST", { action: "retention", days: 90 })).status).toBe(200);
     expect((await asAdmin("GET")).json.evidence.days).toBe(90);
@@ -157,30 +183,53 @@ describe("authorising with two people required", () => {
     ["the contacts", () => call(contacts, "PUT", { contacts: [{ kind: "emergency", name: "On call", email: "oncall@a.example" }] })],
     ["the testing windows", () => call(windows, "PUT", { windows: [] })],
     ["the scope", () => call(scope, "POST", { remove: ["a.example"] })],
-  ])("refuses whoever last changed %s, even if someone else created it", async (_what, change) => {
+  ])("refuses everyone who changed %s, not only the last", async (_what, change) => {
+    const approve = async (who: string, more: object = {}) => {
+      h.requireAdmin.mockResolvedValue(who);
+      return (await call(patch, "PATCH", { to: "authorised", version: db.tables.engagements[0].details_version, ...more })).json.reason;
+    };
     h.requireAdmin.mockResolvedValue("admin-2");
     expect((await change()).status).toBe(200);
-    expect(db.tables.engagements[0].details_changed_by).toBe("admin-2");
-    expect((await call(patch, "PATCH", { to: "authorised" })).json.reason).toBe("second_approver_needed");
-    h.requireAdmin.mockResolvedValue(ADMIN);
-    expect((await call(patch, "PATCH", { to: "authorised" })).json.reason).not.toBe("second_approver_needed");
-    expect((await call(patch, "PATCH", { to: "authorised", customerName: "Other Ltd" })).json.reason).toBe("second_approver_needed");
+    h.requireAdmin.mockResolvedValue("admin-3");
+    expect((await change()).status).toBe(200);
+    expect(db.tables.engagements[0]).toMatchObject({ details_changed_by: "admin-3", details_version: 2 });
+    for (const who of [ADMIN, "admin-2", "admin-3"]) expect(await approve(who), who).toBe("second_approver_needed");
+    expect(await approve("admin-4")).not.toBe("second_approver_needed");
+    // Changing a detail and authorising in one request is still one person.
+    expect(await approve("admin-4", { customerName: "Other Ltd" })).toBe("second_approver_needed");
   });
 
   it("refuses an approval of details that changed while it was being made", async () => {
-    const approve = (checked: string | null) => updateEngagement(h.client as never, EID, "scoped", { state: "authorised" }, checked);
-    db.tables.engagements[0].details_changed_by = "admin-2";
-    expect(await approve(null)).toEqual({ status: "ok", data: null });
-    expect(await approve(ADMIN)).toEqual({ status: "ok", data: null });
+    const approve = (version: number) => updateEngagement(h.client as never, EID, "scoped", { state: "authorised" }, version);
+    db.tables.engagements[0].details_version = 2;
+    expect(await approve(1)).toEqual({ status: "ok", data: null });
     expect(db.tables.engagements[0].state).toBe("scoped");
-    expect(await approve("admin-2")).toMatchObject({ data: { state: "authorised" } });
+    expect(await approve(2)).toMatchObject({ data: { state: "authorised" } });
+  });
+
+  it.each([
+    ["the contacts", () => call(contacts, "PUT", { contacts: [{ kind: "emergency", name: "On call", email: "oncall@a.example" }] })],
+    ["the testing windows", () => call(windows, "PUT", { windows: [] })],
+    ["the scope", () => call(scope, "POST", { remove: ["a.example"] })],
+  ])("changes nothing when it is authorised just before %s are saved", async (_what, change) => {
+    h.requireAdmin.mockResolvedValue("admin-2");
+    const rpc = db.rpc;
+    db.rpc = (name, args) => {
+      db.tables.engagements[0].state = "authorised";
+      return rpc(name, args);
+    };
+    const before = JSON.stringify(db.tables.engagement_scope_hosts);
+    expect((await change()).status).toBe(409);
+    expect(JSON.stringify(db.tables.engagement_scope_hosts)).toBe(before);
+    expect(db.tables.engagement_contacts ?? []).toEqual([]);
+    expect(actions()).toEqual([]);
   });
 
   it("refuses whoever set it up, and gets past that for someone else", async () => {
     h.requireAdmin.mockResolvedValue(ADMIN);
-    expect((await call(patch, "PATCH", { to: "authorised" })).json.reason).toBe("second_approver_needed");
+    expect((await call(patch, "PATCH", { to: "authorised", version: 0 })).json.reason).toBe("second_approver_needed");
     h.requireAdmin.mockResolvedValue("admin-2");
-    expect((await call(patch, "PATCH", { to: "authorised" })).json.reason).toBe("contract_not_signed");
+    expect((await call(patch, "PATCH", { to: "authorised", version: 0 })).json.reason).toBe("contract_not_signed");
   });
 });
 

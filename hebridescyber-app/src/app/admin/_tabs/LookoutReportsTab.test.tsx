@@ -12,13 +12,15 @@ const FINDING = item("i1", "tls.expiry", "Certificate expires", true, 1);
 const THREAT = item("i2", "threat:x1", "Leaky Box: Possibly exposed", false, 2);
 let items = [FINDING, THREAT];
 let threats: unknown = null;
+let sign_off: object;
 
 beforeEach(() => {
   items = [FINDING, THREAT];
   threats = null;
+  sign_off = { required: false, blocked: null };
   apiFetch.mockReset().mockImplementation(async (_url: string, _token: string, init?: { method?: string }) => {
     if (init?.method === "POST") return { report: { id: "r1" }, items: items.length, threats };
-    if (_url.endsWith("/r1")) return { report: { id: "r1", period_start: "a", period_end: "b", status: "draft", summary: "" }, items };
+    if (_url.endsWith("/r1")) return { report: { id: "r1", period_start: "a", period_end: "b", status: "draft", summary: "" }, items, sign_off };
     return { reports: [] };
   });
 });
@@ -42,6 +44,14 @@ it("offers threats apart from the findings, unticked, and saves the ones the ana
   await waitFor(() => expect(apiFetch.mock.calls.some(([, , init]) => init?.method === "PATCH")).toBe(true));
   const patch = apiFetch.mock.calls.find(([, , init]) => init?.method === "PATCH")!;
   expect(JSON.parse(patch[2].body).items).toMatchObject([{ id: "i1", included: true }, { id: "i2", included: true }]);
+});
+
+it("says when the two-person check is off, and not when it is on", async () => {
+  await draft();
+  expect(screen.getByText(/two-person check is off, so whoever writes this report can also publish it/)).toBeInTheDocument();
+  sign_off = { required: true, blocked: null };
+  fireEvent.click(screen.getByRole("button", { name: "New draft report" }));
+  await waitFor(() => expect(screen.queryByText(/two-person check is off/)).toBeNull());
 });
 
 it("has no threat section when none were offered", async () => {

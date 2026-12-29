@@ -12,7 +12,6 @@
 // includes — only score/summary/counts/findings. The public view is a reduced
 // view by design, not a 1:1 mirror of the owner's dashboard.
 import { scoreLabel } from "@/lib/scanners/riskScore";
-import Link from "next/link";
 import { useState } from "react";
 import type { DiffStatus, FindingsDiff } from "@/lib/findingsDiff";
 import { COMPLIANCE_FRAMEWORK_LABELS, ALL_CONTROLS_BY_FRAMEWORK, currentComplianceRefs, type ComplianceRef, type ComplianceFramework } from "@/lib/scanners/compliance";
@@ -24,6 +23,7 @@ import type { FixDifficulty } from "@/lib/scanners/fixDifficulty";
 import { rightsFor, type AccountRights } from "@/lib/accountRights";
 import { TRIAGE_STATE_LABELS } from "@/lib/findingTriage";
 import { corroboratingTools, findingCheckIds } from "@/lib/findingConsolidation";
+import RecheckFinding from "./RecheckFinding";
 import { TriageMenu, UndoTriageButton, describeTriage, type ViewTriage } from "./FindingTriage";
 
 export type { ViewTriage } from "./FindingTriage";
@@ -451,150 +451,6 @@ function CreateTicketButton({ scanId, token, checkId }: { scanId: string; token:
   );
 }
 
-/**
- * "Recheck now" — E-30 (docs/ENHANCEMENTS.md), harvested from Closed Door
- * Security's PTaaS retest loop. Triggers a real on-demand rescan (the same
- * fast, base-suite-only path any "Scan now" click already runs — see
- * src/pages/api/scans/[id]/retest-finding.ts's header) and reports whether
- * THIS finding specifically came back fixed, without making the customer
- * navigate away and compare two full reports themselves.
- *
- * A deep check's finding (nuclei/ZAP/nmap/etc. — src/lib/extendedToolCheckIds.ts)
- * isn't covered by that quick path. Where its own tool can answer, the API runs
- * only that (mode "tool"), which takes minutes. Otherwise it queues the site's
- * own full scan (scanId null); there is nothing to wait for on the page.
- */
-function RetestFindingButton({ scanId, token, checkId }: { scanId: string; token: string; checkId: string }) {
-  const [state, setState] = useState<"idle" | "checking" | "queued" | "later" | "fixed" | "still-present" | "not-checked" | "error">("idle");
-  const [message, setMessage] = useState<string | null>(null);
-  const [newScanId, setNewScanId] = useState<string | null>(null);
-
-  async function retest() {
-    setState("checking");
-    setMessage("Re-checking…");
-    try {
-      const startRes = await fetch(`/api/scans/${scanId}/retest-finding`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ checkId }),
-      });
-      const startBody = await startRes.json();
-      if (!startRes.ok) throw new Error(startBody.error ?? "Could not start recheck");
-
-      if (!startBody.scanId) return setState("queued");
-      const targetScanId = startBody.scanId as string;
-      const oneTool = startBody.mode === "tool";
-      // A single tool's recheck keeps no report to link to.
-      setNewScanId(oneTool ? null : targetScanId);
-      if (oneTool) setMessage("Running just the check that found this. It can take up to half an hour; you can leave this page.");
-
-      // Same interval/timeout budget as startScan() in src/app/dashboard/page.tsx,
-      // or 45 minutes for one deep tool.
-      const POLL_INTERVAL_MS = oneTool ? 15_000 : 4_000;
-      const MAX_POLLS = oneTool ? 180 : 45;
-
-      async function poll(): Promise<string> {
-        const res = await fetch(`/api/scans/${targetScanId}/retest-finding?checkId=${encodeURIComponent(checkId)}`, { headers: { Authorization: `Bearer ${token}` } });
-        if (!res.ok) throw new Error(`Recheck status check failed (${res.status})`);
-        return ((await res.json()) as { outcome: string }).outcome;
-      }
-
-      let outcome = await poll();
-      let polls = 0;
-      while (outcome === "running" && polls < MAX_POLLS) {
-        await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-        outcome = await poll();
-        polls++;
-      }
-
-      if (outcome === "running" && oneTool) return setState("later");
-      if (outcome === "running") {
-        setMessage("Still running — check back in a minute.");
-        setState("idle");
-        return;
-      }
-      if (outcome === "failed") throw new Error("Recheck scan failed — try again.");
-      setState(outcome === "still_present" ? "still-present" : outcome === "fixed" ? "fixed" : "not-checked");
-    } catch (err) {
-      setMessage((err as Error).message);
-      setState("error");
-    }
-  }
-
-  if (state === "idle") {
-    return (
-      <button onClick={retest} className="mt-3 rounded-md border border-neon/40 px-2.5 py-1 text-xs font-semibold text-neon hover:bg-neon/10 print:hidden">
-        Check it&apos;s fixed
-      </button>
-    );
-  }
-  if (state === "checking") {
-    return <p className="mt-3 text-xs text-cybermuted print:hidden">{message}</p>;
-  }
-  if (state === "queued") {
-    return (
-      <p role="status" className="mt-3 text-xs text-cybermuted print:hidden">
-        A full scan of this site is queued. Deep checks can take an hour or more; the result will be in{" "}
-        <Link href="/dashboard/scans" className="text-neon underline hover:no-underline">
-          your scans
-        </Link>
-        .
-      </p>
-    );
-  }
-  if (state === "later") {
-    return (
-      <p role="status" className="mt-3 text-xs text-cybermuted print:hidden">
-        Still checking. The answer will show on{" "}
-        <Link href="/dashboard/findings" className="text-neon underline hover:no-underline">
-          your findings
-        </Link>
-        .
-      </p>
-    );
-  }
-  if (state === "not-checked") {
-    return (
-      <p role="status" className="mt-3 text-xs text-warning print:hidden">
-        We couldn&apos;t recheck this: the check that found it didn&apos;t finish this time. That doesn&apos;t mean it&apos;s fixed.
-      </p>
-    );
-  }
-  if (state === "error") {
-    return (
-      <div className="mt-3 print:hidden">
-        <p className="text-xs text-red-400">{message}</p>
-        <button onClick={retest} className="mt-1 text-xs font-medium text-neon hover:underline">
-          Try again
-        </button>
-      </div>
-    );
-  }
-  if (state === "fixed") {
-    return (
-      <p className="mt-3 text-xs font-semibold text-neon print:hidden">
-        ✓ Fixed — confirmed just now.{" "}
-        {newScanId && (
-          <a href={`/dashboard/scans/${newScanId}`} className="underline hover:no-underline">
-            View full scan →
-          </a>
-        )}
-      </p>
-    );
-  }
-  // still-present
-  return (
-    <p className="mt-3 text-xs text-cybertext/60 print:hidden">
-      Still present as of just now.{" "}
-      {newScanId && (
-        <a href={`/dashboard/scans/${newScanId}`} className="text-neon underline hover:no-underline">
-          View full scan →
-        </a>
-      )}
-    </p>
-  );
-}
-
 /** The redacted request/response behind a finding, collapsed by default. */
 export function EvidenceBlock({ evidence }: { evidence: FindingEvidence | undefined }) {
   if (!evidence) return null;
@@ -813,7 +669,7 @@ export function FindingCard({
       {/* Out in the open, not inside the remediation details: the moment
           someone has fixed something is when they look for this, and a
           finding with no remediation text had no button at all. */}
-      {scanId && token && finding.checkId && can.retest && <RetestFindingButton scanId={scanId} token={token} checkId={finding.checkId} />}
+      {scanId && token && finding.checkId && can.retest && <RecheckFinding scanId={scanId} token={token} checkId={finding.checkId} />}
       {scanId && token && finding.checkId && can.retest && isExtendedToolFinding(finding.checkId) && (
         <p className="mt-1 text-xs text-cybermuted print:hidden">
           {recheckTools(findingCheckIds({ checkId: finding.checkId, corroboratedBy: finding.corroboratedBy }))

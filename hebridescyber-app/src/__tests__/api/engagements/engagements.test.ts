@@ -20,7 +20,7 @@ const m = vi.hoisted(() => ({
   windows: vi.fn(),
   replaceContacts: vi.fn(),
   replaceWindows: vi.fn(),
-  mark: vi.fn(),
+  handling: vi.fn(),
   list: vi.fn(),
   view: vi.fn(),
   choices: vi.fn(),
@@ -46,17 +46,17 @@ vi.mock("@/lib/engagements", async (original) => ({
   loadTestingWindows: m.windows,
   replaceContacts: m.replaceContacts,
   replaceTestingWindows: m.replaceWindows,
-  markDetailsChanged: m.mark,
   listOwnerEngagements: m.list,
   loadEngagementView: m.view,
 }));
 
+vi.mock("@/lib/engagementHandling", async (original) => ({ ...(await original<typeof import("@/lib/engagementHandling")>()), loadHandling: m.handling }));
 vi.mock("@/lib/engagementScopeChoices", () => ({ loadScopeChoices: m.choices }));
 
 import createHandler from "@/pages/api/engagements/index";
 import patchHandler from "@/pages/api/engagements/[id]/index";
 import scopeHandler from "@/pages/api/engagements/[id]/scope";
-import abortHandler from "@/pages/api/engagements/[id]/abort";
+import abortHandler, { config as abortConfig } from "@/pages/api/engagements/[id]/abort";
 import contactsHandler from "@/pages/api/engagements/[id]/contacts";
 import windowsHandler from "@/pages/api/engagements/[id]/windows";
 
@@ -75,11 +75,17 @@ const engagement = (over = {}) => ({
   window_start: START,
   window_end: END,
   contract_signed_at: START,
+  contract_document_ref: "Contracts/ENG-1.pdf",
   roe_signed_at: START,
   roe_document_ref: "ROE-1 v1",
   expires_at: EXPIRES,
   ...over,
 });
+
+const CREATOR = "a3000000-0000-4000-8000-000000000003";
+const HANDLING = { created_by: CREATOR, details_changed_by: null, details_editors: [CREATOR], details_version: 4 };
+/** An approval names the version the approver was looking at. */
+const APPROVE = { to: "authorised", version: 4 };
 
 async function call(handler: typeof createHandler, method: string, body?: unknown, id = ID) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: method as "POST", query: { id }, body: body as Record<string, unknown>, headers: { authorization: "Bearer t" } });
@@ -96,10 +102,10 @@ beforeEach(() => {
   m.account.mockResolvedValue({ status: "ok", data: true });
   m.load.mockResolvedValue({ status: "ok", data: engagement() });
   m.update.mockImplementation(async (_a, _id, _from, changes) => ({ status: "ok", data: engagement(changes) }));
-  m.hostFacts.mockResolvedValue({ status: "ok", data: [{ host: "a.test", domainVerified: true, authorizationLinkedAndCurrent: true }] });
+  m.hostFacts.mockResolvedValue({ status: "ok", data: [{ host: "a.test", domainVerified: true, authorizationLinkedAndCurrent: true, consentCoversTerms: true }] });
   m.scope.mockResolvedValue({ status: "ok", data: { added: [], removed: [], refused: [] } });
   m.insert.mockResolvedValue({ data: { id: ID }, error: null });
-  m.mark.mockResolvedValue({ status: "ok", data: true });
+  m.handling.mockResolvedValue({ ok: true, data: HANDLING });
   m.abort.mockResolvedValue({ status: "ok", data: { outcome: "aborted", from: "in_window", revokedHosts: ["a.test", "b.test"], simulationsWithdrawn: 1 } });
   m.contacts.mockResolvedValue({ status: "ok", data: [{ id: "c1", kind: "emergency", name: "On call", role: null, email: "oncall@a.test", phone: null }] });
   m.windows.mockResolvedValue({ status: "ok", data: [] });
@@ -109,7 +115,7 @@ beforeEach(() => {
 
 describe.each([
   ["POST /api/engagements", createHandler, "POST", { owner: OWNER, reference: "ENG-1" }],
-  ["PATCH /api/engagements/{id}", patchHandler, "PATCH", { to: "authorised" }],
+  ["PATCH /api/engagements/{id}", patchHandler, "PATCH", APPROVE],
   ["POST /api/engagements/{id}/scope", scopeHandler, "POST", { add: [{ host: "a.test", included: true }] }],
 ] as const)("%s", (_name, handler, method, body) => {
   it("is 403 for anyone but an admin session, which covers API keys, and changes nothing", async () => {
@@ -161,9 +167,9 @@ describe("POST /api/engagements", () => {
 
 describe("PATCH /api/engagements/{id}", () => {
   it("moves one state on when the facts hold, and audits from and to", async () => {
-    const { status } = await call(patchHandler, "PATCH", { to: "authorised" });
+    const { status } = await call(patchHandler, "PATCH", APPROVE);
     expect(status).toBe(200);
-    expect(m.update).toHaveBeenCalledWith(expect.anything(), ID, "scoped", { state: "authorised", approved_by: ADMIN, approved_at: expect.any(String) }, undefined);
+    expect(m.update).toHaveBeenCalledWith(expect.anything(), ID, "scoped", { state: "authorised", approved_by: ADMIN, approved_at: expect.any(String), approved_version: 4 }, 4);
     expect(m.audit.mock.calls[0][1]).toMatchObject({ action: "engagement.state_changed", metadata: { from: "scoped", to: "authorised" } });
   });
 
@@ -177,7 +183,7 @@ describe("PATCH /api/engagements/{id}", () => {
 
   it("refuses `authorised` on a missing fact, naming the host", async () => {
     m.hostFacts.mockResolvedValue({ status: "ok", data: [{ host: "a.test", domainVerified: true, authorizationLinkedAndCurrent: false }] });
-    const { status, body } = await call(patchHandler, "PATCH", { to: "authorised" });
+    const { status, body } = await call(patchHandler, "PATCH", APPROVE);
     expect(status).toBe(409);
     expect(body).toMatchObject({ reason: "authorization_missing", host: "a.test" });
     expect(m.update).not.toHaveBeenCalled();
@@ -186,7 +192,7 @@ describe("PATCH /api/engagements/{id}", () => {
   it("lists everything in the way, not just the first thing", async () => {
     m.load.mockResolvedValue({ status: "ok", data: engagement({ contract_signed_at: null, roe_signed_at: null }) });
     m.hostFacts.mockResolvedValue({ status: "ok", data: [{ host: "a.test", domainVerified: true, authorizationLinkedAndCurrent: false }] });
-    const { status, body } = await call(patchHandler, "PATCH", { to: "authorised" });
+    const { status, body } = await call(patchHandler, "PATCH", APPROVE);
     expect(status).toBe(409);
     expect(body.reason).toBe("contract_not_signed");
     expect(body.blockers).toEqual([{ reason: "contract_not_signed" }, { reason: "roe_not_signed" }, { reason: "authorization_missing", host: "a.test" }]);
@@ -195,7 +201,7 @@ describe("PATCH /api/engagements/{id}", () => {
 
   it("fails closed when the host facts can't be read", async () => {
     m.hostFacts.mockResolvedValue({ status: "error", error: { message: "down" } });
-    expect((await call(patchHandler, "PATCH", { to: "authorised" })).status).toBe(500);
+    expect((await call(patchHandler, "PATCH", APPROVE)).status).toBe(500);
     expect(m.update).not.toHaveBeenCalled();
   });
 
@@ -206,9 +212,9 @@ describe("PATCH /api/engagements/{id}", () => {
 
   it("checks a contract sent in the same request as the move", async () => {
     m.load.mockResolvedValue({ status: "ok", data: engagement({ contract_signed_at: null }) });
-    expect((await call(patchHandler, "PATCH", { to: "authorised" })).body.reason).toBe("contract_not_signed");
+    expect((await call(patchHandler, "PATCH", APPROVE)).body.reason).toBe("contract_not_signed");
     const contract = { signedAt: START, signedByName: "A Person", signedByRole: "CTO" };
-    expect((await call(patchHandler, "PATCH", { to: "authorised", contract })).status).toBe(200);
+    expect((await call(patchHandler, "PATCH", { ...APPROVE, contract })).status).toBe(200);
     expect(auditActions()).toEqual(["engagement.updated", "engagement.state_changed"]);
   });
 
@@ -241,6 +247,36 @@ describe("PATCH /api/engagements/{id}", () => {
     expect(JSON.stringify(m.audit.mock.calls)).not.toContain("A Person");
   });
 
+  it("refuses a signed date in the future, and saves one from a clock a little ahead", async () => {
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const contract = (signedAt: string) => ({ contract: { signedAt, signedByName: "A Person", signedByRole: "CTO" } });
+    const roe = (signedAt: string) => ({ roe: { signedAt, documentRef: "ROE-7", signedByName: "A Person", signedByRole: "CTO" } });
+    for (const body of [contract(at(120_000)), roe(at(120_000))]) {
+      const refused = await call(patchHandler, "PATCH", body);
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toMatch(/in the future/);
+    }
+    expect(m.update).not.toHaveBeenCalled();
+    expect((await call(patchHandler, "PATCH", contract(at(30_000)))).status).toBe(200);
+  });
+
+  it("checks consent against the window being authorised, not the one before it", async () => {
+    await call(patchHandler, "PATCH", { ...APPROVE, windowEnd: END });
+    expect(m.hostFacts).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: ID, window_start: engagement().window_start, window_end: END }), expect.any(Date));
+  });
+
+  it("won't authorise without a contract reference, but still opens and edits an engagement stored without one", async () => {
+    m.load.mockResolvedValue({ status: "ok", data: engagement({ contract_document_ref: null, contract_signed_at: "2099-01-01T00:00:00.000Z" }) });
+    m.view.mockResolvedValue({ status: "ok", data: { engagement: { id: ID } } });
+    expect((await call(patchHandler, "GET")).status).toBe(200);
+    expect((await call(patchHandler, "PATCH", { customerName: "Acme Ltd" })).status).toBe(200);
+    m.update.mockClear();
+    const { status, body } = await call(patchHandler, "PATCH", APPROVE);
+    expect(status).toBe(409);
+    expect(body.blockers).toEqual([{ reason: "contract_not_filed" }, { reason: "signed_in_future" }]);
+    expect(m.update).not.toHaveBeenCalled();
+  });
+
   it("rejects a malformed document hash and an expiry before the window ends", async () => {
     const roe = { documentRef: "ROE-7", documentSha256: "not-a-hash", signedAt: START, signedByName: "A", signedByRole: "B" };
     expect((await call(patchHandler, "PATCH", { roe })).status).toBe(400);
@@ -257,18 +293,18 @@ describe("PATCH /api/engagements/{id}", () => {
 
   it("refuses `authorised` without signed rules of engagement, an expiry or an emergency contact", async () => {
     m.load.mockResolvedValue({ status: "ok", data: engagement({ roe_signed_at: null }) });
-    expect((await call(patchHandler, "PATCH", { to: "authorised" })).body.reason).toBe("roe_not_signed");
+    expect((await call(patchHandler, "PATCH", APPROVE)).body.reason).toBe("roe_not_signed");
     m.load.mockResolvedValue({ status: "ok", data: engagement({ expires_at: null }) });
-    expect((await call(patchHandler, "PATCH", { to: "authorised" })).body.reason).toBe("expiry_not_set");
+    expect((await call(patchHandler, "PATCH", APPROVE)).body.reason).toBe("expiry_not_set");
     m.load.mockResolvedValue({ status: "ok", data: engagement() });
     m.contacts.mockResolvedValue({ status: "ok", data: [{ id: "c1", kind: "technical", name: "Dev", role: null, email: "d@a.test", phone: null }] });
-    expect((await call(patchHandler, "PATCH", { to: "authorised" })).body.reason).toBe("no_emergency_contact");
+    expect((await call(patchHandler, "PATCH", APPROVE)).body.reason).toBe("no_emergency_contact");
     expect(m.update).not.toHaveBeenCalled();
   });
 
   it("fails closed when the contacts can't be read", async () => {
     m.contacts.mockResolvedValue({ status: "error", error: { message: "relation engagement_contacts boom" } });
-    const { status, body } = await call(patchHandler, "PATCH", { to: "authorised" });
+    const { status, body } = await call(patchHandler, "PATCH", APPROVE);
     expect(status).toBe(500);
     expect(JSON.stringify(body)).not.toContain("engagement_contacts");
   });
@@ -281,9 +317,46 @@ describe("PATCH /api/engagements/{id}", () => {
     expect(m.update).not.toHaveBeenCalled();
   });
 
+  it("approves only the version the approver was looking at", async () => {
+    expect((await call(patchHandler, "PATCH", { to: "authorised" })).status).toBe(400);
+    const stale = await call(patchHandler, "PATCH", { to: "authorised", version: 3 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toMatch(/changed since you opened it/);
+    expect(m.update).not.toHaveBeenCalled();
+    expect((await call(patchHandler, "PATCH", APPROVE)).status).toBe(200);
+  });
+
+  it("reads the version before the details it goes with, so a change in between is caught", async () => {
+    await call(patchHandler, "PATCH", APPROVE);
+    for (const later of [m.load, m.contacts, m.hostFacts]) expect(m.handling.mock.invocationCallOrder[0]).toBeLessThan(later.mock.invocationCallOrder[0]);
+    m.handling.mockClear();
+    m.load.mockClear();
+    m.view.mockResolvedValue({ status: "ok", data: {} });
+    await call(patchHandler, "GET");
+    expect(m.handling.mock.invocationCallOrder[0]).toBeLessThan(m.load.mock.invocationCallOrder[0]);
+  });
+
+  it("moves the version on with every change to the details, and adds whoever made it", async () => {
+    await call(patchHandler, "PATCH", { customerName: "Acme Ltd" });
+    expect(m.update).toHaveBeenCalledWith(expect.anything(), ID, "scoped", { customer_name: "Acme Ltd", details_version: 5, details_changed_by: ADMIN, details_editors: [CREATOR, ADMIN] }, 4);
+  });
+
+  it("changes nothing when the record of who changed it can't be read", async () => {
+    m.handling.mockResolvedValue({ ok: false, error: { message: "details_version boom" } });
+    const { status, body } = await call(patchHandler, "PATCH", { customerName: "Acme Ltd" });
+    expect(status).toBe(500);
+    expect(JSON.stringify(body)).not.toContain("boom");
+    m.handling.mockResolvedValue({ ok: false, error: { code: "42703", message: "no column" } });
+    expect((await call(patchHandler, "PATCH", APPROVE)).status).toBe(503);
+    expect(m.update).not.toHaveBeenCalled();
+    // The page still opens, with its stop button, and simply can't approve.
+    m.view.mockResolvedValue({ status: "ok", data: { scope: [] } });
+    expect(await call(patchHandler, "GET")).toMatchObject({ status: 200, body: { scope: [], detailsVersion: null } });
+  });
+
   it("is 409 when someone else moved it first, without auditing a move that didn't happen", async () => {
     m.update.mockResolvedValue({ status: "ok", data: null });
-    expect((await call(patchHandler, "PATCH", { to: "authorised" })).status).toBe(409);
+    expect((await call(patchHandler, "PATCH", APPROVE)).status).toBe(409);
     expect(auditActions()).toEqual([]);
   });
 
@@ -294,9 +367,9 @@ describe("PATCH /api/engagements/{id}", () => {
   });
 
   it("is 404 for a malformed id or a missing engagement, and 400 for an empty body", async () => {
-    expect((await call(patchHandler, "PATCH", { to: "authorised" }, "nope")).status).toBe(404);
+    expect((await call(patchHandler, "PATCH", APPROVE, "nope")).status).toBe(404);
     m.load.mockResolvedValue({ status: "not_found" });
-    expect((await call(patchHandler, "PATCH", { to: "authorised" })).status).toBe(404);
+    expect((await call(patchHandler, "PATCH", APPROVE)).status).toBe(404);
     expect((await call(patchHandler, "PATCH", {})).status).toBe(400);
   });
 });
@@ -395,6 +468,79 @@ describe("POST /api/engagements/{id}/abort", () => {
     expect(auditActions()).toEqual([]);
   });
 
+  it.each([
+    ["empty", "", null],
+    ["only spaces", "  \n ", null],
+    ["not text", { a: 1 }, null],
+    ["too long", `${"x".repeat(499)}\u{1F6D1} and more`, "x".repeat(499)],
+    ["full of characters the database can't store", "slow\u0000 site\ud83d", "slow site"],
+    ["longer than any page would send", "y".repeat(300_000), "y".repeat(500)],
+  ])("stops whatever the reason: %s", async (_what, reason, stored) => {
+    expect((await call(abortHandler, "POST", { reason })).status).toBe(200);
+    expect(m.abort).toHaveBeenCalledWith(expect.anything(), ID, stored);
+  });
+
+  it.each([["a list", ["x"]], ["plain text", "stop"], ["null", null]])("stops whatever the body: %s", async (_what, body) => {
+    expect((await call(abortHandler, "POST", body)).status).toBe(200);
+    expect(m.abort).toHaveBeenCalledWith(expect.anything(), ID, null);
+  });
+
+  it("reads the body itself, so one that isn't JSON or is far too big can't stop the stop", async () => {
+    expect(abortConfig).toEqual({ api: { bodyParser: false } });
+    for (const raw of ['{"reason": "cut off', JSON.stringify({ reason: "z".repeat(2_000_000) }), "", '{"reason":"the site is slow"}']) {
+      const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: "POST", query: { id: ID } });
+      (req as { body?: unknown }).body = undefined;
+      const done = abortHandler(req, res);
+      setTimeout(() => {
+        for (let i = 0; i < raw.length; i += 60_000) req.emit("data", Buffer.from(raw.slice(i, i + 60_000)));
+        req.emit("end");
+      });
+      await done;
+      expect(res._getStatusCode()).toBe(200);
+    }
+    expect(m.abort.mock.calls.map((c) => c[2])).toEqual([null, null, null, "the site is slow"]);
+  });
+
+  it("hides a secret in the reason before it is stored or logged", async () => {
+    await call(abortHandler, "POST", { reason: `${"a ".repeat(230)}password=Winter2026Winter2026Winter2026` });
+    expect(m.abort.mock.calls[0][2]).toContain("[hidden");
+    expect(JSON.stringify([m.abort.mock.calls, m.audit.mock.calls])).not.toContain("Winter");
+  });
+
+  it.each([
+    ["the read fails", () => m.load.mockResolvedValueOnce({ status: "error", error: { message: "blip" } })],
+    ["the read throws", () => m.load.mockRejectedValueOnce(new Error("blip"))],
+    ["the stop fails", () => m.abort.mockResolvedValueOnce({ status: "error", error: { message: "blip" } })],
+    ["the stop throws", () => m.abort.mockRejectedValueOnce(new Error("blip"))],
+  ])("tries once more when %s", async (_what, fail) => {
+    fail();
+    const { status } = await call(abortHandler, "POST", { reason: "slow" });
+    expect(status).toBe(200);
+    expect(m.abort).toHaveBeenLastCalledWith(expect.anything(), ID, "slow");
+    expect(auditActions()).toContain("engagement.aborted");
+  });
+
+  it("drops the reason the second time if the database refused the first", async () => {
+    m.abort.mockResolvedValueOnce({ status: "error", error: { code: "22P05", message: "bad text" } });
+    expect((await call(abortHandler, "POST", { reason: "odd" })).status).toBe(200);
+    expect(m.abort).toHaveBeenLastCalledWith(expect.anything(), ID, null);
+  });
+
+  it("still records the stop when the first try worked but its answer was lost", async () => {
+    m.abort.mockResolvedValueOnce({ status: "error", error: { message: "fetch failed" } }).mockResolvedValueOnce({ status: "ok", data: { outcome: "already_aborted", from: "aborted", revokedHosts: [], simulationsWithdrawn: 0 } });
+    expect((await call(abortHandler, "POST")).status).toBe(200);
+    expect(m.audit.mock.calls.at(-1)![1]).toMatchObject({ action: "engagement.aborted", metadata: { from: "in_window" } });
+  });
+
+  it("tries no more than twice", async () => {
+    m.load.mockResolvedValue({ status: "error", error: { message: "down" } });
+    expect((await call(abortHandler, "POST")).status).toBe(500);
+    expect(m.load).toHaveBeenCalledTimes(2);
+    m.load.mockClear().mockResolvedValue({ status: "not_found" });
+    expect((await call(abortHandler, "POST")).status).toBe(404);
+    expect(m.load).toHaveBeenCalledTimes(1);
+  });
+
   it("has no plan gate: a lapsed account can still stop", async () => {
     // planAccess isn't even loaded by this route; the stop must not depend on it.
     const source = (await import("node:fs")).readFileSync("src/pages/api/engagements/[id]/abort.ts", "utf8");
@@ -424,6 +570,15 @@ describe.each([
     expect((await call(handler, "PUT", body)).status).toBe(409);
     expect(m.replaceContacts).not.toHaveBeenCalled();
     expect(m.replaceWindows).not.toHaveBeenCalled();
+  });
+
+  it("is 409 when the engagement moved on while it was being saved, without auditing a change", async () => {
+    m.replaceContacts.mockResolvedValue({ status: "conflict" });
+    m.replaceWindows.mockResolvedValue({ status: "conflict" });
+    const { status, body: said } = await call(handler, "PUT", body);
+    expect(status).toBe(409);
+    expect(said.error).toMatch(/changed while/);
+    expect(auditActions()).toEqual([]);
   });
 
   it("is 404 for a malformed id or a missing engagement", async () => {
@@ -526,15 +681,20 @@ describe("GET /api/engagements/{id}", () => {
   it("shows the owner their engagement", async () => {
     const { status, body } = await call(patchHandler, "GET");
     expect(status).toBe(200);
-    expect(body).toEqual(shown);
+    expect(body).toEqual({ ...shown, detailsVersion: 4 });
     expect(m.requireAdmin).not.toHaveBeenCalled();
   });
 
-  it("shows an admin someone else's, and is 404 (not 403) for anyone else", async () => {
+  it("shows an admin someone else's, on the record, and is 404 (not 403) for anyone else", async () => {
+    expect((await call(patchHandler, "GET")).status).toBe(200);
+    expect(auditActions()).toEqual([]);
     m.auth.mockResolvedValue({ ownerId: "someone-else", via: "session" });
     expect((await call(patchHandler, "GET")).status).toBe(200);
+    expect(m.audit.mock.calls[0][1]).toMatchObject({ actorId: "someone-else", ownerId: null, action: "engagement_evidence.viewed", resourceId: ID, metadata: { what: "engagements/[id]" } });
+    m.audit.mockClear();
     m.requireAdmin.mockResolvedValue(null);
     expect((await call(patchHandler, "GET")).status).toBe(404);
+    expect(auditActions()).toEqual([]);
   });
 
   it("refuses an API key, and is 404 for a malformed or missing id", async () => {

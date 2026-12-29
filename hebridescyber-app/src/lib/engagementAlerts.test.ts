@@ -8,6 +8,7 @@ vi.mock("./email", async (original) => ({ ...(await original<typeof import("./em
 vi.mock("./slack", () => ({ sendSlackNotice: m.slack }));
 vi.mock("./msTeams", () => ({ sendTeamsNotice: m.teams }));
 import { EVENT_TEXT, alertCustomer, listAlerts } from "./engagementAlerts";
+import { STOP_EFFECT } from "./engagementStatus";
 
 const ENG = { id: "e1", owner: "o1", reference: "ENG-1" };
 let db: ReturnType<typeof fakeDb>;
@@ -22,6 +23,16 @@ beforeEach(() => {
     engagements: [{ id: "e1", chat_alerts: true }],
     users: [{ id: "o1", email: "owner@example.test", is_admin: false }],
     subscriptions: [{ owner: "o1", plan: "pro", status: "active", slack_webhook_url: "https://hooks.slack.example/x", ms_teams_webhook_url: "https://teams.example/x" }],
+  });
+});
+
+describe("what we say a stop does", () => {
+  it("ends the tests, while routine scans that only look carry on", async () => {
+    expect(STOP_EFFECT).toMatch(/test still running on these systems ends within about half a minute/i);
+    expect(STOP_EFFECT).toMatch(/routine scans.*only look.*carry on/i);
+    expect(STOP_EFFECT).toMatch(/scan type is authorised testing/i);
+    expect(EVENT_TEXT.stopped.detail).toContain(STOP_EFFECT);
+    expect(EVENT_TEXT.stopped.detail).not.toMatch(/nothing new|anything still running/i);
   });
 });
 

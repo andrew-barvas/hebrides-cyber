@@ -14,8 +14,8 @@ import { logAuditEvent } from "@/lib/audit";
 import { isCredentialEncryptionConfigured } from "@/lib/credentialEncryption";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
+import { REPORT_BUSY, isReportBusy, whyNotRecordable, whyReportFixed } from "@/lib/engagementProgress";
 import { failFor, requireEngagementStaff } from "@/lib/engagementStaff";
-import { whyNotRecordable, whyReportFixed } from "@/lib/engagementProgress";
 import { addScreenshot, deleteScreenshots, openScreenshot, readJpeg, sendScreenshot } from "@/lib/engagementScreenshots";
 import { loadEngagement } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
@@ -49,7 +49,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { id: staffId, tester } = staff;
   const fail = failFor(res, "admin/engagement-screenshots", tester);
   const db = supabaseAdmin;
-  const failed = (error: { code?: string; message: string }) => (isMissingSchemaError(error) ? res.status(503).json({ error: NOT_READY }) : fail(error));
+  const failed = (error: { code?: string; message: string }) => isReportBusy(error) ? res.status(409).json({ error: REPORT_BUSY }) : isMissingSchemaError(error) ? res.status(503).json({ error: NOT_READY }) : fail(error);
 
   if (req.method === "GET") {
     const { engagementId: id, screenshot } = req.query;
@@ -122,6 +122,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const finding = await findingOf(finding_id);
   if (finding.error) return failed(finding.error);
   if (tester && !(await touchDraft(finding_id))) return res.status(403).json({ error: NOT_A_DRAFT });
+  // The report shows it, so this is a change to the report. Adding one is recorded by the table itself (migration 176).
+  const noted = await db.rpc("note_coverage_editor", { p_engagement_id: engagement.id, p_by: staffId });
+  if (noted.error) return failed(noted.error);
   const removed = await deleteScreenshots(db, engagement.id, { id: body.screenshotId });
   if (!removed.ok) return failed(removed.error);
   if (finding.status === "draft") {
