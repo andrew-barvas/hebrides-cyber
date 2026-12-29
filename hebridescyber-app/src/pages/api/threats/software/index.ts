@@ -9,10 +9,9 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
-import { logAuditEvent } from "@/lib/audit";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { MAX_LIST_PARTS, MAX_PART_NAME, MAX_PART_VERSION, SOFTWARE_ECOSYSTEMS } from "@/lib/softwareListParse";
-import { MAX_SOFTWARE_LISTS, SOFTWARE_CHECK_POLICY, SOFTWARE_LIST_SUMMARY_COLUMNS, checkAndSave } from "@/lib/softwareLists";
+import { MAX_SOFTWARE_LISTS, SOFTWARE_CHECK_POLICY, loadSoftwareLists, saveSoftwareList } from "@/lib/softwareLists";
 import { threatBoardGate, threatBoardOpen, threatExposuresGate } from "@/lib/threatWatch/http";
 import { parseBody } from "@/lib/validate";
 
@@ -36,9 +35,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!(await threatExposuresGate(res, ROUTE, caller.ownerId))) return;
 
   if (req.method === "GET") {
-    const { data, error } = await supabaseAdmin.from("software_lists").select(SOFTWARE_LIST_SUMMARY_COLUMNS).eq("owner", caller.ownerId).order("name", { ascending: true }).limit(MAX_SOFTWARE_LISTS);
+    const { lists, error } = await loadSoftwareLists(supabaseAdmin, caller.ownerId);
     if (error) return respondInternalError(res, ROUTE, error);
-    return res.status(200).json({ lists: data ?? [], limit: MAX_SOFTWARE_LISTS });
+    return res.status(200).json({ lists, limit: MAX_SOFTWARE_LISTS });
   }
 
   const body = parseBody(bodySchema, req.body, res);
@@ -49,35 +48,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(429).json({ error: "Too many checks. Try again later.", retryAfterSeconds: limit.retryAfterSeconds });
   }
 
-  const existing = await supabaseAdmin.from("software_lists").select("id, name").eq("owner", caller.ownerId);
-  if (existing.error) return respondInternalError(res, ROUTE, existing.error);
-  const names = ((existing.data ?? []) as Array<{ name: string }>).map((l) => l.name);
-  const replaced = names.includes(body.name);
-  if (!replaced && names.length >= MAX_SOFTWARE_LISTS) return res.status(400).json({ error: `You can keep up to ${MAX_SOFTWARE_LISTS} lists. Delete one you no longer need first.` });
-
-  const now = new Date();
-  // A replaced list starts again: its old result was about other parts.
-  const saved = await supabaseAdmin
-    .from("software_lists")
-    .upsert(
-      { owner: caller.ownerId, name: body.name, format: body.format, components: body.parts, total_parts: body.total, skipped: body.skipped, result: null, checked_at: null, check_failed_at: null, told_flaws: [], updated_at: now.toISOString() },
-      { onConflict: "owner,name" }
-    )
-    .select("id")
-    .single();
-  if (saved.error) return respondInternalError(res, ROUTE, saved.error);
-  const id = (saved.data as { id: string }).id;
-  await logAuditEvent(supabaseAdmin, {
-    actorId: caller.ownerId,
-    ownerId: caller.ownerId,
-    action: replaced ? "software_list.replaced" : "software_list.created",
-    resourceType: "software_list",
-    resourceId: id,
-    metadata: { name: body.name, parts: body.parts.length },
-  });
-
-  const checked = await checkAndSave(supabaseAdmin, { id, owner: caller.ownerId, components: body.parts }, now);
-  if (checked.failed) console.warn(`[${ROUTE}] check failed: ${checked.failed}`);
-  if (checked.error || !checked.row) return respondInternalError(res, ROUTE, checked.error ?? { message: "the list went missing" });
-  return res.status(201).json({ list: checked.row });
+  const { name, ...list } = body;
+  const saved = await saveSoftwareList(supabaseAdmin, { owner: caller.ownerId, name, via: "page", list });
+  if (saved.ok) return res.status(201).json({ list: saved.row });
+  if (saved.reason === "limit") return res.status(400).json({ error: saved.error });
+  return respondInternalError(res, ROUTE, saved.error);
 }

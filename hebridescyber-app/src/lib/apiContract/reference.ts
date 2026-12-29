@@ -77,6 +77,7 @@ export type ReferenceEntry = {
   scope: ApiScope;
   retiring?: Operation["retiring"];
   params: Array<Field & { place: "path" | "query" }>;
+  headers: Field[];
   body: Field[];
   success: { status: number; description: string };
   unchanged?: string;
@@ -99,6 +100,7 @@ export function describeOperation(op: Operation): ReferenceEntry {
       ...[...op.path.matchAll(/\{(\w+)\}/g)].map(([, name]) => ({ place: "path" as const, name, type: "text", required: true, description: op.pathParams?.[name] ?? PATH_PARAMS[name] ?? "" })),
       ...(op.query ?? []).map((q) => ({ place: "query" as const, name: q.name, type: withDefault(q.schema as Schema), required: false, description: q.description ?? "" })),
     ],
+    headers: (op.headers ?? []).map((h) => ({ name: h.name, type: typeText(h.schema as Schema), required: false, description: h.description ?? "" })),
     body: op.body ? fields(toSchema(op.body.schema) as Schema) : [],
     success: { status: op.ok.status, description: op.ok.description },
     unchanged: op.unchanged,
@@ -113,7 +115,7 @@ const GROUPS: Array<{ id: string; title: string; has: (path: string) => boolean 
   { id: "scans", title: "Scans", has: (p) => /^\/api\/v1\/(scans|targets)\b/.test(p) },
   { id: "findings", title: "Findings and dependencies", has: (p) => /^\/api\/v1\/(findings|dependency-diff)\b/.test(p) },
   { id: "estate", title: "Sites and devices", has: (p) => /^\/api\/v1\/(sites|devices)\b/.test(p) },
-  { id: "threats", title: "Threat Watch", has: (p) => p.startsWith("/api/v1/threats") },
+  { id: "threats", title: "Threat Watch", has: (p) => /^\/api\/v1\/(threats|software-lists)\b/.test(p) },
   { id: "engagements", title: "Penetration tests", has: (p) => p.startsWith("/api/v1/engagements") },
   // Last, so a route nobody has placed yet is still on the page.
   { id: "more", title: "More", has: () => true },

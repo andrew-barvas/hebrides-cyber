@@ -99,7 +99,7 @@ for (const width of WIDTHS) {
 
       test("a Lookout customer sees what's left to set up", async ({ page }) => {
         await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "lookout_assured" }], verifications: [{ id: "v1", verified_at: "2026-12-01T00:00:00Z" }], scans: [], kit_items: [] });
-        await mockApi(page, { "GET /api/lookout/reports": { json: { reports: [] } } });
+        await mockApi(page, { "GET /api/lookout/reports": { json: { reports: [] } }, "GET /api/lookout/contacts": { json: { contacts: [], limit: 10 } } });
         await page.goto("/dashboard/lookout");
         await expect(page.getByText("2 steps left. Each ticks itself once it's done.")).toBeVisible();
         await expect(page.getByRole("link", { name: "Verify a domain" })).toHaveCount(0);

@@ -154,6 +154,8 @@ const CASES: Case[] = [
   c("lookout/reports/[id]", "GET", "lookout"),
   c("lookout/reports/[id]/work", "GET", "lookout"),
   c("lookout/reports/[id]", "POST", "lookout", () => ({ action: "acknowledge" })),
+  c("lookout/contacts/[id]", "PUT", "lookoutContact", () => ({ name: "Ann", phone: "01234 567 890", urgent_order: 2 })),
+  c("lookout/contacts/[id]", "DELETE", "lookoutContact"),
   c("questionnaires/[id]/index", "GET", "questionnaire"),
   c("questionnaires/[id]/export", "GET", "questionnaire"),
   // Says how many answers it worded: none, for a questionnaire that isn't the caller's.
@@ -418,6 +420,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     ids.kit = await seed("kit_items", { owner, other_name: "Router", label: HOST });
     ids.kitAlert = await seed("emerging_threat_alerts", { owner, target_host: HOST, cve_id: "CVE-2026-1", confidence: "affected", product: "Router", kit_item_id: ids.kit });
     ids.lookout = await seed("lookout_reports", { customer: ANN, status: "published", summary: HOST });
+    ids.lookoutContact = await seed("lookout_contacts", { owner, name: HOST, email: `it@${HOST}`, gets_reports: true });
     const copy = JSON.stringify({ period_start: "2026-11-01", period_end: "2026-11-30", summary: HOST, items: [], galleryScanId: null, lookalikes: [], breaches: [], trends: [] });
     await seed("lookout_report_versions", { report_id: ids.lookout, customer: ANN, version: 1, content: copy, sha256: createHash("sha256").update(copy).digest("hex"), published_at: at(-1) });
     ids.questionnaire = await seed("questionnaires", { owner, name: HOST, source_format: "csv", headers: "[\"Q\",\"A\"]", rows: "[[\"Q\",\"A\"],[\"Do you patch?\",\"\"]]", question_column: 0 });
@@ -486,6 +489,10 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
       for (const owner of [ANN, BOB]) await seed("api_keys", { owner, name: "assistant", key_hash: keys[owner].key_hash, scopes: API_SCOPES.filter((s) => s.endsWith(":read")) });
       await seed("finding_lifecycle", { owner: ANN, target_host: HOST, check_id: FINDING.checkId, severity: "high", title: `Expired certificate on ${HOST}`, first_seen_at: at(-3), last_seen_at: at(-1), resolved_at: null, last_scan_id: ids.scan, source: "base" });
     });
+
+    // Each call also counts itself and notes the key's last use, without waiting.
+    // Landing late, those would look like changes made by the other account below.
+    afterAll(() => api.settled());
 
     it("answers each key from its own account only, and changes nothing", async () => {
       const before = await snapshot();

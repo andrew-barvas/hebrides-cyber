@@ -27,11 +27,16 @@ vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: vi.fn(async () => ({ allowed
 vi.mock("@/lib/freeTier", () => ({ isFreeTierExhausted: vi.fn(async () => false), FREE_TIER_EXHAUSTED_MESSAGE: "used" }));
 vi.mock("@/lib/onDemandScanTrigger", () => ({ triggerOnDemandWorkflow: vi.fn(async () => {}) }));
 vi.mock("@/lib/planAccess", async (orig) => ({ ...(await orig<typeof import("@/lib/planAccess")>()), hasProAccess: vi.fn(async () => true) }));
+const kev = vi.hoisted(() => ({ list: null as Map<string, { ransomware: boolean }> | null }));
+vi.mock("@/lib/scanners/threatIntel", async (orig) => ({ ...(await orig<typeof import("@/lib/scanners/threatIntel")>()), loadKev: vi.fn(async () => kev.list) }));
+vi.mock("@/lib/attackSurfaceMonitor", async (orig) => ({ ...(await orig<typeof import("@/lib/attackSurfaceMonitor")>()), deliverNotice: vi.fn(async () => ({ delivered: true, errors: [] })) }));
 
 import scansRoute from "@/pages/api/v1/scans";
 import scanRoute from "@/pages/api/v1/scans/[id]";
 import exportRoute from "@/pages/api/v1/scans/[id]/export";
 import dependencyRoute from "@/pages/api/v1/dependency-diff";
+import softwareListsRoute from "@/pages/api/v1/software-lists";
+import { memoryDb, type MemoryDb } from "@/lib/threatWatch/testDb";
 
 const require = createRequire(import.meta.url);
 const action = require(path.resolve(process.cwd(), "..", "action", "index.js")) as { main: () => Promise<void> };
@@ -47,6 +52,9 @@ let tables: { status: string; findings: unknown[] | null; previous: unknown[] | 
 /** Answers given before the scan route is asked, one per status check. */
 let interruptions: Array<() => Response | Promise<Response>>;
 let statusChecks: number;
+/** Given instead of the parts list route's own answer. */
+let partsListAnswer: (() => Response | Promise<Response>) | null;
+let osvDown: boolean;
 /** The same for starting a scan. */
 let startProblems: Array<() => Response | Promise<Response>>;
 let starts: number;
@@ -106,6 +114,7 @@ const fakeFetch = async (input: string | URL | Request, init: RequestInit = {}):
     const exported = /^\/api\/v1\/scans\/([^/]+)\/export$/.exec(url.pathname)?.[1];
     if (exported) return callRoute(exportRoute, url, init, { id: exported });
     if (url.pathname === "/api/v1/dependency-diff") return callRoute(dependencyRoute, url, init);
+    if (url.pathname === "/api/v1/software-lists") return partsListAnswer ? partsListAnswer() : callRoute(softwareListsRoute, url, init);
     const id = /^\/api\/v1\/scans\/([^/]+)$/.exec(url.pathname)?.[1];
     if (id) {
       statusChecks++;
@@ -115,6 +124,7 @@ const fakeFetch = async (input: string | URL | Request, init: RequestInit = {}):
   }
   if (url.hostname === "api.github.com") return github(url, init);
   if (url.hostname === "api.osv.dev") {
+    if (osvDown) return new Response("down", { status: 503 });
     if (url.pathname.endsWith("/querybatch")) {
       const { queries } = JSON.parse(init.body as string) as { queries: Array<{ package?: { name?: string; purl?: string } }> };
       return Response.json({ results: queries.map((q) => (JSON.stringify(q).includes("lodash") ? { vulns: [{ id: OSV.id }] } : {})) });
@@ -147,6 +157,9 @@ beforeEach(() => {
   tables = { status: "completed", findings: [], previous: [], triage: [] };
   interruptions = [];
   statusChecks = 0;
+  partsListAnswer = null;
+  osvDown = false;
+  kev.list = new Map();
   startProblems = [];
   starts = 0;
   comments = [];
@@ -394,5 +407,125 @@ describe("the GitHub Action's dependency check against the real route", () => {
     const summary = readFileSync(path.join(dir, "summary"), "utf8");
     expect(summary).toContain("| high ⛔ | `lodash@4.17.0` | CVE-2021-1234 | `4.17.21` | direct dependency |");
     expect(failed).toBe(true);
+  });
+});
+
+describe("the GitHub Action's parts list against the real route", () => {
+  let memory: MemoryDb;
+  let file: string;
+  const part = (name: string, version = "1.0.0") => ({ type: "library", name, purl: `pkg:npm/${name}@${version}` });
+  const sbom = (...components: object[]) => writeFileSync(file, `\uFEFF${JSON.stringify({ bomFormat: "CycloneDX", components })}`);
+  const send = (inputs: Record<string, string> = {}) => run({ mode: "parts-list", "parts-list-file": file, "parts-list-name": "Web shop", ...inputs });
+
+  beforeEach(() => {
+    process.env.THREAT_WATCH_ENABLED = "true";
+    file = path.join(dir, "sbom.json");
+    sbom(part("lodash", "4.17.0"), part("left-pad"), { name: "no purl" });
+    memory = memoryDb({ software_lists: [], audit_logs: [], tool_kill_switches: [], users: [{ id: "owner-1", email: "owner@example.com" }], subscriptions: [{ owner: "owner-1", plan: "pro", status: "active" }] });
+    db.from = memory.client.from.bind(memory.client) as unknown as typeof db.from;
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+
+  it("saves the list and prints what is in it, without failing the build", async () => {
+    kev.list = new Map([["CVE-2021-1234", { ransomware: false }]]);
+    const { failed, outputs, out } = await send();
+    expect(memory.rows("software_lists")).toEqual([expect.objectContaining({ owner: "owner-1", name: "Web shop", components: [{ e: "npm", n: "lodash", v: "4.17.0" }, { e: "npm", n: "left-pad", v: "1.0.0" }] })]);
+    expect(out).toContain("Web shop: 1 known flaw(s) in 2 part(s) checked.");
+    expect(out).toContain("Critical 0, high 1, medium 0, low 0, severity unknown 0. Used in real attacks: 1.");
+    expect(out).toContain("- lodash 4.17.0: CVE-2021-1234 (fixed in 4.17.21)");
+    expect(out).toContain("::warning::1 part(s) couldn't be checked");
+    expect(outputs).toEqual({ result: "passed", "known-flaws": "1", "exploited-flaws": "1", "parts-not-checked": "1", "report-url": `${API}/dashboard/threats/software` });
+    expect(readFileSync(path.join(dir, "summary"), "utf8")).toContain("- lodash 4.17.0: CVE-2021-1234");
+    expect(out).not.toContain("hc_test_key");
+    expect(failed).toBe(false);
+  });
+
+  it("fails only at the level asked for", async () => {
+    expect((await send({ "fail-on": "critical" })).failed).toBe(false);
+    expect((await send({ "fail-on": "exploited" })).failed).toBe(false);
+    const high = await send({ "fail-on": "high" });
+    expect(high.out).toContain('::error title=Hebrides Cyber: new findings::1 known flaw(s) at or above "high" severity.');
+    expect([high.code, high.outputs.result]).toEqual([1, "findings"]);
+    kev.list = new Map([["CVE-2021-1234", { ransomware: false }]]);
+    expect((await send({ "fail-on": "exploited" })).failed).toBe(true);
+    expect((await send({ "fail-on": "info" })).out).toContain("::error title=Hebrides Cyber: check the settings::fail-on must be one of");
+  });
+
+  it("never looks clean when the lookup is unavailable, and fails only if fail-on is set and on-error isn't warn", async () => {
+    const cases: Array<() => void> = [
+      () => (osvDown = true),
+      () => (partsListAnswer = () => Promise.reject(new TypeError("fetch failed"))),
+      () => (partsListAnswer = () => new Response("<html>Bad gateway</html>", { status: 502 })),
+      () => (partsListAnswer = () => Response.json({ error: "Too many requests." }, { status: 429 })),
+      () => (partsListAnswer = () => new Response("<html>Starting</html>")),
+    ];
+    for (const arrange of cases) {
+      [osvDown, partsListAnswer] = [false, null];
+      arrange();
+      for (const [inputs, code, shown] of [
+        [{}, 0, "::warning::"],
+        [{ "fail-on": "low" }, 2, "::error title=Hebrides Cyber: could not check::"],
+        [{ "fail-on": "low", "on-error": "warn" }, 0, "::warning title=Hebrides Cyber: could not check::"],
+      ] as const) {
+        log = [];
+        writeFileSync(path.join(dir, "output"), "");
+        for (const k of ["FAIL-ON", "ON-ERROR"]) delete process.env[`INPUT_${k}`];
+        const got = await send(inputs);
+        expect(got.out).toContain(`${shown}The parts list could not be checked, so nothing is known about its flaws.`);
+        expect(got.out).not.toContain("known flaw(s) in");
+        expect([got.outputs, got.code]).toEqual([{ result: "error" }, code]);
+      }
+    }
+  });
+
+  it("says when it isn't known what is being exploited, and doesn't pass a build that asked", async () => {
+    kev.list = null;
+    const quiet = await send();
+    expect(quiet.out).toContain("Used in real attacks: unknown.");
+    expect([quiet.outputs["exploited-flaws"], quiet.outputs.result, quiet.code]).toEqual(["", "passed", 0]);
+    const asked = await send({ "fail-on": "exploited" });
+    expect([asked.outputs.result, asked.code]).toEqual(["error", 2]);
+  });
+
+  it("shows our reason when a list can't be sent, and fails only if fail-on is set", async () => {
+    writeFileSync(file, JSON.stringify({ hello: 1 }));
+    const quiet = await send();
+    expect(quiet.out).toContain("::warning::The parts list was not sent. HTTP 400: That file isn't a CycloneDX or SPDX 2 parts list.");
+    expect([quiet.outputs.result, quiet.code]).toEqual(["error", 0]);
+    // A mistake in the settings isn't an outage, so on-error doesn't wave it through.
+    expect((await send({ "fail-on": "high", "on-error": "warn" })).code).toBe(2);
+    expect((await send({ "api-key": "wrong", "fail-on": "high" })).out).toContain("HTTP 401");
+    writeFileSync(file, "<bom/>");
+    expect((await send()).out).toContain("isn't JSON");
+    const missing = await send({ "parts-list-file": path.join(dir, "none.json"), "fail-on": "high" });
+    expect(missing.out).toContain("(ENOENT)");
+    expect(missing.failed).toBe(true);
+    expect(memory.rows("software_lists")).toEqual([]);
+  });
+
+  it("never prints the key, or lets a name in the file start a workflow command", async () => {
+    partsListAnswer = () => Promise.reject(new TypeError("Request with hc_test_key failed"));
+    expect((await send()).out).toContain("Request with *** failed");
+    expect(log.join("\n")).not.toContain("hc_test");
+    partsListAnswer = null;
+    log = [];
+    sbom({ type: "library", purl: "pkg:npm/lodash%0A::error::x@4.17.0" });
+    await send();
+    expect(log.join("\n")).toContain("lodash ::error::x 4.17.0");
+    expect(log.join("\n")).not.toMatch(/^::error::/m);
+  });
+
+  it("puts no link or formatting from a name in the job summary, even one with backslashes", async () => {
+    const name = String.raw`\[a](https://x.test) <b> *c*`;
+    partsListAnswer = () => Response.json({ list: { name, status: "checked", parts: { checked: 1, couldnt_check: 0 }, flaws: { total: 0, critical: 0, high: 0, medium: 0, low: 0, unknown_severity: 0, exploited: 0 }, affected: [] } });
+    await send();
+    expect(readFileSync(path.join(dir, "summary"), "utf8")).toContain(String.raw`\\\[a\](https://x.test) \<b\> \*c\*: 0 known flaw(s)`);
+  });
+});
+
+describe("the fail-on default", () => {
+  it("isn't set in action.yml, where every mode would be given the same one", () => {
+    const yml = readFileSync(path.resolve(process.cwd(), "..", "action", "action.yml"), "utf8").replace(/\r/g, "");
+    expect(/\n {2}fail-on:\n((?: {4}.*\n)+)/.exec(yml)![1]).not.toContain("default:");
   });
 });

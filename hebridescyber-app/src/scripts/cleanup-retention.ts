@@ -33,6 +33,7 @@ import { DEVICE_HISTORY_RETENTION_DAYS } from "../lib/deviceAgent/history";
 import { SIGN_IN_DAYS } from "../lib/signInAge";
 import { deleteOldSignIns } from "../lib/signInRetention";
 import { TRIAL_SITE_RETENTION_DAYS, deleteOldTrialSites } from "../lib/trial";
+import { deleteExpiredIdempotencyKeys } from "../lib/idempotency";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { readSealCopy, sealAndCheckAuditLog } from "../lib/auditSeal";
 import { forPublicLog } from "../lib/publicLog";
@@ -165,6 +166,15 @@ async function main() {
     hadError = true;
   } else {
     console.log(`[retention] deleted ${trialSites.deleted} trial_sites row(s) older than ${TRIAL_SITE_RETENTION_DAYS} days.`);
+  }
+
+  // Idempotency keys past their 24 hours (migration 182).
+  const idempotency = await deleteExpiredIdempotencyKeys(supabaseAdmin);
+  if (idempotency.error) {
+    console.error("[retention] api_idempotency_keys cleanup failed:", idempotency.error);
+    hadError = true;
+  } else {
+    console.log(`[retention] deleted ${idempotency.deleted} expired api_idempotency_keys row(s).`);
   }
 
   const audit = await deleteOldAuditLogs(supabaseAdmin);

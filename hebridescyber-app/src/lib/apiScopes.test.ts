@@ -29,6 +29,11 @@ describe("API key scopes (§7.1)", () => {
     expect(keyAllows(["sites:read"], "sites:write")).toBe(false);
   });
 
+  it("never lets a key send parts lists unless someone chose it, threats:write included", () => {
+    expect(keyAllows(DEFAULT_KEY_SCOPES, "software:write")).toBe(false);
+    expect(keyAllows(["threats:read", "threats:write"], "software:write")).toBe(false);
+  });
+
   it("normalises order and duplicates", () => {
     expect(normaliseScopes(["threats:write", "scans:read", "scans:read", "nope"])).toEqual(["scans:read", "threats:write"]);
   });
