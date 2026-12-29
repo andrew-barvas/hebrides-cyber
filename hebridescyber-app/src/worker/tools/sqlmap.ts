@@ -16,6 +16,7 @@
 // since findingLifecycle only treats "completed" as covered.
 
 import { execTool } from "../../lib/execTool";
+import { withProxyOption } from "./scopeProxy";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -70,7 +71,7 @@ export async function runSqlmap(targetUrl: string): Promise<SqlmapResult> {
   let runFailure: string | null = null;
 
   try {
-    const run = await execFileAsync(
+    const run = await withProxyOption("sqlmap", "--proxy", (proxy) => execFileAsync(
       "sqlmap",
       [
         "--url", targetUrl,
@@ -83,9 +84,10 @@ export async function runSqlmap(targetUrl: string): Promise<SqlmapResult> {
         "--random-agent",
         "--forms", // test form parameters
         "--crawl", "2",
+        ...proxy,
       ],
       { timeout: SQLMAP_TIMEOUT_MS, maxBuffer: SQLMAP_MAX_BUFFER }
-    );
+    ));
     stdout = run.stdout;
   } catch (err) {
     const error = err as NodeJS.ErrnoException & { stdout?: string };

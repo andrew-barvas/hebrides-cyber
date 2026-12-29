@@ -7,9 +7,9 @@
 // Because the caller is anonymous and the target is arbitrary, redirects are
 // followed by hand with every hop checked for internal addresses (the verified
 // scan path lets fetch follow them, which is fine when the owner chose the
-// target). A hostname that changes its DNS answer between our check and the
-// fetch is a known gap shared with the rest of the scanner.
+// target). Every connection is also checked as it opens (publicNetwork.ts).
 import { validateNoSsrf } from "@/lib/ownership";
+import { onlyPublic, publicFetch } from "@/lib/publicNetwork";
 import { buildHeaderAnalysis, type HeadersResult } from "@/lib/scanners/headers";
 import { checkTls } from "@/lib/scanners/tls";
 import { checkDns } from "@/lib/scanners/dns";
@@ -45,7 +45,7 @@ export function normaliseTarget(input: string): string {
 /** GET with redirects followed by hand, re-validating each hop. Returns the final response and origin. */
 export async function fetchFollowingSafely(
   startOrigin: string,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = publicFetch,
   validate: (url: string) => Promise<string> = validateNoSsrf
 ): Promise<{ res: Response; origin: string }> {
   let current = startOrigin;
@@ -94,7 +94,7 @@ export async function runInstantCheck(
   }
   const { res, origin } = fetched;
 
-  const [tls, dns] = await Promise.all([checkTls(origin), checkDns(origin)]);
+  const [tls, dns] = await onlyPublic(() => Promise.all([checkTls(origin), checkDns(origin)]));
   const headers: HeadersResult = { status: "checked", ...buildHeaderAnalysis(res) };
 
   const results = {

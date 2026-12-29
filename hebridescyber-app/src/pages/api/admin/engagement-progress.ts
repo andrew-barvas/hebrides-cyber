@@ -42,10 +42,12 @@ import {
   LIST_FULL,
   MAX_ENTRIES,
   MAX_IMPORTED,
+  REPORT_BUSY,
   countEntries,
   importScanActivity,
   importScanFindings,
   importToolFindings,
+  isReportBusy,
   loadActivity,
   loadCoverage,
   loadCoverageLists,
@@ -116,6 +118,15 @@ function findingColumns(f: z.infer<typeof findingChanges>): Record<string, unkno
   return Object.fromEntries(Object.entries(columns).filter(([, v]) => v !== undefined));
 }
 
+/** Every piece of writing in the request that is stored readable. Imported results have theirs hidden instead. */
+function writtenText(body: Body): string[] {
+  const strings = (o: object | undefined) => Object.values(o ?? {}).filter((v): v is string => typeof v === "string");
+  if (body.action === "add_finding") return strings(body.finding);
+  if (body.action === "edit_finding") return [...strings(body.changes), body.withdrawnReason ?? ""];
+  if (body.action === "add_activity") return [body.entry.description];
+  return body.action === "coverage" ? body.areas.map((a) => a.note) : [];
+}
+
 /** Coverage and findings are what the report says; the test log isn't. */
 const REPORT_ACTIONS: ReadonlySet<Body["action"]> = new Set(["coverage", "coverage_lists", "import_findings", "import_results", "add_finding", "edit_finding"]);
 
@@ -152,8 +163,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const body = parseBody(bodySchema, req.body, res);
   if (!body) return;
-  const written = body.action === "add_finding" ? body.finding : body.action === "edit_finding" ? body.changes : body.action === "add_activity" ? { evidence: body.entry.description } : undefined;
-  if (written && holdsSecret(...Object.values(written).filter((v) => typeof v === "string"))) return res.status(400).json({ error: HOLDS_SECRET });
+  if (holdsSecret(...writtenText(body))) return res.status(400).json({ error: HOLDS_SECRET });
   const loaded = await loadEngagement(db, body.engagementId);
   if (loaded.status === "not_found") return res.status(404).json({ error: "Engagement not found." });
   if (loaded.status !== "ok") return fail(loaded.status === "error" ? loaded.error : null, loaded.status === "error" ? "Could not load the engagement" : "Engagements aren't available yet.");
@@ -204,6 +214,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (unfinished) return res.status(409).json({ error: unfinished });
       }
       const saved = await saveCoverage(db, engagement.id, staffId, body.areas);
+      if (!saved.ok && isReportBusy(saved.error)) return res.status(409).json({ error: REPORT_BUSY });
       if (!saved.ok) return fail(saved.error);
       await audit("engagement_coverage.updated", { areas: body.areas.map((a) => ({ area: a.area, status: a.status })) });
       return res.status(200).json({ ok: true });
@@ -220,8 +231,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const kept = fullCoverage(current.data, lists);
       const lost = current.data.find((c) => !kept.some((k) => k.area === c.area) && checklist.data.some((t) => t.status !== "not_started" && areaOfTest(t.test_id) === c.area));
       if (lost) return res.status(409).json({ error: `Tests already have results under ${areaName(lost.area)}. Set them back to "Not started" before changing the lists.` });
-      const saved = await saveCoverageLists(db, engagement.id, lists);
-      if (!saved.ok) return isMissingSchemaError(saved.error) ? res.status(503).json({ error: "Other lists aren't available yet (database migration 134 pending)." }) : fail(saved.error);
+      const saved = await saveCoverageLists(db, engagement.id, staffId, lists);
+      if (!saved.ok && isReportBusy(saved.error)) return res.status(409).json({ error: REPORT_BUSY });
+      if (!saved.ok) return isMissingSchemaError(saved.error) ? res.status(503).json({ error: "Other lists aren't available yet (database migration 176 pending)." }) : fail(saved.error);
       await audit("engagement_coverage.lists_changed", { lists });
       return res.status(200).json({ ok: true });
     }

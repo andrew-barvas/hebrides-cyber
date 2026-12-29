@@ -26,7 +26,7 @@ import { runHttpProbe } from "./scanners/hostProbe";
 import { checkSubdomainCerts } from "./scanners/subdomainCerts";
 import { checkTakeover } from "./scanners/takeover";
 import { checkApiSpecInjection } from "./scanners/apiSpec";
-import { HaltController, hostAllowedInRun, runWithHalt } from "./toolHalt";
+import { HaltController, assertNotHalted, hostAllowedInRun, runWithHalt } from "./toolHalt";
 import { runCairn } from "../worker/tools/cairn";
 import { runSessionCheck } from "../worker/tools/sessionCheck";
 import { runStrix } from "../worker/tools/strix";
@@ -44,8 +44,10 @@ const admin = {
 const TARGET = "https://shop.example.com/";
 const job = { id: "job-1", owner: "owner-1", target_url: TARGET };
 const allowed = async () => ({ allowed: true as const, engagementId: "eng-1" });
-const scope = (hosts: [string, boolean][], over: Partial<EngagementScopeFacts> = {}) => ({ lookupFailed: false, engagement: { owner: "owner-1" }, scopeHosts: hosts.map(([host, included]) => ({ host, included })), ...over });
-const inRun = <T>(run: () => Promise<T>, engagementId: string | null = "eng-1") => runOffensiveScan(admin, job, "scan-1", engagementId, run, { check: allowed });
+const engagement = { id: "eng-1", owner: "owner-1", state: "in_window", windowStart: "2020-01-01T00:00:00Z", windowEnd: "2099-01-01T00:00:00Z", expiresAt: "2099-01-01T00:00:00Z", testingWindows: [], scanProfile: "offensive" } as const;
+const signed = { revoked_at: null, expires_at: null, engagement_id: "eng-1" };
+const scope = (hosts: [string, boolean][], over: Partial<EngagementScopeFacts> = {}): EngagementScopeFacts => ({ lookupFailed: false, engagement, scopeHosts: hosts.map(([host, included]) => ({ host, included })), domainVerified: true, authorization: signed, ...over });
+const inRun = <T>(run: () => Promise<T>, engagementId: string | null = "eng-1") => runOffensiveScan(admin, job, "scan-1", engagementId, run, { check: engagementId ? allowed : async () => ({ allowed: true, engagementId: null }) });
 
 beforeEach(() => {
   m.exec.mockReset().mockResolvedValue({ stdout: "", stderr: "" });
@@ -72,13 +74,15 @@ describe("which hosts an engagement run may touch", () => {
     expect(m.facts).toHaveBeenCalledWith(admin, "eng-1", "shop.example.com");
   });
 
-  it("leaves out a signed host the customer has since put off limits, and every other host when that can't be read", async () => {
+  it("leaves out a signed host the customer has since put off limits, and doesn't start when that can't be read", async () => {
     m.facts.mockResolvedValue(scope([["shop.example.com", true], ["api.example.com", true], ["pay.example.com", true]]));
     try {
       offLimits = ["pay.example.com"];
       await inRun(async () => expect(["shop.example.com", "api.example.com", "pay.example.com"].map(hostAllowedInRun)).toEqual([true, true, false]));
       offLimits = null;
-      await inRun(async () => expect(["shop.example.com", "api.example.com", "pay.example.com"].map(hostAllowedInRun)).toEqual([true, false, false]));
+      const run = vi.fn();
+      await expect(inRun(run)).rejects.toThrow(/could not be re-checked/);
+      expect(run).not.toHaveBeenCalled();
     } finally {
       offLimits = [];
     }
@@ -86,13 +90,39 @@ describe("which hosts an engagement run may touch", () => {
 
   it.each([
     ["the scope can't be read", scope([["api.example.com", true]], { lookupFailed: true })],
-    ["the engagement is someone else's", scope([["api.example.com", true]], { engagement: { owner: "someone-else" } as never })],
-  ])("falls back to the target alone when %s", async (_name, facts) => {
+    ["the engagement is someone else's", scope([["shop.example.com", true]], { engagement: { ...engagement, owner: "someone-else" } })],
+    ["the target isn't on the list", scope([["api.example.com", true]])],
+  ])("doesn't start when %s", async (_name, facts) => {
     m.facts.mockResolvedValue(facts);
-    await inRun(async () => {
-      expect(hostAllowedInRun("shop.example.com")).toBe(true);
-      expect(hostAllowedInRun("api.example.com")).toBe(false);
-    });
+    const run = vi.fn();
+    await expect(inRun(run)).rejects.toThrow(/could not be re-checked/);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  /** Facts that differ for api.example.com, since proof and authorisation belong to each host. */
+  const apiHas = (over: Partial<EngagementScopeFacts>) => m.facts.mockImplementation(async (_a, _e, host) => scope([["shop.example.com", true], ["api.example.com", true]], host === "api.example.com" ? over : {}));
+
+  it.each([
+    ["has no proof of ownership now", { domainVerified: false }],
+    ["has no authorisation of its own", { authorization: null }],
+    ["has one signed for another engagement", { authorization: { ...signed, engagement_id: "eng-2" } }],
+    ["has one that has run out", { authorization: { ...signed, expires_at: "2020-01-01T00:00:00Z" } }],
+    ["can't be read", { lookupFailed: true }],
+  ])("leaves out a listed host that %s", async (_why, over) => {
+    apiHas(over);
+    await inRun(async () => expect(["shop.example.com", "api.example.com"].map(hostAllowedInRun)).toEqual([true, false]));
+  });
+
+  it("stops the run when another host on the list stops passing part-way", async () => {
+    apiHas({});
+    const run = runOffensiveScan(admin, job, "scan-1", "eng-1", async () => {
+      apiHas({ domainVerified: false });
+      for (let i = 0; i < 100; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+        assertNotHalted();
+      }
+    }, { check: allowed, intervalMs: 30 });
+    await expect(run).rejects.toThrow(/one of the hosts.*domain_not_verified/);
   });
 
   it("doesn't limit discovery for an authorisation with no engagement, which has no host list", async () => {

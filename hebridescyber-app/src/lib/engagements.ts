@@ -11,6 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { respondInternalError } from "./apiError";
 import { logAuditEvent } from "./audit";
 import { isMissingSchemaError } from "./dbErrors";
+import { consentCovers, consentTerms, consentWording, type ConsentTerms } from "./engagementConsent";
 import type { TransitionFacts } from "./exploitability/scope/engagementState";
 import { normaliseScopeHost } from "./exploitability/scope/scopeGuard";
 import type { EngagementState } from "./exploitability/types";
@@ -54,7 +55,8 @@ export type EngagementContact = { id: string; kind: ContactKind; name: string; r
 export type TestingWindow = { id: string; starts_at: string; ends_at: string };
 
 type DbError = { code?: string; message?: string };
-export type EngagementFailure = { status: "not_found" | "unavailable" } | { status: "error"; error: DbError };
+/** `conflict`: it moved on, or its details changed, before the write. */
+export type EngagementFailure = { status: "not_found" | "unavailable" | "conflict" } | { status: "error"; error: DbError };
 export type EngagementResult<T> = { status: "ok"; data: T } | EngagementFailure;
 
 export const failure = (error: DbError): EngagementFailure => (isMissingSchemaError(error) ? { status: "unavailable" } : { status: "error", error });
@@ -63,6 +65,7 @@ export const failure = (error: DbError): EngagementFailure => (isMissingSchemaEr
 export function sendEngagementFailure(res: NextApiResponse, route: string, failed: EngagementFailure): void {
   if (failed.status === "error") respondInternalError(res, route, failed.error, { publicMessage: "Could not complete the engagement request" });
   else if (failed.status === "unavailable") res.status(503).json({ error: "Engagements aren't available yet." });
+  else if (failed.status === "conflict") res.status(409).json({ error: "The engagement changed while this request was running. Reload and try again." });
   else res.status(404).json({ error: "Engagement not found." });
 }
 
@@ -82,43 +85,81 @@ export async function accountExists(admin: SupabaseClient, id: string): Promise<
 /**
  * Writes `changes` only if the engagement is still in the state the decision was
  * made from. A null result means someone else moved it first, so the caller
- * refuses rather than overwriting. With `changedBy`, the same goes if anyone else
- * has changed its details since.
+ * refuses rather than overwriting. With `version`, the same goes if its details,
+ * scope, contacts or testing windows have changed since that version was read.
  */
-export async function updateEngagement(admin: SupabaseClient, id: string, fromState: EngagementState, changes: Record<string, unknown>, changedBy?: string | null): Promise<EngagementResult<EngagementRow | null>> {
+export async function updateEngagement(admin: SupabaseClient, id: string, fromState: EngagementState, changes: Record<string, unknown>, version?: number): Promise<EngagementResult<EngagementRow | null>> {
   let q = admin.from("engagements").update(changes).eq("id", id).eq("state", fromState);
-  if (changedBy !== undefined) q = changedBy === null ? q.is("details_changed_by", null) : q.eq("details_changed_by", changedBy);
+  if (version !== undefined) q = q.eq("details_version", version);
   const { data, error } = await q.select(ENGAGEMENT_COLUMNS).maybeSingle();
   if (error) return failure(error);
   return { status: "ok", data: (data ?? null) as unknown as EngagementRow | null };
 }
 
+type EditFunction = "change_engagement_scope" | "replace_engagement_contacts" | "replace_engagement_windows";
+
 /**
- * Records who is about to change the scope, contacts or testing windows, before
- * they do, so a change is never without a name when a second person has to
- * approve it. False when the engagement has moved past where those can change.
+ * Calls one of migration 176's edit functions. Each locks the engagement, checks
+ * it can still change, writes everything, and records who changed it, in one
+ * transaction, so an edit can't land on top of an approval or be half done.
  */
-export async function markDetailsChanged(admin: SupabaseClient, engagement: Pick<EngagementRow, "id" | "state">, adminId: string): Promise<EngagementResult<boolean>> {
-  const updated = await updateEngagement(admin, engagement.id, engagement.state, { details_changed_by: adminId });
-  return updated.status === "ok" ? { status: "ok", data: updated.data !== null } : updated;
+async function edit<T>(admin: SupabaseClient, fn: EditFunction, engagementId: string, actorId: string, args: Record<string, unknown>): Promise<EngagementResult<T>> {
+  const { data, error } = await admin.rpc(fn, { p_engagement_id: engagementId, p_by: actorId, ...args });
+  if (error) return rpcFailure(error);
+  const outcome = (data as { outcome?: string } | null)?.outcome;
+  if (outcome === "ok") return { status: "ok", data: data as T };
+  if (outcome === "conflict" || outcome === "not_found") return { status: outcome };
+  return { status: "error", error: { message: `${fn} gave no result` } };
 }
 
-/** The facts for a move to `authorised`, fresh from the database. A failed read is a failure, never empty facts. */
-export async function loadIncludedHostFacts(admin: SupabaseClient, engagement: Pick<EngagementRow, "id" | "owner">, now: Date): Promise<EngagementResult<TransitionFacts["includedHosts"]>> {
-  const scope = await admin.from("engagement_scope_hosts").select("host").eq("engagement_id", engagement.id).eq("included", true).is("removed_at", null);
-  if (scope.error) return failure(scope.error);
+/** A missing function means the migration hasn't been run. */
+const rpcFailure = (error: DbError): EngagementFailure => (error.code === "PGRST202" || error.code === "42883" ? { status: "unavailable" } : failure(error));
 
-  const auths = await admin.from("offensive_scan_authorizations").select("target_host, revoked_at, expires_at").eq("owner", engagement.owner).eq("engagement_id", engagement.id).is("revoked_at", null);
+type ScopeRow = { host: string; included: boolean };
+type LinkedAuthorization = { target_host: string; authorized_at: string; expires_at: string | null; revoked_at: string | null; agreed?: unknown };
+
+/** The active scope list, included and excluded. */
+async function loadScope(admin: SupabaseClient, engagementId: string): Promise<EngagementResult<ScopeRow[]>> {
+  const { data, error } = await admin.from("engagement_scope_hosts").select("host, included").eq("engagement_id", engagementId).is("removed_at", null).order("host", { ascending: true });
+  return error ? failure(error) : { status: "ok", data: (data ?? []) as ScopeRow[] };
+}
+
+const excludedIn = (scope: readonly ScopeRow[]): string[] => scope.filter((s) => !s.included).map((s) => s.host);
+
+/** The newest of a host's current authorisations: the one that counts. */
+function currentFor(host: string, rows: readonly LinkedAuthorization[], now: Date): LinkedAuthorization | undefined {
+  return rows.filter((a) => a.target_host === host && isAuthorizationCurrent(a, now)).sort((a, b) => b.authorized_at.localeCompare(a.authorized_at))[0];
+}
+
+/**
+ * The facts for a move to `authorised`, fresh from the database. `engagement` has
+ * the window being authorised. A failed read is a failure, never empty facts.
+ */
+export async function loadIncludedHostFacts(
+  admin: SupabaseClient,
+  engagement: Pick<EngagementRow, "id" | "owner" | "window_start" | "window_end">,
+  now: Date,
+): Promise<EngagementResult<TransitionFacts["includedHosts"]>> {
+  const scope = await loadScope(admin, engagement.id);
+  if (scope.status !== "ok") return scope;
+  const windows = await loadTestingWindows(admin, engagement.id);
+  if (windows.status !== "ok") return windows;
+  const terms = consentTerms(engagement, windows.data, excludedIn(scope.data));
+
+  const auths = await admin.from("offensive_scan_authorizations").select("target_host, authorized_at, revoked_at, expires_at, agreed").eq("owner", engagement.owner).eq("engagement_id", engagement.id).is("revoked_at", null);
   if (auths.error) return failure(auths.error);
-  const authRows = (auths.data ?? []) as { target_host: string; revoked_at: string | null; expires_at: string | null }[];
+  const authRows = (auths.data ?? []) as LinkedAuthorization[];
 
   const hosts: TransitionFacts["includedHosts"][number][] = [];
-  for (const { host } of (scope.data ?? []) as { host: string }[]) {
+  for (const { host, included } of scope.data) {
+    if (!included) continue;
+    const current = currentFor(host, authRows, now);
     hosts.push({
       host,
       domainVerified: await isDomainVerifiedByOwner(admin, engagement.owner, `https://${host}/`),
-      authorizationLinkedAndCurrent: authRows.some((a) => a.target_host === host && isAuthorizationCurrent(a, now)),
+      authorizationLinkedAndCurrent: current !== undefined,
       authorizationExpiresAt: latestExpiry(authRows.filter((a) => a.target_host === host && isAuthorizationCurrent(a, now))),
+      consentCoversTerms: consentCovers(current?.agreed, terms),
     });
   }
   return { status: "ok", data: hosts };
@@ -140,9 +181,9 @@ export type ScopeChanges = {
 
 /**
  * Applies a scope edit, removals first so a host can be swapped in one request.
- * Each host stands alone: a refused one doesn't stop the rest. An included host
- * needs a verified domain, while an exclusion doesn't, since it only ever narrows.
- * Every change is audited as it happens, so a failure partway leaves a true record.
+ * A refused host doesn't stop the rest, and the rest are saved together or not at
+ * all. An included host needs a verified domain, while an exclusion doesn't, since
+ * it only ever narrows.
  */
 export async function applyScopeChanges(
   admin: SupabaseClient,
@@ -150,87 +191,88 @@ export async function applyScopeChanges(
   actorId: string,
   changes: { add: readonly ScopeAdd[]; remove: readonly string[] },
 ): Promise<EngagementResult<ScopeChanges>> {
-  const result: ScopeChanges = { added: [], removed: [], refused: [] };
-  const audit = (action: string, metadata: Record<string, unknown>) =>
-    logAuditEvent(admin, { actorId, ownerId: engagement.owner, action, resourceType: "engagement", resourceId: engagement.id, metadata });
-  const refuse = async (host: string, reason: ScopeHostRefusal["reason"]) => {
-    result.refused.push({ host, reason });
-    await audit("engagement_scope.refused", { host, reason });
-  };
-  const softRemove = (host: string) =>
-    admin.from("engagement_scope_hosts").update({ removed_at: new Date().toISOString() }).eq("engagement_id", engagement.id).eq("host", host).is("removed_at", null).select("host");
+  const refused: ScopeHostRefusal[] = [];
+  const remove = new Set<string>();
+  const add: { host: string; included: boolean; trust_group: string | null; asset_id: string | null }[] = [];
 
   for (const raw of changes.remove) {
     const host = normaliseScopeHost(raw);
-    if (!host) {
-      await refuse(raw, "invalid_host");
-      continue;
-    }
-    const { data, error } = await softRemove(host);
-    if (error) return failure(error);
-    if (!data?.length) {
-      await refuse(host, "not_listed");
-      continue;
-    }
-    result.removed.push(host);
-    await audit("engagement_scope.host_removed", { host });
+    if (host) remove.add(host);
+    else refused.push({ host: raw, reason: "invalid_host" });
   }
-
   for (const entry of changes.add) {
     const host = normaliseScopeHost(entry.host);
     if (!host) {
-      await refuse(entry.host, "invalid_host");
+      refused.push({ host: entry.host, reason: "invalid_host" });
       continue;
     }
     if (entry.included && !(await isDomainVerifiedByOwner(admin, engagement.owner, `https://${host}/`))) {
-      await refuse(host, "domain_not_verified");
+      refused.push({ host, reason: "domain_not_verified" });
       continue;
     }
     // Which register asset this is, for reference. The host stored beside it is the copy that gets signed.
-    // Read before the old row goes, so a failed read leaves the scope as it was.
-    const { data: asset, error: assetError } = await admin.from("assets").select("id").eq("owner", engagement.owner).eq("kind", "web_host").eq("asset_key", host).maybeSingle();
-    if (assetError) return failure(assetError);
-    // One active row per host: changing a host's in/out flag replaces its row, so the history stays.
-    const { error: replaceError } = await softRemove(host);
-    if (replaceError) return failure(replaceError);
-    const { error } = await admin.from("engagement_scope_hosts").insert({
-      engagement_id: engagement.id,
-      owner: engagement.owner,
-      host,
-      included: entry.included,
-      trust_group: entry.trustGroup ?? null,
-      added_by: actorId,
-      asset_id: (asset as { id: string } | null)?.id ?? null,
-    });
+    const { data: asset, error } = await admin.from("assets").select("id").eq("owner", engagement.owner).eq("kind", "web_host").eq("asset_key", host).maybeSingle();
     if (error) return failure(error);
-    result.added.push({ host, included: entry.included });
-    await audit("engagement_scope.host_added", { host, included: entry.included });
+    add.push({ host, included: entry.included, trust_group: entry.trustGroup ?? null, asset_id: (asset as { id: string } | null)?.id ?? null });
   }
-  return { status: "ok", data: result };
+
+  let removed: string[] = [];
+  if (remove.size > 0 || add.length > 0) {
+    const saved = await edit<{ removed: string[] }>(admin, "change_engagement_scope", engagement.id, actorId, { p_remove: [...remove], p_add: add });
+    if (saved.status !== "ok") return saved;
+    removed = saved.data.removed;
+    for (const host of remove) if (!removed.includes(host)) refused.push({ host, reason: "not_listed" });
+  }
+
+  const audit = (action: string, metadata: Record<string, unknown>) =>
+    logAuditEvent(admin, { actorId, ownerId: engagement.owner, action, resourceType: "engagement", resourceId: engagement.id, metadata });
+  for (const host of removed) await audit("engagement_scope.host_removed", { host });
+  for (const refusal of refused) await audit("engagement_scope.refused", refusal);
+  for (const { host, included } of add) await audit("engagement_scope.host_added", { host, included });
+  return { status: "ok", data: { added: add.map(({ host, included }) => ({ host, included })), removed, refused } };
 }
 
-export type AuthorizationLinkRefusal = "state_disallows" | "host_not_in_scope";
+export type AuthorizationLinkRefusal = "state_disallows" | "host_not_in_scope" | "window_not_set" | "terms_changed";
+
+/** What the customer is told. */
+export const AUTHORIZATION_LINK_REFUSED: Readonly<Record<AuthorizationLinkRefusal, string>> = {
+  state_disallows: "This engagement can't take new authorisations in its current state.",
+  host_not_in_scope: "That host isn't on this engagement's scope.",
+  window_not_set: "The testing window hasn't been set yet, so there is nothing to authorise. We'll set it with you first.",
+  terms_changed: "The terms of this test have changed since the page loaded. Reload the page, read them again and then authorise.",
+};
 
 /**
  * May the owner sign an authorisation for this host against this engagement?
- * Only the owner's own engagement, only before it is authorised, and only for a
- * host on its included list. This is what stops a new authorisation being tied
- * to an engagement that has already been stopped or finished.
+ * Only the owner's own engagement, only before it is authorised, only for a host
+ * on its included list, and only when `shown`, the wording they ticked, is the
+ * wording for the terms as they are now. This also stops a new authorisation being
+ * tied to an engagement that has already been stopped or finished. `scope` and
+ * `agreed` are what to record.
  */
 export async function checkAuthorizationLink(
   admin: SupabaseClient,
   owner: string,
   engagementId: string,
   host: string,
-): Promise<EngagementResult<{ ok: true; engagementExpiresAt: string | null } | { ok: false; reason: AuthorizationLinkRefusal }>> {
+  shown: string | undefined,
+): Promise<EngagementResult<{ ok: true; engagementExpiresAt: string | null; scope: string; agreed: ConsentTerms } | { ok: false; reason: AuthorizationLinkRefusal }>> {
+  const refused = (reason: AuthorizationLinkRefusal) => ({ status: "ok" as const, data: { ok: false as const, reason } });
   const loaded = await loadEngagement(admin, engagementId);
   if (loaded.status !== "ok") return loaded;
   if (loaded.data.owner !== owner) return { status: "not_found" };
-  if (loaded.data.state !== "booked" && loaded.data.state !== "scoped") return { status: "ok", data: { ok: false, reason: "state_disallows" } };
+  if (!isEditableState(loaded.data.state)) return refused("state_disallows");
 
-  const { data, error } = await admin.from("engagement_scope_hosts").select("host").eq("engagement_id", engagementId).eq("host", host).eq("included", true).is("removed_at", null).maybeSingle();
-  if (error) return failure(error);
-  return { status: "ok", data: data ? { ok: true, engagementExpiresAt: loaded.data.expires_at } : { ok: false, reason: "host_not_in_scope" } };
+  const scope = await loadScope(admin, engagementId);
+  if (scope.status !== "ok") return scope;
+  if (!scope.data.some((s) => s.host === host && s.included)) return refused("host_not_in_scope");
+  const windows = await loadTestingWindows(admin, engagementId);
+  if (windows.status !== "ok") return windows;
+  const agreed = consentTerms(loaded.data, windows.data, excludedIn(scope.data));
+  if (!agreed) return refused("window_not_set");
+  const wording = consentWording(host, loaded.data.reference, agreed);
+  if (shown !== wording) return refused("terms_changed");
+  return { status: "ok", data: { ok: true, engagementExpiresAt: loaded.data.expires_at, scope: wording, agreed } };
 }
 
 /**
@@ -249,7 +291,7 @@ export type AbortOutcome = { outcome: "aborted" | "already_aborted"; from: Engag
 /** Calls abort_engagement() (migration 104), which does the whole stop in one transaction. */
 export async function abortEngagement(admin: SupabaseClient, id: string, reason: string | null): Promise<EngagementResult<AbortOutcome>> {
   const { data, error } = await admin.rpc("abort_engagement", { p_engagement_id: id, p_reason: reason });
-  if (error) return error.code === "PGRST202" || error.code === "42883" ? { status: "unavailable" } : failure(error);
+  if (error) return rpcFailure(error);
   const row = data as { outcome: AbortOutcome["outcome"]; from?: EngagementState; revoked_hosts?: string[]; simulations_withdrawn?: number };
   if (row.outcome === "closed") return { status: "ok", data: { outcome: "closed" } };
   if (row.outcome === "not_found") return { status: "ok", data: { outcome: "not_found" } };
@@ -290,45 +332,20 @@ export async function loadTestingWindows(admin: SupabaseClient, engagementId: st
   return { status: "ok", data: (data ?? []) as TestingWindow[] };
 }
 
-/**
- * Replaces an engagement's active rows in `table` with `rows`. The new rows go in
- * first and only then are the old ones marked removed, so a failure partway never
- * leaves the engagement with none. History stays: nothing is deleted.
- */
-async function replaceActiveRows<T extends { id: string }>(
-  admin: SupabaseClient,
-  table: "engagement_contacts" | "engagement_testing_windows",
-  engagement: Pick<EngagementRow, "id" | "owner">,
-  actorId: string,
-  rows: readonly Record<string, unknown>[],
-  columns: string,
-): Promise<EngagementResult<T[]>> {
-  let inserted: T[] = [];
-  if (rows.length > 0) {
-    const { data, error } = await admin
-      .from(table)
-      .insert(rows.map((r) => ({ ...r, engagement_id: engagement.id, owner: engagement.owner, added_by: actorId })))
-      .select(columns);
-    if (error) return failure(error);
-    inserted = (data ?? []) as unknown as T[];
-  }
-  let removal = admin.from(table).update({ removed_at: new Date().toISOString() }).eq("engagement_id", engagement.id).is("removed_at", null);
-  if (inserted.length > 0) removal = removal.not("id", "in", `(${inserted.map((r) => r.id).join(",")})`);
-  const { error } = await removal;
-  if (error) return failure(error);
-  return { status: "ok", data: inserted };
-}
-
 export type ContactInput = { kind: ContactKind; name: string; role?: string; email?: string; phone?: string };
 
-export function replaceContacts(admin: SupabaseClient, engagement: Pick<EngagementRow, "id" | "owner">, actorId: string, contacts: readonly ContactInput[]): Promise<EngagementResult<EngagementContact[]>> {
-  const rows = contacts.map((c) => ({ kind: c.kind, name: c.name, role: c.role ?? null, email: c.email ?? null, phone: c.phone ?? null }));
-  return replaceActiveRows<EngagementContact>(admin, "engagement_contacts", engagement, actorId, rows, "id, kind, name, role, email, phone");
+/** Replaces the whole list. The old rows stay, marked removed. */
+export async function replaceContacts(admin: SupabaseClient, engagement: Pick<EngagementRow, "id">, actorId: string, contacts: readonly ContactInput[]): Promise<EngagementResult<EngagementContact[]>> {
+  const p_contacts = contacts.map((c) => ({ kind: c.kind, name: c.name, role: c.role ?? null, email: c.email ?? null, phone: c.phone ?? null }));
+  const saved = await edit<{ rows: EngagementContact[] }>(admin, "replace_engagement_contacts", engagement.id, actorId, { p_contacts });
+  return saved.status === "ok" ? { status: "ok", data: saved.data.rows } : saved;
 }
 
-export function replaceTestingWindows(admin: SupabaseClient, engagement: Pick<EngagementRow, "id" | "owner">, actorId: string, windows: readonly { startsAt: string; endsAt: string }[]): Promise<EngagementResult<TestingWindow[]>> {
-  const rows = windows.map((w) => ({ starts_at: w.startsAt, ends_at: w.endsAt }));
-  return replaceActiveRows<TestingWindow>(admin, "engagement_testing_windows", engagement, actorId, rows, "id, starts_at, ends_at");
+/** As above. Also a conflict when a slot no longer fits the overall window. */
+export async function replaceTestingWindows(admin: SupabaseClient, engagement: Pick<EngagementRow, "id">, actorId: string, windows: readonly { startsAt: string; endsAt: string }[]): Promise<EngagementResult<TestingWindow[]>> {
+  const p_windows = windows.map((w) => ({ starts_at: w.startsAt, ends_at: w.endsAt }));
+  const saved = await edit<{ rows: TestingWindow[] }>(admin, "replace_engagement_windows", engagement.id, actorId, { p_windows });
+  return saved.status === "ok" ? { status: "ok", data: saved.data.rows } : saved;
 }
 
 /**
@@ -405,8 +422,10 @@ export type ScopeHostView = {
   included: boolean;
   /** The owner's monitored target URLs for this host: an authorisation is signed against one of them. */
   targetUrls: string[];
-  /** The current authorisation signed for this engagement, if any. */
-  authorization: { authorized_at: string; expires_at: string | null } | null;
+  /** The current authorisation signed for this engagement, if any. `coversTerms`: it allows everything the engagement does now. */
+  authorization: { authorized_at: string; expires_at: string | null; coversTerms: boolean } | null;
+  /** What the owner agrees to by authorising an included host, sent back when they do. Null for an excluded one, or with no window yet. */
+  consentWording: string | null;
   /** Set when it was tested until then, and taken out part-way (migration 174). */
   takenOut: { at: string; reason: string | null } | null;
 };
@@ -426,7 +445,11 @@ export type EngagementView = {
 export async function loadEngagementView(admin: SupabaseClient, engagement: EngagementRow, now: Date = new Date()): Promise<EngagementResult<EngagementView>> {
   const scope = await admin.from("engagement_scope_hosts").select("host, included, taken_out_at, taken_out_reason").eq("engagement_id", engagement.id).is("removed_at", null).order("host", { ascending: true });
   if (scope.error) return failure(scope.error);
-  const auths = await admin.from("offensive_scan_authorizations").select("target_host, authorized_at, expires_at, revoked_at").eq("owner", engagement.owner).eq("engagement_id", engagement.id).is("revoked_at", null);
+  const scopeRows = (scope.data ?? []) as (ScopeRow & { taken_out_at?: string | null; taken_out_reason?: string | null })[];
+  const linked = (columns: string) => admin.from("offensive_scan_authorizations").select(columns).eq("owner", engagement.owner).eq("engagement_id", engagement.id).is("revoked_at", null);
+  let auths = await linked("target_host, authorized_at, expires_at, revoked_at, agreed");
+  // Before migration 176 this page, with its stop button, must still open.
+  if (auths.error && isMissingSchemaError(auths.error)) auths = await linked("target_host, authorized_at, expires_at, revoked_at");
   if (auths.error) return failure(auths.error);
   const targets = await readAllRows<{ id: string; target_url: string }>(() => admin.from("monitored_targets").select("id, target_url").eq("owner", engagement.owner));
   if (!targets.ok) return failure(targets.error);
@@ -435,16 +458,18 @@ export async function loadEngagementView(admin: SupabaseClient, engagement: Enga
   const windows = await loadTestingWindows(admin, engagement.id);
   if (windows.status !== "ok") return windows;
 
-  const authRows = (auths.data ?? []) as { target_host: string; authorized_at: string; expires_at: string | null; revoked_at: string | null }[];
+  const authRows = (auths.data ?? []) as unknown as LinkedAuthorization[];
+  const terms = consentTerms(engagement, windows.data, excludedIn(scopeRows));
   const targetUrls = targets.rows.map((t) => t.target_url);
   const hostOf = (url: string) => normaliseScopeHost(safeHostname(url) ?? "");
-  const view: ScopeHostView[] = ((scope.data ?? []) as { host: string; included: boolean; taken_out_at?: string | null; taken_out_reason?: string | null }[]).map(({ host, included, taken_out_at, taken_out_reason }) => {
-    const current = authRows.filter((a) => a.target_host === host && isAuthorizationCurrent(a, now)).sort((a, b) => b.authorized_at.localeCompare(a.authorized_at))[0];
+  const view: ScopeHostView[] = scopeRows.map(({ host, included, taken_out_at, taken_out_reason }) => {
+    const current = currentFor(host, authRows, now);
     return {
       host,
       included,
       targetUrls: included ? targetUrls.filter((u) => hostOf(u) === host) : [],
-      authorization: current ? { authorized_at: current.authorized_at, expires_at: current.expires_at } : null,
+      authorization: current ? { authorized_at: current.authorized_at, expires_at: current.expires_at, coversTerms: consentCovers(current.agreed, terms) } : null,
+      consentWording: included && terms ? consentWording(host, engagement.reference, terms) : null,
       takenOut: taken_out_at ? { at: taken_out_at, reason: taken_out_reason ?? null } : null,
     };
   });

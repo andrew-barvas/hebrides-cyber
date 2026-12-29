@@ -1944,13 +1944,15 @@ Connects a GitHub repository for the code checks (secrets, dependencies, Dockerf
 Tier A only. Records or revokes the per-site authorization that the opt-in `offensive` scan profile needs.
 
 ```json
-{ "targetUrl": "https://www.example.com", "acknowledge": true, "scope": "optional text", "expiresAt": "2026-12-15T00:00:00Z" }
+{ "targetUrl": "https://www.example.com", "acknowledge": true, "expiresAt": "2026-12-15T00:00:00Z" }
 ```
 
 - `targetUrl` must be one of your monitored sites (`404` otherwise). `acknowledge` must be literally `true`.
 - `expiresAt` is **required**: an ISO 8601 date-time in the future and at most 30 days away. Otherwise `400` with the reason ("an expiry date is required", "the expiry can be at most 30 days away", and so on). The response returns the stored expiry: `{ ok: true, host, expiresAt }`.
+- For a testing engagement, also send `engagementId`, and in `scope` the `consentWording` that `GET /api/engagements/{id}` returned for that system. If the terms have changed since, the answer is `409` with `reason: "terms_changed"`. We store our own wording and the terms behind it. Without `engagementId`, `scope` is ignored.
 - `DELETE { "targetUrl" }` revokes it on any plan.
-- Being authorised is not enough on its own: the scan worker still requires Tier A, an unexpired and unrevoked authorization, and a verified domain, and otherwise runs the scan under `safe` and records the refusal.
+- `engagementId` (optional) signs it for an engagement. Without one, the answer is `409` with `reason` `engagement_open` when an open engagement names the host, or `engagement_stopped` when one was stopped, and an existing authorization is left as it was. By default the scan worker doesn't test on an authorization that has no engagement.
+- Being authorised is not enough on its own: the scan worker still requires Tier A, an unexpired and unrevoked authorization signed for an engagement, and a verified domain. If the engagement refuses (it was stopped, or the host or time is outside it) the scan ends as stopped. Otherwise it runs under `safe`. Both are recorded.
 
 ### `GET /api/account/site-alert-history`
 

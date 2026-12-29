@@ -40,6 +40,9 @@ let db: ReturnType<typeof fakeDb>;
 const engagement = (eid: string, more: object = {}) => ({ id: eid, owner: OWNER, reference: `ENG-${eid.slice(7, 8)}`, customer_name: "Example Ltd", state: "in_window", scan_profile: "exposure", window_start: soon(-1), window_end: soon(5), expires_at: soon(9), closed_at: null, aborted_at: null, contract_signed_by_name: "Cara Signer", roe_document_ref: "SECRET-REF", evidence_retention_days: 365, ...more });
 const finding = (fid: string, eid: string, status: string) => ({ id: fid, engagement_id: eid, owner: OWNER, host: "a.example", check_id: "manual:1", severity: "high", title: "T", evidence: "Seen", status, updated_at: "v1", source: "manual" });
 
+/** Who has been recorded as changing the report. */
+const noted: unknown[] = [];
+
 beforeEach(() => {
   vi.stubEnv("CREDENTIALS_ENC_KEY", Buffer.alloc(32, 7).toString("base64"));
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -70,6 +73,8 @@ beforeEach(() => {
   );
   db.functions.has_two_step = () => true;
   db.functions.abort_engagement = () => ({ outcome: "aborted", from: "in_window", revoked_hosts: [], simulations_withdrawn: 0 });
+  db.functions.note_coverage_editor = (a) => void noted.push(a.p_by);
+  noted.length = 0;
   h.now.db = db;
   h.now.files = fakeBucket();
 });
@@ -233,6 +238,7 @@ describe("screenshots", () => {
     expect((await post(SHOTS, { action: "remove", screenshotId: json.id })).status).toBe(403);
     row(DRAFT).status = "draft";
     expect((await post(SHOTS, { action: "remove", screenshotId: json.id })).status).toBe(200);
+    expect(noted).toEqual([TESTER]);
   });
 
   it("are taken back when an admin confirms the finding while one is being stored", async () => {
@@ -273,6 +279,15 @@ describe("passwords", () => {
     expect(await open(json.id)).toBe(403);
     const opened = db.tables.audit_logs.filter((a) => a.action === "engagement_secret.opened");
     expect(opened).toMatchObject([{ actor: TESTER }]);
+  });
+
+  it("stay shut when the opening can't be recorded first", async () => {
+    live().may_open_secrets = true;
+    const { json } = await add();
+    db.failing.audit_logs = { message: "log detail" };
+    const { status, raw } = await post(HANDLING, { action: "open", secretId: json.id });
+    expect(status).toBe(500);
+    expect(raw).not.toMatch(/not-a-real-secret|log detail/);
   });
 
   it("stay shut outside the agreed testing times, or when those can't be read", async () => {

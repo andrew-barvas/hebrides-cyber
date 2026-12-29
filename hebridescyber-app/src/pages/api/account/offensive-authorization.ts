@@ -15,19 +15,21 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { isDomainVerifiedByOwner } from "@/lib/ownership";
 import { planGate } from "@/lib/planAccess";
 import { parseBody } from "@/lib/validate";
-import { checkAuthorizationLink, linkedAuthorizationExpiry, sendEngagementFailure } from "@/lib/engagements";
+import { AUTHORIZATION_LINK_REFUSED, checkAuthorizationLink, linkedAuthorizationExpiry, sendEngagementFailure } from "@/lib/engagements";
 import { authHostFromUrl, authorizationExpiryProblem, recordOffensiveAuthorization, revokeOffensiveAuthorization } from "@/lib/offensiveAuthorization";
 
 const postBodySchema = z.object({
   targetUrl: z.string().url("targetUrl must be a valid URL"),
   // Must be literally true — an unchecked box cannot authorise an attack.
   acknowledge: z.literal(true, { message: "You must acknowledge that real attack traffic will be sent to this target." }),
-  // What the owner is authorising, stored for the audit record.
+  // The wording the engagement page showed. Never stored as sent: it has to match
+  // the wording we build for the terms as they are now (engagementConsent.ts).
   scope: z.string().min(1).max(2000).optional(),
   // Required ISO expiry, in the future and at most MAX_AUTHORIZATION_DAYS
   // away (audit M5): consent to attack traffic is never open-ended.
   expiresAt: z.string().datetime({ offset: true, message: "expiresAt must be an ISO date-time" }),
-  // The engagement this was signed for, when there is one. Omitted, it behaves as it always has.
+  // The engagement this was signed for. Omitted, it is refused on a host an open
+  // or stopped engagement names, and by default the worker won't test on it (offensiveGate.ts).
   engagementId: z.string().uuid().optional(),
 });
 
@@ -89,17 +91,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const post = body as z.infer<typeof postBodySchema>;
 
   let expiresAt: string | null = post.expiresAt;
+  let consent: Pick<Parameters<typeof recordOffensiveAuthorization>[1], "scope" | "agreed"> = { scope: DEFAULT_SCOPE };
   if (post.engagementId) {
     const host = authHostFromUrl(targetUrl);
     if (!host) return res.status(400).json({ error: "Could not record the authorization." });
-    const link = await checkAuthorizationLink(supabaseAdmin, caller.ownerId, post.engagementId, host);
+    const link = await checkAuthorizationLink(supabaseAdmin, caller.ownerId, post.engagementId, host, post.scope);
     if (link.status !== "ok") return sendEngagementFailure(res, "account/offensive-authorization", link);
     if (!link.data.ok) {
       return res.status(409).json({
-        error: link.data.reason === "host_not_in_scope" ? "That host isn't on this engagement's scope." : "This engagement can't take new authorisations in its current state.",
+        error: AUTHORIZATION_LINK_REFUSED[link.data.reason],
         reason: link.data.reason,
       });
     }
+    consent = { scope: link.data.scope, agreed: link.data.agreed };
     expiresAt = linkedAuthorizationExpiry(post.expiresAt, link.data.engagementExpiresAt);
   }
 
@@ -107,7 +111,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     owner: caller.ownerId,
     authorizedBy: caller.ownerId,
     targetUrl,
-    scope: post.scope ?? DEFAULT_SCOPE,
+    ...consent,
     expiresAt,
     engagementId: post.engagementId,
   });
@@ -115,6 +119,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (result.reason === "invalid_expiry") {
       return res.status(400).json({ error: `expiresAt: ${authorizationExpiryProblem(expiresAt, new Date()) ?? "invalid"}` });
     }
+    if (result.reason === "engagement_open") return res.status(409).json({ error: "This host belongs to an engagement, so its authorisation has to be signed for that engagement.", reason: result.reason });
+    if (result.reason === "engagement_stopped") return res.status(409).json({ error: "Testing of this host was stopped. Testing it again needs a new engagement.", reason: result.reason });
     if (result.reason === "unavailable") return res.status(503).json({ error: "Offensive scanning isn't available yet." });
     return res.status(result.reason === "invalid_url" ? 400 : 500).json({ error: "Could not record the authorization." });
   }

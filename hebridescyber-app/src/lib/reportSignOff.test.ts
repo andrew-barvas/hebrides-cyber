@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
-import { secondReviewerRequired, signOffProblem, signOffState } from "./reportSignOff";
+import { isSecondPerson, secondReviewerRequired, signOffProblem, signOffState } from "./reportSignOff";
 
 const at = "2026-12-25T10:00:00+00:00";
-const row = (last_edited_by: string | null) => ({ last_edited_by, updated_at: at });
+const row = (last_edited_by: string | null) => ({ last_edited_by, editors: last_edited_by ? [last_edited_by] : [], updated_at: at });
 const publish = (over: object = {}) => ({ required: true, report: row("ann"), adminId: "bob", moving: true, status: "published" as const, editing: false, seen: at, ...over });
 
 it("is off unless switched on, and then changes nothing", () => {
@@ -19,6 +19,21 @@ it("lets a second person publish what someone else last changed", () => {
 
 it("won't let the last person who changed a report publish it", () => {
   expect(signOffProblem(publish({ adminId: "ann" }))).toMatch(/someone else/i);
+});
+
+it("won't let anyone who has changed it since it was last published, however many came after", () => {
+  const report = { ...row("cat"), editors: ["ann", "cat"] };
+  for (const adminId of ["ann", "cat"]) expect(signOffProblem(publish({ report, adminId })), adminId).toMatch(/someone else/i);
+  expect(signOffProblem(publish({ report }))).toBeNull();
+  expect(isSecondPerson(report, "ann")).toBe(false);
+  expect(isSecondPerson(report, "bob")).toBe(true);
+  expect(signOffState(report, "ann", { REPORT_SECOND_REVIEWER: "true" })).toEqual({ required: true, blocked: "yours" });
+});
+
+it("won't publish when the list of who changed it is missing", () => {
+  const report = { last_edited_by: "ann", updated_at: at };
+  expect(signOffProblem(publish({ report }))).toMatch(/not recorded/i);
+  expect(isSecondPerson(report, "bob")).toBe(false);
 });
 
 it("won't publish when nobody knows who changed it last", () => {

@@ -120,6 +120,13 @@ describe("draftReportItems", () => {
     expect(items[0]).toMatchObject({ remediation: "Add the header", retest_status: "not_retested", business_impact: "", scan_id: "s1", found_at: "2026-12-01T10:00:00Z" });
   });
 
+  it("hides a secret in the title and the fix as well as the evidence", () => {
+    const { items } = draftReportItems([collected({ title: "Login accepts password=Winter2026", detail: "token=abc12345", remediation: `${"x".repeat(5970)} Change secret=Winter2026! now` })]);
+    expect(JSON.stringify(items)).not.toMatch(/Winter|abc12345/);
+    expect(items[0].title).toContain("[hidden: looks like a secret]");
+    expect(items[0].remediation).toHaveLength(6000);
+  });
+
   it("attaches ATT&CK references as id and name only", () => {
     const { items } = draftReportItems([collected({ checkId: "tls.cert-expired" })]);
     expect(items[0].attack_refs.length).toBeGreaterThan(0);

@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { deliverNotice, loadOwner } from "./attackSurfaceMonitor";
 import { escapeHtml } from "./email";
 import { validateNoSsrf } from "./ownership";
+import { onlyPublic } from "./publicNetwork";
 import { readAllRows } from "./pagedRead";
 import { planGates } from "./planAccess";
 import { forPublicLog } from "./publicLog";
@@ -52,7 +53,7 @@ export type ReminderDeps = { read?: (host: string) => Promise<CertificateRead | 
 
 /** For every account whose plan includes alerts. Its errors name no customer: the job's log is public. */
 export async function sendCertificateReminders(supabase: SupabaseClient, deps: ReminderDeps = {}): Promise<ReminderResult> {
-  const { read = readCertificate, safe = validateNoSsrf, deliver = deliverNotice, now = new Date(), siteUrl = "https://www.hebridescyber.co.uk" } = deps;
+  const { read = (host: string) => onlyPublic(() => readCertificate(host)), safe = validateNoSsrf, deliver = deliverNotice, now = new Date(), siteUrl = "https://www.hebridescyber.co.uk" } = deps;
   const out: ReminderResult = { sites: 0, unanswered: 0, sent: 0, errors: [] };
   const targets = await readAllRows<{ id: string; owner: string; target_url: string }>(() => supabase.from("monitored_targets").select("id, owner, target_url"));
   if (!targets.ok) throw new Error(`Could not read the monitored sites: ${targets.error.message}`);
