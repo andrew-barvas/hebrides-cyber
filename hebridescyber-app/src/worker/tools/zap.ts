@@ -9,6 +9,7 @@
 // When ZAP_API_URL is not set, returns gracefully.
 
 import type { Finding } from "../../lib/scanners/index";
+import { outsideGuard } from "../../lib/publicNetwork";
 import { assertNotHalted, currentHalt } from "../../lib/toolHalt";
 import { zapFindings } from "./zapFindings";
 
@@ -43,10 +44,10 @@ async function zapGet<T>(
   apiKey: string
 ): Promise<T> {
   const sep = path.includes("?") ? "&" : "?";
-  const res = await fetch(
+  const res = await outsideGuard(() => fetch(
     `${base}${path}${sep}apikey=${encodeURIComponent(apiKey)}`,
     { signal: AbortSignal.timeout(15_000) }
-  );
+  ));
   if (!res.ok) {
     throw new Error(`ZAP responded ${res.status} for ${path}`);
   }
@@ -60,12 +61,12 @@ async function zapPost<T>(
   apiKey: string
 ): Promise<T> {
   const params = new URLSearchParams({ ...body, apikey: apiKey });
-  const res = await fetch(`${base}${path}`, {
+  const res = await outsideGuard(() => fetch(`${base}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: params.toString(),
     signal: AbortSignal.timeout(15_000),
-  });
+  }));
   if (!res.ok) {
     throw new Error(`ZAP responded ${res.status} for ${path}`);
   }

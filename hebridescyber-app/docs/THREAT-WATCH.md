@@ -2323,7 +2323,7 @@ the version that fixes them.
 - **From a build:** `POST /api/v1/software-lists`, or `mode: parts-list` in the
   packaged Action, replaces the list of the same name. The whole file is sent and
   read by the server, which keeps the same three things. It needs the
-  `software:write` scope (migration 180), which no key has until someone chooses
+  `software:write` scope (migration 181), which no key has until someone chooses
   it: `threats:write` keys were given out to change exposures, not to replace
   lists. Both ways in share `saveSoftwareList`, with one difference. A page
   upload marks exploited flaws as seen, because the owner is looking at them. A

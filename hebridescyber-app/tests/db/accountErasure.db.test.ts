@@ -24,6 +24,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
   beforeEach(async () => {
     await q("truncate audit_logs, blog_posts, organizations, teams, phishing_templates, threats cascade");
     await q("delete from auth.users");
+    await q("delete from engagements"); // an engagement outlives its owner
     for (const [id, email] of [[ANN, ANN_EMAIL], [BOB, "bob@example.test"], [STAFF, "staff@example.test"]]) {
       await q("insert into auth.users (id, email) values ($1, $2)", [id, email]); // 059's trigger adds public.users
     }
@@ -154,6 +155,29 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
       expect((await q("select 1 from engagement_report_versions")).rowCount).toBe(0);
     });
 
+    it("takes the kept reports with the customer, though none can be deleted by itself", async () => {
+      await testedEngagement(ANN, STAFF);
+      await expect(q("delete from engagement_report_versions")).rejects.toThrow(/cannot be deleted/);
+      await expect(q("delete from engagement_reports")).rejects.toThrow(/cannot be deleted/);
+      expect((await q("select 1 from engagement_report_versions")).rowCount).toBe(1);
+      await q("delete from auth.users where id = $1", [ANN]);
+      expect((await q("select 1 from engagement_report_versions")).rowCount).toBe(0);
+      expect((await q("select 1 from engagement_reports")).rowCount).toBe(0);
+    });
+
+    it("succeeds for a tester who edited a report and its test areas, and they still count as having edited it", async () => {
+      await testedEngagement(BOB, STAFF);
+      await q("update engagement_reports set last_edited_by = $1", [STAFF]);
+      await q("insert into engagement_coverage (engagement_id, area, status, updated_by) select id, 'ATHN', 'done', $1 from engagements", [STAFF]);
+      await q("insert into engagement_checklist (engagement_id, test_id, status, updated_by) select id, 'WSTG-ATHN-01', 'passed', $1 from engagements", [STAFF]);
+      // Published since, which refuses any real change to what was tested.
+      await q("update engagement_reports set status = 'published', published_at = coalesce(published_at, now())");
+      await q("update engagement_reports set editors = $1", [[STAFF]]);
+      await q("delete from auth.users where id = $1", [STAFF]);
+      expect((await q("select created_by, last_edited_by, editors from engagement_reports")).rows).toEqual([{ created_by: null, last_edited_by: null, editors: [STAFF] }]);
+      for (const table of ["engagement_coverage", "engagement_checklist"]) expect((await q(`select updated_by from ${table}`)).rows, table).toEqual([{ updated_by: null }]);
+    });
+
     const lookoutReport = async (customer: string, analyst: string) => {
       const { rows: [r] } = await q("insert into lookout_reports (customer, period_start, period_end, last_edited_by) values ($1, current_date - 30, current_date, $2) returning id", [customer, analyst]);
       await q("insert into lookout_report_versions (report_id, customer, version, content, sha256, published_at, created_by) values ($1, $2, 1, '{}', repeat('a', 64), now(), $3)", [r.id, customer, analyst]);
@@ -205,7 +229,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
             and not t.tgisinternal and (t.tgtype & 16) <> 0
           order by 1`,
       );
-      expect(rows.map((r) => r.tbl), "an update trigger also runs when a deleted user is set null: add a test above").toEqual(["agent_devices", "audit_logs", "engagement_findings", "engagement_report_versions", "lookout_report_versions", "threat_exposure_events", "threat_versions"]);
+      expect(rows.map((r) => r.tbl).sort(), "an update trigger also runs when a deleted user is set null: add a test above").toEqual(["agent_devices", "audit_logs", "engagement_checklist", "engagement_coverage", "engagement_findings", "engagement_report_versions", "engagement_reports", "lookout_report_versions", "lookout_reports", "threat_exposure_events", "threat_versions"]);
     });
 
     it("has no column that a foreign key sets null but that can't be null", async () => {

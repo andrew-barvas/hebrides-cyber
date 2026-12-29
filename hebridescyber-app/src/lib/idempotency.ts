@@ -1,6 +1,6 @@
 // Safe retries for the public API: a caller that sends an Idempotency-Key
 // header and retries gets the first answer again, not a second scan
-// (api_idempotency_keys, migration 179). Without the header nothing changes.
+// (api_idempotency_keys, migration 180). Without the header nothing changes.
 //
 // Call it after the sign-in, scope and rate-limit checks, so a revoked key
 // can't read an old answer. A limit on starting more work goes inside `run`. Keys belong to the account and the route.
@@ -170,7 +170,7 @@ export async function withIdempotency(db: SupabaseClient, req: NextApiRequest, r
   if (answer) res.status(answer.status).json(answer.body);
 }
 
-/** Deletes keys past their 24 hours. Before migration 179 there is nothing to delete. */
+/** Deletes keys past their 24 hours. Before migration 180 there is nothing to delete. */
 export async function deleteExpiredIdempotencyKeys(db: SupabaseClient, now: Date = new Date()): Promise<{ deleted: number; error: string | null }> {
   const { count, error } = await db.from(TABLE).delete({ count: "exact" }).lt("created_at", new Date(now.getTime() - IDEMPOTENCY_KEEP_MS).toISOString());
   if (error) return { deleted: 0, error: isMissingSchemaError(error) ? null : error.message };

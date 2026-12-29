@@ -168,7 +168,7 @@ async function main() {
     console.log(`[retention] deleted ${trialSites.deleted} trial_sites row(s) older than ${TRIAL_SITE_RETENTION_DAYS} days.`);
   }
 
-  // Idempotency keys past their 24 hours (migration 179).
+  // Idempotency keys past their 24 hours (migration 180).
   const idempotency = await deleteExpiredIdempotencyKeys(supabaseAdmin);
   if (idempotency.error) {
     console.error("[retention] api_idempotency_keys cleanup failed:", idempotency.error);

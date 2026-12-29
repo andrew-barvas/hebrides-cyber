@@ -37,7 +37,7 @@ const report = () => m.db.tables.lookout_reports[0];
 beforeEach(() => {
   vi.unstubAllEnvs();
   m.db = fakeDb({
-    lookout_reports: [{ id: RID, customer: "c1", period_start: "2026-11-25", period_end: "2026-12-25", status: "draft", summary: "First words", published_at: null, acknowledged_at: null, updated_at: "t0", last_edited_by: "ann" }],
+    lookout_reports: [{ id: RID, customer: "c1", period_start: "2026-11-25", period_end: "2026-12-25", status: "draft", summary: "First words", published_at: null, acknowledged_at: null, updated_at: "t0", last_edited_by: "ann", editors: ["ann"] }],
     lookout_report_items: [{ id: ITEM, report_id: RID, host: "a.test", check_id: "x", severity: "high", title: "Weak TLS", priority: 1, analyst_note: "", business_impact: "", fix_owner: "customer", included: true }],
   });
   m.admin.mockReset().mockResolvedValue("ann");

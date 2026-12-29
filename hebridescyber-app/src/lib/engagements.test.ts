@@ -5,6 +5,7 @@ const { verified, audit } = vi.hoisted(() => ({ verified: vi.fn(), audit: vi.fn(
 vi.mock("./ownership", () => ({ isDomainVerifiedByOwner: verified }));
 vi.mock("./audit", () => ({ logAuditEvent: audit }));
 
+import { consentWording } from "./engagementConsent";
 import {
   accountExists,
   abortEngagement,
@@ -81,128 +82,161 @@ describe("updateEngagement", () => {
     expect(await updateEngagement(admin, "eng-1", "scoped", { state: "authorised" })).toEqual({ status: "ok", data: null });
     expect(writes[0].filters).toContainEqual(["state", "scoped"]);
   });
+
+  it("only writes to the version of the details the decision was made on, when given", async () => {
+    const { admin, writes } = fakeAdmin({ engagements: [{ data: null }] });
+    await updateEngagement(admin, "eng-1", "scoped", { state: "authorised" }, 0);
+    expect(writes[0].filters).toContainEqual(["details_version", 0]);
+  });
 });
 
+const TERMS = { windowStart: "2026-11-01T00:00:00.000Z", windowEnd: "2026-11-20T00:00:00.000Z", testingTimes: [], excludedHosts: ["old.test"] };
+const WINDOW = { reference: "ENG-1", window_start: "2026-11-01T00:00:00+00:00", window_end: "2026-11-20T00:00:00+00:00" };
+
 describe("loadIncludedHostFacts", () => {
-  const scope = { data: [{ host: "a.test" }, { host: "b.test" }] };
+  const engagement = { ...ENGAGEMENT, ...WINDOW };
+  const scope = { data: [{ host: "a.test", included: true }, { host: "b.test", included: true }, { host: "old.test", included: false }] };
+  const auth = (target_host: string, expires_at: string | null, over = {}) => ({ target_host, authorized_at: "2026-10-30T00:00:00Z", revoked_at: null, expires_at, agreed: TERMS, ...over });
+  const facts = (...auths: object[]) => loadIncludedHostFacts(fakeAdmin({ engagement_scope_hosts: [scope], offensive_scan_authorizations: [{ data: auths }] }).admin, engagement, NOW);
 
   it("reports each included host's verification and linked, current authorisation", async () => {
     verified.mockImplementation(async (_a, _o, url: string) => url.includes("a.test"));
-    const auths = { data: [{ target_host: "a.test", revoked_at: null, expires_at: null }, { target_host: "b.test", revoked_at: null, expires_at: "2026-01-01T00:00:00Z" }] };
-    const { admin } = fakeAdmin({ engagement_scope_hosts: [scope], offensive_scan_authorizations: [auths] });
-    expect(await loadIncludedHostFacts(admin, ENGAGEMENT, NOW)).toEqual({
+    expect(await facts(auth("a.test", null), auth("b.test", "2026-01-01T00:00:00Z"))).toEqual({
       status: "ok",
       data: [
-        { host: "a.test", domainVerified: true, authorizationLinkedAndCurrent: true, authorizationExpiresAt: null },
-        { host: "b.test", domainVerified: false, authorizationLinkedAndCurrent: false, authorizationExpiresAt: null },
+        { host: "a.test", domainVerified: true, authorizationLinkedAndCurrent: true, authorizationExpiresAt: null, consentCoversTerms: true },
+        { host: "b.test", domainVerified: false, authorizationLinkedAndCurrent: false, authorizationExpiresAt: null, consentCoversTerms: false },
       ],
     });
   });
 
   it("reports when each host's current linked authorisation ends, taking the latest", async () => {
-    const auths = {
-      data: [
-        { target_host: "a.test", revoked_at: null, expires_at: "2026-11-20T00:00:00Z" },
-        { target_host: "a.test", revoked_at: null, expires_at: "2026-11-30T00:00:00Z" },
-        { target_host: "b.test", revoked_at: null, expires_at: "2026-11-01T00:00:00Z" },
-      ],
-    };
-    const { admin } = fakeAdmin({ engagement_scope_hosts: [scope], offensive_scan_authorizations: [auths] });
-    const result = await loadIncludedHostFacts(admin, ENGAGEMENT, NOW);
+    const result = await facts(auth("a.test", "2026-11-20T00:00:00Z"), auth("a.test", "2026-11-30T00:00:00Z"), auth("b.test", "2026-11-01T00:00:00Z"));
     expect(result.status === "ok" && result.data.map((h) => h.authorizationExpiresAt)).toEqual(["2026-11-30T00:00:00Z", null]);
   });
 
+  it("goes by the newest authorisation, and says no to one that recorded no terms or different ones", async () => {
+    const covers = async (...auths: object[]) => {
+      const result = await facts(...auths);
+      return result.status === "ok" && result.data[0].consentCoversTerms;
+    };
+    expect(await covers(auth("a.test", null, { agreed: null }))).toBe(false);
+    expect(await covers(auth("a.test", null, { agreed: { ...TERMS, excludedHosts: ["old.test", "b.test"] } }))).toBe(false);
+    expect(await covers(auth("a.test", null), auth("a.test", null, { authorized_at: "2026-11-02T00:00:00Z", agreed: null }))).toBe(false);
+  });
+
   it("is a failure, never empty facts, on a failed read", async () => {
-    expect((await loadIncludedHostFacts(fakeAdmin({ engagement_scope_hosts: [{ error: { code: "XX000" } }] }).admin, ENGAGEMENT, NOW)).status).toBe("error");
-    expect((await loadIncludedHostFacts(fakeAdmin({ engagement_scope_hosts: [scope], offensive_scan_authorizations: [{ error: { code: "XX000" } }] }).admin, ENGAGEMENT, NOW)).status).toBe("error");
+    for (const table of ["engagement_scope_hosts", "offensive_scan_authorizations", "engagement_testing_windows"]) {
+      const { admin } = fakeAdmin({ engagement_scope_hosts: [scope], [table]: [{ error: { code: "XX000" } }] });
+      expect((await loadIncludedHostFacts(admin, engagement, NOW)).status, table).toBe("error");
+    }
   });
 });
 
 describe("applyScopeChanges", () => {
   const actions = () => audit.mock.calls.map((c) => (c[1] as { action: string }).action);
+  const done = (removed: string[] = []): Reply => ({ data: { outcome: "ok", removed } });
+  const sent = (rpc: ReturnType<typeof fakeAdmin>["rpc"]) => rpc.mock.calls[0] as unknown as [string, { p_remove: string[]; p_add: object[] }];
 
-  it("normalises the host, stores who added it, and audits", async () => {
-    const { admin, writes } = fakeAdmin({ assets: [{ data: { id: "asset-1" } }] });
-    const result = await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [{ host: " A.Example.COM ", included: true, trustGroup: "shop" }], remove: [] });
-    expect(result).toEqual({ status: "ok", data: { added: [{ host: "a.example.com", included: true }], removed: [], refused: [] } });
-    expect(writes.find((w) => w.op === "insert")?.row).toEqual({ engagement_id: "eng-1", owner: "owner-1", host: "a.example.com", included: true, trust_group: "shop", added_by: "admin-1", asset_id: "asset-1" });
-    expect(actions()).toEqual(["engagement_scope.host_added"]);
+  it("normalises the host, sends the whole edit at once with who made it, and audits", async () => {
+    const { admin, writes, rpc } = fakeAdmin({ assets: [{ data: { id: "asset-1" } }] }, done(["old.test"]));
+    const result = await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [{ host: " A.Example.COM ", included: true, trustGroup: "shop" }, { host: "out.test", included: false }], remove: ["OLD.test"] });
+    expect(result).toEqual({ status: "ok", data: { added: [{ host: "a.example.com", included: true }, { host: "out.test", included: false }], removed: ["old.test"], refused: [] } });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("change_engagement_scope", {
+      p_engagement_id: "eng-1",
+      p_by: "admin-1",
+      p_remove: ["old.test"],
+      p_add: [{ host: "a.example.com", included: true, trust_group: "shop", asset_id: "asset-1" }, { host: "out.test", included: false, trust_group: null, asset_id: null }],
+    });
+    expect(writes).toEqual([]);
+    expect(actions()).toEqual(["engagement_scope.host_removed", "engagement_scope.host_added", "engagement_scope.host_added"]);
   });
 
   it("refuses an included host without a verified domain, per host, and keeps going", async () => {
     verified.mockImplementation(async (_a, _o, url: string) => !url.includes("bad.test"));
-    const { admin, writes } = fakeAdmin({});
+    const { admin, rpc } = fakeAdmin({}, done());
     const result = await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [{ host: "bad.test", included: true }, { host: "good.test", included: true }], remove: [] });
     expect(result).toEqual({ status: "ok", data: { added: [{ host: "good.test", included: true }], removed: [], refused: [{ host: "bad.test", reason: "domain_not_verified" }] } });
-    expect(writes.filter((w) => w.op === "insert")).toHaveLength(1);
+    expect(sent(rpc)[1].p_add).toHaveLength(1);
     expect(actions()).toEqual(["engagement_scope.refused", "engagement_scope.host_added"]);
   });
 
   it("doesn't need verification to exclude a host", async () => {
     verified.mockResolvedValue(false);
-    const result = await applyScopeChanges(fakeAdmin({}).admin, ENGAGEMENT, "admin-1", { add: [{ host: "out.test", included: false }], remove: [] });
+    const result = await applyScopeChanges(fakeAdmin({}, done()).admin, ENGAGEMENT, "admin-1", { add: [{ host: "out.test", included: false }], remove: [] });
     expect(result).toMatchObject({ data: { added: [{ host: "out.test", included: false }], refused: [] } });
     expect(verified).not.toHaveBeenCalled();
   });
 
-  it.each(["*.example.com", "https://example.com", "example.com:8443", "example.com."])("refuses %s, which isn't one bare host", async (host) => {
-    const { admin, writes } = fakeAdmin({});
-    const result = await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [{ host, included: true }], remove: [] });
-    expect(result).toMatchObject({ data: { refused: [{ host, reason: "invalid_host" }] } });
-    expect(writes).toHaveLength(0);
+  it.each(["*.example.com", "https://example.com", "example.com:8443", "example.com."])("refuses %s, which isn't one bare host, to add or remove, and edits nothing", async (host) => {
+    const { admin, rpc } = fakeAdmin({});
+    const result = await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [{ host, included: true }], remove: [host] });
+    expect(result).toMatchObject({ data: { refused: [{ host, reason: "invalid_host" }, { host, reason: "invalid_host" }] } });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(audit.mock.calls[0][1]).toMatchObject({ action: "engagement_scope.refused", metadata: { reason: "invalid_host" } });
   });
 
-  it("removes softly, and refuses a host that isn't listed", async () => {
-    const { admin, writes } = fakeAdmin({ engagement_scope_hosts: [{ data: [{ host: "a.test" }] }, { data: [] }] });
-    const result = await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [], remove: ["a.test", "gone.test"] });
+  it("says which host to remove wasn't listed", async () => {
+    const result = await applyScopeChanges(fakeAdmin({}, done(["a.test"])).admin, ENGAGEMENT, "admin-1", { add: [], remove: ["a.test", "gone.test"] });
     expect(result).toEqual({ status: "ok", data: { added: [], removed: ["a.test"], refused: [{ host: "gone.test", reason: "not_listed" }] } });
-    expect(writes[0]).toMatchObject({ op: "update", row: { removed_at: expect.any(String) } });
     expect(actions()).toEqual(["engagement_scope.host_removed", "engagement_scope.refused"]);
   });
 
-  it("replaces a host's row when its in/out flag changes, so there's one active row", async () => {
-    const { admin, writes } = fakeAdmin({});
-    await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [{ host: "a.test", included: false }], remove: [] });
-    expect(writes.map((w) => w.op)).toEqual(["update", "insert"]);
-  });
-
   it("changes nothing when the asset register can't be read", async () => {
-    const { admin, writes } = fakeAdmin({ assets: [{ error: { code: "XX000" } }] });
+    const { admin, rpc } = fakeAdmin({ assets: [{ error: { code: "XX000" } }] });
     expect((await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [{ host: "a.test", included: true }], remove: [] })).status).toBe("error");
-    expect(writes).toEqual([]);
+    expect(rpc).not.toHaveBeenCalled();
     expect(actions()).toEqual([]);
   });
 
-  it("is a failure on a failed write, without claiming the change", async () => {
-    const { admin } = fakeAdmin({ engagement_scope_hosts: [{ data: [] }, { error: { code: "XX000" } }] });
-    expect((await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [{ host: "a.test", included: true }], remove: [] })).status).toBe("error");
+  it.each([
+    ["conflict", { data: { outcome: "conflict" } }],
+    ["not_found", { data: { outcome: "not_found" } }],
+    ["unavailable", { error: { code: "PGRST202" } }],
+    ["error", { error: { code: "XX000" } }],
+    ["error", { data: null }],
+  ])("answers %s without claiming the change", async (status, reply) => {
+    expect((await applyScopeChanges(fakeAdmin({}, reply).admin, ENGAGEMENT, "admin-1", { add: [{ host: "a.test", included: true }], remove: [] })).status).toBe(status);
     expect(actions()).toEqual([]);
   });
 });
 
 describe("checkAuthorizationLink", () => {
-  const row = (state: string, owner = "owner-1") => ({ data: { id: "eng-1", owner, state, expires_at: "2026-12-31T00:00:00Z" } });
+  const row = (state: string, over = {}) => ({ data: { id: "eng-1", owner: "owner-1", state, expires_at: "2026-12-31T00:00:00Z", ...WINDOW, ...over } });
+  const scope = { data: [{ host: "a.test", included: true }, { host: "old.test", included: false }] };
+  const SHOWN = consentWording("a.test", "ENG-1", TERMS);
+  const check = (tables: Record<string, Reply[]>, shown: string | undefined = SHOWN, host = "a.test") => checkAuthorizationLink(fakeAdmin(tables).admin, "owner-1", "eng-1", host, shown);
 
-  it("allows the owner's listed host before the engagement is authorised, passing on the engagement's expiry", async () => {
+  it("allows the owner's listed host before the engagement is authorised, with the wording and terms to record", async () => {
     for (const state of ["booked", "scoped"]) {
-      const { admin } = fakeAdmin({ engagements: [row(state)], engagement_scope_hosts: [{ data: { host: "a.test" } }] });
-      expect(await checkAuthorizationLink(admin, "owner-1", "eng-1", "a.test")).toEqual({ status: "ok", data: { ok: true, engagementExpiresAt: "2026-12-31T00:00:00Z" } });
+      expect(await check({ engagements: [row(state)], engagement_scope_hosts: [scope] })).toEqual({ status: "ok", data: { ok: true, engagementExpiresAt: "2026-12-31T00:00:00Z", scope: SHOWN, agreed: TERMS } });
     }
   });
 
+  it("takes only the wording it would show now: none, another, or an old one is refused", async () => {
+    for (const shown of [undefined, "I agree to everything", consentWording("a.test", "ENG-1", { ...TERMS, excludedHosts: [] })]) {
+      const link = await checkAuthorizationLink(fakeAdmin({ engagements: [row("scoped")], engagement_scope_hosts: [scope] }).admin, "owner-1", "eng-1", "a.test", shown);
+      expect(link, String(shown)).toEqual({ status: "ok", data: { ok: false, reason: "terms_changed" } });
+    }
+  });
+
+  it("has nothing to agree to before the window is set", async () => {
+    expect(await check({ engagements: [row("scoped", { window_start: null })], engagement_scope_hosts: [scope] })).toEqual({ status: "ok", data: { ok: false, reason: "window_not_set" } });
+  });
+
   it("looks like nothing is there for someone else's engagement", async () => {
-    const { admin } = fakeAdmin({ engagements: [row("scoped", "someone-else")] });
-    expect(await checkAuthorizationLink(admin, "owner-1", "eng-1", "a.test")).toEqual({ status: "not_found" });
+    expect(await check({ engagements: [row("scoped", { owner: "someone-else" })] })).toEqual({ status: "not_found" });
   });
 
   it.each(["authorised", "in_window", "reported", "closed", "aborted"])("refuses a new link in state %s", async (state) => {
-    const { admin } = fakeAdmin({ engagements: [row(state)] });
-    expect(await checkAuthorizationLink(admin, "owner-1", "eng-1", "a.test")).toEqual({ status: "ok", data: { ok: false, reason: "state_disallows" } });
+    expect(await check({ engagements: [row(state)] })).toEqual({ status: "ok", data: { ok: false, reason: "state_disallows" } });
   });
 
-  it("refuses a host not on the list, and fails on a failed read", async () => {
-    expect(await checkAuthorizationLink(fakeAdmin({ engagements: [row("scoped")], engagement_scope_hosts: [{ data: null }] }).admin, "owner-1", "eng-1", "a.test")).toEqual({ status: "ok", data: { ok: false, reason: "host_not_in_scope" } });
-    expect((await checkAuthorizationLink(fakeAdmin({ engagements: [row("scoped")], engagement_scope_hosts: [{ error: { code: "XX000" } }] }).admin, "owner-1", "eng-1", "a.test")).status).toBe("error");
+  it("refuses a host not on the list or excluded, and fails on a failed read", async () => {
+    for (const host of ["gone.test", "old.test"]) expect(await check({ engagements: [row("scoped")], engagement_scope_hosts: [scope] }, SHOWN, host)).toEqual({ status: "ok", data: { ok: false, reason: "host_not_in_scope" } });
+    expect((await check({ engagements: [row("scoped")], engagement_scope_hosts: [{ error: { code: "XX000" } }] })).status).toBe("error");
+    expect((await check({ engagements: [row("scoped")], engagement_scope_hosts: [scope], engagement_testing_windows: [{ error: { code: "XX000" } }] })).status).toBe("error");
   });
 });
 
@@ -242,48 +276,20 @@ describe("loadContacts and loadTestingWindows", () => {
   });
 });
 
-describe("replaceContacts", () => {
-  it("inserts the new list first, then marks every other active row removed", async () => {
-    const { admin, writes } = fakeAdmin({ engagement_contacts: [{ data: [{ id: "n1" }, { id: "n2" }] }, { data: null }] });
-    const result = await replaceContacts(admin, ENGAGEMENT, "admin-1", [
-      { kind: "emergency", name: "On call", phone: "+44 1" },
-      { kind: "authoriser", name: "Boss", role: "CEO", email: "b@a.test" },
-    ]);
-    expect(result).toEqual({ status: "ok", data: [{ id: "n1" }, { id: "n2" }] });
-    expect(writes.map((w) => w.op)).toEqual(["insert", "update"]);
-    expect(writes[0].row).toEqual([
-      { kind: "emergency", name: "On call", role: null, email: null, phone: "+44 1", engagement_id: "eng-1", owner: "owner-1", added_by: "admin-1" },
-      { kind: "authoriser", name: "Boss", role: "CEO", email: "b@a.test", phone: null, engagement_id: "eng-1", owner: "owner-1", added_by: "admin-1" },
-    ]);
-    expect(writes[1].row).toEqual({ removed_at: expect.any(String) });
-    expect(writes[1].filters).toContainEqual(["not", "id", "in", "(n1,n2)"]);
-    expect(writes[1].filters).toContainEqual(["engagement_id", "eng-1"]);
+describe("replaceContacts and replaceTestingWindows", () => {
+  it("send the whole list in one call, with who changed it", async () => {
+    const contacts = fakeAdmin({}, { data: { outcome: "ok", rows: [{ id: "n1" }] } });
+    expect(await replaceContacts(contacts.admin, ENGAGEMENT, "admin-1", [{ kind: "emergency", name: "On call", phone: "+44 1" }])).toEqual({ status: "ok", data: [{ id: "n1" }] });
+    expect(contacts.rpc).toHaveBeenCalledWith("replace_engagement_contacts", { p_engagement_id: "eng-1", p_by: "admin-1", p_contacts: [{ kind: "emergency", name: "On call", role: null, email: null, phone: "+44 1" }] });
+    const windows = fakeAdmin({}, { data: { outcome: "ok", rows: [{ id: "w1" }] } });
+    expect(await replaceTestingWindows(windows.admin, ENGAGEMENT, "admin-1", [{ startsAt: "2026-11-02T09:00:00Z", endsAt: "2026-11-02T17:00:00Z" }])).toEqual({ status: "ok", data: [{ id: "w1" }] });
+    expect(windows.rpc).toHaveBeenCalledWith("replace_engagement_windows", { p_engagement_id: "eng-1", p_by: "admin-1", p_windows: [{ starts_at: "2026-11-02T09:00:00Z", ends_at: "2026-11-02T17:00:00Z" }] });
+    expect([...contacts.writes, ...windows.writes]).toEqual([]);
   });
 
-  it("leaves the old list in place when the insert fails", async () => {
-    const { admin, writes } = fakeAdmin({ engagement_contacts: [{ error: { code: "23514" } }] });
-    expect((await replaceContacts(admin, ENGAGEMENT, "admin-1", [{ kind: "technical", name: "X", email: "x@a.test" }])).status).toBe("error");
-    expect(writes.map((w) => w.op)).toEqual(["insert"]);
-  });
-
-  it("an empty list removes every active row", async () => {
-    const { admin, writes } = fakeAdmin({ engagement_contacts: [{ data: null }] });
-    expect(await replaceContacts(admin, ENGAGEMENT, "admin-1", [])).toEqual({ status: "ok", data: [] });
-    expect(writes.map((w) => w.op)).toEqual(["update"]);
-    expect(writes[0].filters.some((f) => f[0] === "not")).toBe(false);
-  });
-
-  it("reports a failed removal", async () => {
-    const { admin } = fakeAdmin({ engagement_contacts: [{ data: [{ id: "n1" }] }, { error: { code: "XX000" } }] });
-    expect((await replaceContacts(admin, ENGAGEMENT, "admin-1", [{ kind: "technical", name: "X", email: "x@a.test" }])).status).toBe("error");
-  });
-});
-
-describe("replaceTestingWindows", () => {
-  it("stores each slot against the engagement", async () => {
-    const { admin, writes } = fakeAdmin({ engagement_testing_windows: [{ data: [{ id: "w1" }] }, { data: null }] });
-    await replaceTestingWindows(admin, ENGAGEMENT, "admin-1", [{ startsAt: "2026-11-02T09:00:00Z", endsAt: "2026-11-02T17:00:00Z" }]);
-    expect(writes[0].row).toEqual([{ starts_at: "2026-11-02T09:00:00Z", ends_at: "2026-11-02T17:00:00Z", engagement_id: "eng-1", owner: "owner-1", added_by: "admin-1" }]);
+  it("say when the engagement moved on first, or the write failed", async () => {
+    expect(await replaceContacts(fakeAdmin({}, { data: { outcome: "conflict" } }).admin, ENGAGEMENT, "admin-1", [])).toEqual({ status: "conflict" });
+    expect((await replaceTestingWindows(fakeAdmin({}, { error: { code: "XX000" } }).admin, ENGAGEMENT, "admin-1", [])).status).toBe("error");
   });
 });
 
@@ -350,13 +356,13 @@ describe("listAllEngagements", () => {
 });
 
 describe("loadEngagementView", () => {
-  const engagementRow = { id: "eng-1", owner: "owner-1", state: "scoped" } as unknown as Parameters<typeof loadEngagementView>[1];
+  const engagementRow = { id: "eng-1", owner: "owner-1", state: "scoped", ...WINDOW } as unknown as Parameters<typeof loadEngagementView>[1];
   const tables = () => ({
     engagement_scope_hosts: [{ data: [{ host: "shop.example.com", included: true }, { host: "www.example.com", included: true }, { host: "legacy.example.com", included: false }] }],
     offensive_scan_authorizations: [
       {
         data: [
-          { target_host: "shop.example.com", authorized_at: "2026-11-02T00:00:00Z", expires_at: "2026-12-31T00:00:00Z", revoked_at: null },
+          { target_host: "shop.example.com", authorized_at: "2026-11-02T00:00:00Z", expires_at: "2026-12-31T00:00:00Z", revoked_at: null, agreed: { ...TERMS, excludedHosts: ["legacy.example.com"] } },
           { target_host: "www.example.com", authorized_at: "2026-11-02T00:00:00Z", expires_at: "2026-11-03T00:00:00Z", revoked_at: null },
         ],
       },
@@ -371,12 +377,20 @@ describe("loadEngagementView", () => {
     const result = await loadEngagementView(fakeAdmin(tables()).admin, engagementRow, NOW);
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
+    const wording = (host: string) => consentWording(host, "ENG-1", { ...TERMS, excludedHosts: ["legacy.example.com"] });
     expect(result.data.scope).toEqual([
-      { host: "shop.example.com", included: true, targetUrls: ["https://shop.example.com", "https://SHOP.example.com/app"], authorization: { authorized_at: "2026-11-02T00:00:00Z", expires_at: "2026-12-31T00:00:00Z" }, takenOut: null },
-      { host: "www.example.com", included: true, targetUrls: [], authorization: null, takenOut: null },
-      { host: "legacy.example.com", included: false, targetUrls: [], authorization: null, takenOut: null },
+      { host: "shop.example.com", included: true, targetUrls: ["https://shop.example.com", "https://SHOP.example.com/app"], authorization: { authorized_at: "2026-11-02T00:00:00Z", expires_at: "2026-12-31T00:00:00Z", coversTerms: true }, consentWording: wording("shop.example.com"), takenOut: null },
+      { host: "www.example.com", included: true, targetUrls: [], authorization: null, consentWording: wording("www.example.com"), takenOut: null },
+      { host: "legacy.example.com", included: false, targetUrls: [], authorization: null, consentWording: null, takenOut: null },
     ]);
     expect(result.data.contacts).toEqual([{ id: "c1", kind: "emergency" }]);
+  });
+
+  it("still opens, with its stop button, before the agreed terms can be stored", async () => {
+    const t = tables();
+    t.offensive_scan_authorizations = [{ error: { code: "42703" } }, { data: [{ target_host: "shop.example.com", authorized_at: "2026-11-02T00:00:00Z", expires_at: null, revoked_at: null }] }] as never;
+    const result = await loadEngagementView(fakeAdmin(t).admin, engagementRow, NOW);
+    expect(result.status === "ok" && result.data.scope[0].authorization).toEqual({ authorized_at: "2026-11-02T00:00:00Z", expires_at: null, coversTerms: false });
   });
 
   it("fails on any failed read rather than showing a partial view", async () => {
@@ -393,14 +407,5 @@ describe("accountExists", () => {
     expect(await accountExists(fakeAdmin({ users: [{ data: { id: "u1" } }] }).admin, "u1")).toEqual({ status: "ok", data: true });
     expect(await accountExists(fakeAdmin({ users: [{ data: null }] }).admin, "u1")).toEqual({ status: "ok", data: false });
     expect((await accountExists(fakeAdmin({ users: [{ error: { code: "XX000" } }] }).admin, "u1")).status).toBe("error");
-  });
-});
-
-describe("applyScopeChanges removals", () => {
-  it("refuses a malformed host to remove, and audits the refusal", async () => {
-    const { admin } = fakeAdmin({});
-    const result = await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [], remove: ["https://a.test/path"] });
-    expect(result).toEqual({ status: "ok", data: { added: [], removed: [], refused: [{ host: "https://a.test/path", reason: "invalid_host" }] } });
-    expect(audit.mock.calls[0][1]).toMatchObject({ action: "engagement_scope.refused", metadata: { reason: "invalid_host" } });
   });
 });

@@ -39,7 +39,9 @@ const socketFor = vi.hoisted(() => async (outcome: () => Outcome) => {
     return socket;
   };
 });
-vi.mock("node:net", async () => {
+vi.mock("node:net", async (original) => {
+  // publicNetwork.ts needs the real Socket and isIP.
+  const real = await original<typeof import("node:net")>();
   let port = 0;
   const make = await socketFor(() => {
     const plan = wire.ports[port];
@@ -49,7 +51,7 @@ vi.mock("node:net", async () => {
     port = opts.port;
     return make(onConnect);
   };
-  return { createConnection, default: { createConnection } };
+  return { ...real, createConnection, default: { ...real, createConnection } };
 });
 vi.mock("node:tls", async () => {
   let host = "";

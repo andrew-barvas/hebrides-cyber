@@ -237,7 +237,8 @@ flowchart LR
   site, who fixes it, why it matters and the engineer's note; acknowledgement.
 - **Stays as sent.** Each published version is kept with its fingerprint, and
   the customer can download any of them. A second person can be required to
-  publish (`REPORT_SECOND_REVIEWER`, off by default).
+  publish, one who hasn't changed the report (`REPORT_SECOND_REVIEWER`, off by
+  default).
 - **What happened to last time's findings.** Fixed, still there, decided, or
   not checked since. Never "fixed" without a check that looked. A threat that was
   only possibly exposed is never called more than that.
@@ -322,11 +323,15 @@ flowchart LR
 
 - **Authorisation records.** `POST /api/account/offensive-authorization`
   (Tier A, session only) records a per-site authorisation with an
-  acknowledgement and scope text. Since #280 it **must expire within 30 days**,
+  acknowledgement and scope text. For an engagement it also records the window,
+  testing times and exclusions the customer saw, and has to be signed again if
+  those widen. Since #280 it **must expire within 30 days**,
   and migration 082 gave every open-ended authorisation a 30-day expiry.
 - **The worker gate.** An offensive job runs only when the owner is on Tier A,
-  holds a current authorisation for the target, and the domain is verified;
-  otherwise it runs as `safe` and the refusal is audited. The Tier A plan is
+  holds a current authorisation for the target signed for an engagement, and the
+  domain is verified. If the engagement refuses (stopped, or outside its scope
+  or times) the job ends and nothing runs; any other refusal runs it as `safe`.
+  Refusals are audited. The Tier A plan is
   not sold or shown on the pricing page. While active testing is switched off
   (`activeTesting.ts`) even a run that passes is passive: the Engagements tab
   says so, no re-check is planned as ready, and the audit record of the run
@@ -336,7 +341,9 @@ flowchart LR
   checks the signed scope, window and expiry before and during a run, and tests
   prove it stays in scope and stops when told.
 - **The stop button.** The customer or an admin can stop an engagement at any
-  time. A run under way ends within about half a minute.
+  time. A test under way ends within about half a minute and no new one starts.
+  Routine passive scans carry on, except of a site whose scan type is authorised
+  testing, which isn't scanned until that is changed.
 - **During the test.** The customer sees which areas are done and each finding
   as it is confirmed. A defence check compares what we did with what their team
   noticed, and says where to improve first.
@@ -354,8 +361,9 @@ flowchart LR
 - **After the report.** Two retests within 60 days unless the engagement says
   otherwise, and a letter whose code anyone can check. Letters are off
   (`EXPLOIT_LETTERS_ENABLED`) until the wording is signed off.
-- **Handling.** Who approved the test is recorded, and can have to be a second
-  person (`EXPLOIT_SECOND_APPROVER`). Sign-ins for the test are encrypted and
+- **Handling.** Who approved the test, and which version of its details, is
+  recorded, and can have to be someone who didn't write them
+  (`EXPLOIT_SECOND_APPROVER`). Sign-ins for the test are encrypted and
   erased when it ends. Evidence is deleted on a date, and every time our side
   opens it is recorded.
 - **Talking.** Private messages, and alerts when testing starts or stops, a

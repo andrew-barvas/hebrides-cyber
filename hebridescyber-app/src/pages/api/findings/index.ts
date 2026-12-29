@@ -8,6 +8,7 @@
 //   &sla=breached|due_soon|on_track &minAgeDays=30 &page=1 &pageSize=50
 //   &status=open|in_progress|mitigated|awaiting_validation  — work status
 //                 (migration 091; "open" = no status), alongside &triage
+//   &q=<words>  — all of them, in the title, detail, site, check or CVE numbers
 //   &format=csv  — the whole filtered list as a download (no paging)
 //   &assignee=unassigned|me|<user id>  — who it's assigned to (migration 078)
 //   &account=<owner id>  — a team member reading that owner's findings,

@@ -10,7 +10,7 @@ import { ACTIVE_TESTING_OFF_SINCE } from "./activeTesting";
 import { assessFindings } from "./exploitability/assess";
 import { canDetectFromResults, planLifecycleSync, scanCoverage, type LifecycleDbRow } from "./findingLifecycle";
 import { fullRetestRefusal, toolsForRecheck } from "./findingRetest";
-import { enablesOffensiveTools, EXTENDED_TOOL_NAMES, isNonIntrusiveProfile, resolveToolConfig, type ScanProfile } from "./scanProfiles";
+import { enablesOffensiveTools, EXTENDED_TOOL_NAMES, isNonIntrusiveProfile, PASSIVE_TOOLS, resolveToolConfig, toolsSendTestInput, usesActiveTools, type ScanProfile } from "./scanProfiles";
 
 const PROFILES: ScanProfile[] = ["safe", "full", "api", "cms", "osint", "exposure", "offensive", "ai-pentest"];
 // Everything that sends test input, tries a list of paths or logins, or presses buttons.
@@ -24,6 +24,39 @@ describe("the switch itself", () => {
   it("is off in the code that ships", async () => {
     const real = await vi.importActual<typeof import("./activeTesting")>("./activeTesting");
     expect(real.activeTestingEnabled()).toBe(false);
+  });
+});
+
+describe("which scans have to ask about an engagement", () => {
+  it("is none of them while active testing is off", () => {
+    for (const p of PROFILES) expect(usesActiveTools(p, { sqlmap: true })).toBe(false);
+    expect(toolsSendTestInput([...EXTENDED_TOOL_NAMES], "offensive")).toBe(false);
+  });
+
+  it("is every one but the passive profiles once it is on", () => {
+    state.on = true;
+    expect(PROFILES.filter((p) => !usesActiveTools(p))).toEqual(["safe", "exposure"]);
+    // A profile that isn't passive also re-proves findings, whatever its bundle switches off.
+    expect(usesActiveTools("full", Object.fromEntries(EXTENDED_TOOL_NAMES.map((t) => [t, false])))).toBe(true);
+  });
+
+  it("includes a bundle that adds an active tool to a passive profile", () => {
+    state.on = true;
+    expect(usesActiveTools("safe", { sqlmap: true })).toBe(true);
+    expect(usesActiveTools("safe", { httpx: true })).toBe(false);
+    // Exposure never lets one in.
+    expect(usesActiveTools("exposure", { sqlmap: true })).toBe(false);
+  });
+
+  it("asks about a single tool by what it sends", () => {
+    state.on = true;
+    for (const t of EXTENDED_TOOL_NAMES.filter((n) => !PASSIVE_TOOLS.has(n))) expect(toolsSendTestInput([t], "full"), t).toBe(true);
+    // These have an active mode, which only the passive profiles turn off.
+    for (const t of ["nuclei", "zap", "deepTls"] as const) {
+      expect(toolsSendTestInput([t], "full"), t).toBe(true);
+      expect(toolsSendTestInput([t], "exposure"), t).toBe(false);
+    }
+    expect(toolsSendTestInput(["nmap", "secretScan"], "full")).toBe(false);
   });
 });
 

@@ -8,13 +8,14 @@
 //     retention  { days } how long evidence is kept after the engagement ends
 // Admins, and testers assigned to the engagement: they add one they found, and open
 // one only if an admin allowed them to and while testing is open.
-// Every opening is audited with who and which, never the value.
+// Every opening is audited with who and which, never the value, before the value is
+// opened: if that can't be recorded, it stays shut.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { supabaseAdmin } from "@/lib/adminAuth";
-import { logAuditEvent } from "@/lib/audit";
+import { logAuditEvent, recordAuditEvent, type AuditEvent } from "@/lib/audit";
 import { ENCRYPTION_NOT_CONFIGURED_MESSAGE, isCredentialEncryptionConfigured } from "@/lib/credentialEncryption";
-import { EVIDENCE_DAYS, MAX_SECRETS, addSecret, endedAt, eraseSecrets, evidenceDeleteDate, lastSetBy, listSecrets, loadHandling, openSecret, secondApproverRequired } from "@/lib/engagementHandling";
+import { EVIDENCE_DAYS, MAX_SECRETS, OPENING_NOT_RECORDED, addSecret, detailsEditors, endedAt, eraseSecrets, evidenceDeleteDate, listSecrets, loadHandling, openSecret, secondApproverRequired } from "@/lib/engagementHandling";
 import { failFor, requireEngagementStaff, testingOpen } from "@/lib/engagementStaff";
 import { wasInScope } from "@/lib/engagementProgress";
 import { loadEngagement } from "@/lib/engagements";
@@ -56,7 +57,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (loaded.status !== "ok") return fail(loaded.status === "error" ? loaded.error : null, loaded.status === "error" ? "Could not load the engagement" : "Engagements aren't available yet.");
   const engagement = loaded.data;
   const now = new Date();
-  const audit = (action: string, metadata: Record<string, unknown>) => logAuditEvent(supabaseAdmin, { actorId: staffId, ownerId: engagement.owner, action, resourceType: "engagement", resourceId: id, metadata });
+  const event = (action: string, metadata: Record<string, unknown>): AuditEvent => ({ actorId: staffId, ownerId: engagement.owner, action, resourceType: "engagement", resourceId: id, metadata });
+  const audit = (action: string, metadata: Record<string, unknown>) => logAuditEvent(supabaseAdmin, event(action, metadata));
   res.setHeader("Cache-Control", "private, no-store");
 
   const mayOpen = !tester || (tester.may_open_secrets && (await testingOpen(supabaseAdmin, engagement, now)));
@@ -71,12 +73,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!secrets.ok) return fail(secrets.error);
     if (!handling.ok) return fail(handling.error);
     const h = handling.data;
-    const names = await people([h.created_by, h.details_changed_by, h.approved_by]);
+    const editors = detailsEditors(h);
+    const names = await people([...editors, h.approved_by]);
     return res.status(200).json({
       secrets: secrets.data,
       ended: endedAt(engagement, now) !== null,
       evidence: { days: h.evidence_retention_days, deleteOn: evidenceDeleteDate(engagement, h.evidence_retention_days, now), deletedAt: h.evidence_deleted_at },
-      approval: { required: secondApproverRequired(), createdBy: h.created_by ? (names.get(h.created_by) ?? null) : null, changedBy: h.details_changed_by ? (names.get(h.details_changed_by) ?? null) : null, approvedBy: h.approved_by ? (names.get(h.approved_by) ?? null) : null, approvedAt: h.approved_at, yours: lastSetBy(h) === staffId },
+      approval: { required: secondApproverRequired(), createdBy: h.created_by ? (names.get(h.created_by) ?? null) : null, changedBy: editors.filter((e) => e !== h.created_by).map((e) => names.get(e) ?? "an unknown account"), approvedBy: h.approved_by ? (names.get(h.approved_by) ?? null) : null, approvedAt: h.approved_at, yours: editors.includes(staffId) },
     });
   }
 
@@ -97,10 +100,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (endedAt(engagement, now)) return res.status(409).json({ error: "This engagement has ended, so its passwords and keys have been erased." });
   if (body.action === "open") {
     if (!mayOpen) return res.status(403).json({ error: "You can open passwords only when an admin has allowed it, and while testing is open." });
-    const opened = await openSecret(supabaseAdmin, id, body.secretId, ["for_testing", "found"]);
-    if (!opened.ok) return fail(opened.error);
+    const opened = await openSecret(supabaseAdmin, id, body.secretId, ["for_testing", "found"], () => recordAuditEvent(supabaseAdmin, event("engagement_secret.opened", { secret_id: body.secretId })));
+    if (!opened.ok) return "notRecorded" in opened ? res.status(500).json({ error: OPENING_NOT_RECORDED }) : fail(opened.error);
     if (!opened.data) return res.status(404).json({ error: "That one has been erased." });
-    await audit("engagement_secret.opened", { secret_id: body.secretId });
     return res.status(200).json(opened.data);
   }
 

@@ -9,7 +9,7 @@ import type { LookoutContact } from "@/lib/lookoutContacts";
 import { noticeMessage, type ReportNotice } from "@/lib/lookoutReportNoticeText";
 import type { DraftThreats } from "@/lib/lookoutReports";
 import { isThreatItem } from "@/lib/lookoutThreatItems";
-import { SIGN_OFF_BLOCKED, type SignOffState } from "@/lib/reportSignOff";
+import { SIGN_OFF_BLOCKED, SIGN_OFF_NOT_REQUIRED, type SignOffState } from "@/lib/reportSignOff";
 import { apiFetch } from "../_shared";
 import { LookoutContactsList } from "./LookoutContactsList";
 import { LookoutReportsDue } from "./LookoutReportsDue";
@@ -248,6 +248,7 @@ export default function LookoutReportsTab({ token }: { token: string }) {
           {needsSecond && detail.report.status === "draft" && (dirty || blocked) && (
             <p className="text-sm text-warning">{dirty ? "Save your changes. Someone else then has to read the report and publish it." : SIGN_OFF_BLOCKED[blocked!]}</p>
           )}
+          {detail.sign_off?.required === false && detail.report.status === "draft" && <p className="text-sm text-cybermuted">{SIGN_OFF_NOT_REQUIRED}</p>}
           {!frozen && (
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => save()} disabled={busy || locked} className="rounded-md border border-cyberborder px-3 py-1.5 text-sm">

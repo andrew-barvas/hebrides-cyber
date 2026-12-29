@@ -7,18 +7,21 @@
 // isDomainVerified, by run-scan, the public API and the scheduled-scan queue.
 
 import { resolveTxt, resolve4, resolve6 } from "node:dns/promises";
-import { isBlockedIpv4, isBlockedIpv6 } from "./restrictedAddress";
-
-export { mappedIpv4 } from "./restrictedAddress";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isOffLimits } from "./assetRegister/ownershipState";
 import { siteMark } from "./assetRegister/ownershipStore";
+import { publicFetch } from "./publicNetwork";
+import { isBlockedIpv4, isBlockedIpv6 } from "./restrictedAddress";
 import { isVerificationCurrent, type VerificationTimes } from "./verificationExpiry";
+
+export { mappedIpv4 } from "./restrictedAddress";
 
 // ---- SSRF protection -------------------------------------------------------
 // Resolves the target hostname and blocks private/loopback ranges before any
 // scan or verification request is issued. Prevents attackers from using the
-// scanner as a proxy to reach internal infrastructure.
+// scanner as a proxy to reach internal infrastructure. The answer can change
+// before the request is sent, so the request itself also goes through
+// publicNetwork.ts, which checks the address each connection really uses.
 
 /**
  * Validates a URL is safe to make outbound requests to.
@@ -227,7 +230,7 @@ export async function inspectFile(domain: string, token: string): Promise<FileSt
     return "unreachable";
   }
   try {
-    const res = await fetch(`https://${domain}${WELL_KNOWN_PATH}`, {
+    const res = await publicFetch(`https://${domain}${WELL_KNOWN_PATH}`, {
       redirect: "manual",
       signal: AbortSignal.timeout(8_000),
     });

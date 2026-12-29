@@ -5,6 +5,9 @@ import type { FindingSeverity, StatusFilter, TriageFilter } from "./findingsView
 import type { SavedViewBase } from "./savedViews";
 import type { SlaState } from "./slaMonitoring";
 
+/** Longest search, in characters. */
+export const SEARCH_MAX = 100;
+
 /** The filter bar's own values: "" is "any". */
 export type FindingViewFilters = {
   site: string;
@@ -19,8 +22,10 @@ export type FindingViewFilters = {
   assignee: string;
   /** "" = any, "open" (no status) or a work status. */
   status: "" | StatusFilter;
+  /** Words searched for. */
+  search: string;
 };
-export const EMPTY_FINDING_FILTERS: FindingViewFilters = { site: "", severity: "", kev: false, epssMin: "", category: "", triage: "open", sla: "", minAgeDays: "", assignee: "", status: "" };
+export const EMPTY_FINDING_FILTERS: FindingViewFilters = { site: "", severity: "", kev: false, epssMin: "", category: "", triage: "open", sla: "", minAgeDays: "", assignee: "", status: "", search: "" };
 
 /** How the list is shown: grouped by check, one row each, or ranked "fix first". */
 export const FINDING_LISTS = ["grouped", "rows", "priority"] as const;

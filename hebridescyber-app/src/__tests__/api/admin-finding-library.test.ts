@@ -43,10 +43,21 @@ it("is for admins only", async () => {
 it("lists entries, and is empty before its table exists", async () => {
   expect((await send("GET")).json.entries).toMatchObject([{ id: LID, title: "Old TLS" }]);
   db.failing.finding_library = { code: "42P01", message: "missing" };
-  expect((await send("GET")).json).toEqual({ entries: [] });
+  expect((await send("GET")).json).toMatchObject({ entries: [], ready: expect.arrayContaining([expect.objectContaining({ severity: "critical" })]) });
   db.failing.finding_library = { message: "down" };
   expect((await send("GET")).status).toBe(500);
   expect((await send("PUT")).status).toBe(405);
+});
+
+it("gives our ready-made wording too, apart from any we have saved our own version of", async () => {
+  const titles = async () => (await send("GET")).json.ready.map((e: { title: string }) => e.title);
+  const all = await titles();
+  expect(all.length).toBeGreaterThan(40);
+  db.tables.finding_library[0].title = all[0].toUpperCase();
+  expect(await titles()).toEqual(all.slice(1));
+  // Saving under a ready-made title is how one is replaced.
+  expect((await save({ title: all[1] })).status).toBe(201);
+  expect(await titles()).toEqual(all.slice(2));
 });
 
 describe("saving", () => {

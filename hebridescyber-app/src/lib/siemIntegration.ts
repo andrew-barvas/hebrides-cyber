@@ -8,6 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readForSure } from "./saveForSure";
 import { validateNoSsrf } from "./ownership";
+import { publicFetch } from "./publicNetwork";
 import { forPublicLog } from "./publicLog";
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -85,7 +86,7 @@ async function sendWebhook(config: SiemConfig, payload: SiemPayload): Promise<{ 
     // On every delivery, not only when saved: the name can be pointed at a
     // private address later. A redirect isn't followed, since its target isn't checked.
     await validateNoSsrf(config.endpoint);
-    const res = await fetch(config.endpoint, {
+    const res = await publicFetch(config.endpoint, {
       method: "POST",
       redirect: "manual",
       headers,

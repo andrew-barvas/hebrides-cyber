@@ -26,7 +26,10 @@ import { hasProAccess, planGate } from "./planAccess";
 import { isMissingSchemaError } from "./dbErrors";
 import { assignmentKey, buildAssignmentIndex, loadAssignees, loadAssignments } from "./findingAssignments";
 import { buildTriageIndex, loadTriageForOwner, TRIAGE_STATES, type TriageIndex, type TriageState } from "./findingTriage";
+import { findingCheckIds } from "./findingConsolidation";
+import { SEARCH_MAX } from "./findingViewSpec";
 import { hostOf } from "./findingLifecycle";
+import { recheckBy, type RecheckBy } from "./findingRetest";
 import { readAllRows } from "./pagedRead";
 import { WORK_STATUSES, effectiveStatus, type FindingStatus, type WorkStatus } from "./findingStatus";
 import { buildWorkStatusIndex, loadWorkStatuses, type WorkStatusIndex } from "./findingWork";
@@ -69,8 +72,11 @@ export type FindingRow = {
   /** Highest CVSS base score of the finding's CVE(s), when the scan recorded one. */
   cvssScore: number | null;
   cveIds: string[];
-  /** The scan this finding was last seen in, for linking to its report. */
+  /** The site's latest report, for linking to it. */
   scanId: string | null;
+  /** The scan that last saw it, which is what a recheck starts from: a later one may not have looked. */
+  seenScanId?: string | null;
+  recheckBy?: RecheckBy;
   triage: FindingRowTriage | null;
   /** Who it's assigned to (migration 078); absent or null = nobody. */
   assignee?: { id: string; email: string | null } | null;
@@ -93,6 +99,7 @@ export type ScanFinding = {
   severity?: string;
   title?: string;
   detail?: string;
+  corroboratedBy?: Array<{ checkId: string }>;
   cveIds?: string[];
   cvssScore?: number;
   threatIntel?: { knownExploited?: boolean; ransomware?: boolean; epss?: number };
@@ -169,6 +176,8 @@ export function buildFindingRows(
       cvssScore: typeof found?.cvssScore === "number" && Number.isFinite(found.cvssScore) ? found.cvssScore : null,
       cveIds: Array.isArray(found?.cveIds) ? found.cveIds.filter((c) => typeof c === "string") : [],
       scanId: detailByHost.get(host)?.scanId ?? row.last_scan_id ?? null,
+      seenScanId: row.last_scan_id ?? detailByHost.get(host)?.scanId ?? null,
+      recheckBy: recheckBy(findingCheckIds({ checkId: row.check_id, corroboratedBy: found?.corroboratedBy })),
       triage: active ? { state: active.state, reason: active.reason, expiresAt: active.expires_at } : null,
       // A false positive gets no rating, including one marked since the scan ran.
       exploitabilityAssessment: showExploitability && active?.state !== "false_positive" ? (found?.exploitabilityAssessment ?? null) : null,
@@ -204,6 +213,8 @@ export type FindingFilters = {
   assignee?: string | null;
   /** "open" (no status at all) or a work status (findingStatus.ts). */
   status?: StatusFilter | null;
+  /** Words that must all appear in its title, detail, site, check or CVE numbers. */
+  search?: string;
 };
 
 export type StatusFilter = "open" | WorkStatus;
@@ -221,7 +232,12 @@ export const DEFAULT_FILTERS: FindingFilters = {
 };
 
 export function applyFilters(rows: FindingRow[], f: FindingFilters): FindingRow[] {
+  const words = (f.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   return rows.filter((r) => {
+    if (words.length > 0) {
+      const text = [r.title, r.detail ?? "", r.host, r.checkId, ...r.cveIds].join("\n").toLowerCase();
+      if (!words.every((w) => text.includes(w))) return false;
+    }
     if (f.site && r.host !== f.site) return false;
     if (f.severities.length > 0 && !f.severities.includes(r.severity)) return false;
     if (f.kev && !r.knownExploited) return false;
@@ -287,6 +303,7 @@ export function parseFindingsQuery(query: RawQuery): FindingsQuery {
   const sla = first(query, "sla");
   const status = first(query, "status");
   const pageSize = positiveInt(first(query, "pageSize"), MAX_PAGE_SIZE);
+  const search = (first(query, "q") ?? "").trim().replace(/\s+/g, " ").slice(0, SEARCH_MAX);
   return {
     filters: {
       site: first(query, "site")?.trim().toLowerCase() ?? null,
@@ -299,6 +316,7 @@ export function parseFindingsQuery(query: RawQuery): FindingsQuery {
       minAgeDays: positiveInt(first(query, "minAgeDays"), 3650),
       ...(parseAssigneeFilter(first(query, "assignee")) ? { assignee: parseAssigneeFilter(first(query, "assignee")) } : {}),
       ...(STATUS_FILTERS.includes(status as StatusFilter) ? { status: status as StatusFilter } : {}),
+      ...(search ? { search } : {}),
     },
     sort: first(query, "sort") === "priority" ? "priority" : "severity",
     // A ranked list is a list of rows, so priority defaults to them.

@@ -35,11 +35,11 @@ const work: WorkItem[] = [
 
 const finding = (checkId: string, title: string, severity: string) => ({
   key: `${HOST} ${checkId}`, host: HOST, checkId, checkBase: checkId, category: "headers", severity, title, detail: null, firstSeenAt: "2026-10-01T00:00:00Z", ageDays: 50, slaState: "breached", slaDueAt: "2026-11-01T00:00:00Z",
-  knownExploited: true, ransomware: false, epss: 0.9, cvssScore: 9.8, cveIds: ["CVE-2026-142748"], scanId: SCAN_ID, triage: null, exploitabilityAssessment: null, assignee: { id: "o9", email: EMAIL },
+  knownExploited: true, ransomware: false, epss: 0.9, cvssScore: 9.8, cveIds: ["CVE-2026-142748"], scanId: SCAN_ID, triage: null, exploitabilityAssessment: null, assignee: { id: "o9", email: EMAIL }, seenScanId: SCAN_ID, recheckBy: "full",
 });
 const findings = [finding("headers.hsts", "Missing Strict-Transport-Security header on the sign-in page", "medium"), finding("dns.spf", "No SPF record", "high")];
 const findingList = {
-  available: true, readOnly: false, triageAvailable: true, slaEnabled: true, detailComplete: true, truncated: false,
+  available: true, readOnly: false, triageAvailable: true, workAvailable: true, slaEnabled: true, detailComplete: true, truncated: false,
   facets: { sites: [{ value: HOST, count: 2 }], categories: [{ value: "headers", count: 2 }], severities: { critical: 0, high: 1, medium: 1, low: 0, info: 0 }, knownExploited: 2 },
   view: "rows", sort: "severity", totalFindings: 2, items: findings, groups: [], page: 1, pageSize: 50, total: 2, pageCount: 1,
 };
@@ -80,7 +80,7 @@ const SCREENS: Screen[] = [
   { name: "Work list", path: "/dashboard/work", ready: (p) => p.getByText("Old TLS version accepted"), api: { "GET /api/work": { json: { items: work, counts: { total: 2, scan: 1, threat: 0, test: 1, todo: 2, waiting: 0 }, matching: 2, page: 1, pages: 2, people: [{ id: "sam", email: EMAIL, role: "developer" }], me: "me", complete: false, couldNotCheck: ["tickets"] } } } },
   { name: "Scans", path: "/dashboard/scans", ready: (p) => p.getByRole("link", { name: "View report →" }).first() },
   { name: "Scan report", path: `/dashboard/scans/${SCAN_ID}`, ready: (p) => p.getByText("Exposed .env file").first(), api: { ...triageApi(), [`GET /api/scans/${SCAN_ID}/shares`]: { json: { shares: [] } } } },
-  { name: "Findings", path: "/dashboard/findings", ready: (p) => p.getByText("No SPF record").first(), api: { "GET /api/findings": { json: findingList }, "GET /api/findings/assign": { json: { available: true, assignees: [{ id: "o9", email: EMAIL, role: "developer" }] } } } },
+  { name: "Findings", path: "/dashboard/findings", ready: (p) => p.getByText("No SPF record").first(), api: { "GET /api/findings": { json: findingList }, "GET /api/findings/assign": { json: { available: true, assignees: [{ id: TEST_USER.id, email: TEST_USER.email, role: "owner" }, { id: "o9", email: EMAIL, role: "developer" }] } } } },
   { name: "Assets", path: "/dashboard/assets", ready: (p) => p.getByText("Remote access for the accounts department").first(), api: { "GET /api/estate/map": { json: estate } } },
   { name: "Lookalike domains", path: "/dashboard/assets", ready: (p) => p.getByText(lookalike.candidate_domain).first(), api: { "GET /api/estate/map": { json: estate } } },
   { name: "Software parts lists", path: "/dashboard/threats/software", ready: (p) => p.getByText(softwareLists[0].name).first(), api: { "GET /api/threats/software": { json: { lists: softwareLists, limit: 10 } } } },

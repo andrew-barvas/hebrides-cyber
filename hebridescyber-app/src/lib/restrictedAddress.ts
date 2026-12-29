@@ -12,6 +12,9 @@ const BLOCKED_IPV4_CIDRS: Array<{ network: number; mask: number }> = [
   "169.254.0.0/16", // link-local — includes AWS/Azure/GCP metadata service
   "100.64.0.0/10",  // shared address space (RFC 6598)
   "0.0.0.0/8",
+  "192.0.0.0/24",   // IETF protocol assignments
+  "198.18.0.0/15",  // benchmarking
+  "224.0.0.0/4",    // multicast
   "240.0.0.0/4",    // reserved
   "168.63.129.16/32", // Azure's own host service, on a public-looking address
 ].map((cidr) => {
@@ -59,6 +62,9 @@ export function isBlockedIpv6(ip: string): boolean {
   // fe80::/10 link-local spans fe80–febf — second hextet digit is 8, 9, a or b.
   // (The old check only matched `fe8`, leaking fe9/fea/feb incl. metadata.)
   if (/^fe[89ab]/.test(lower)) return true;
+  if (lower.startsWith("ff")) return true; // multicast
+  // NAT64 and 6to4 carry an IPv4 address inside, which may be a private one.
+  if (lower.startsWith("64:ff9b:") || lower.startsWith("2002:")) return true;
   return false;
 }
 
