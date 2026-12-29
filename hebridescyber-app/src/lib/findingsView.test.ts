@@ -386,9 +386,19 @@ type Tables = {
 };
 
 function fakeClient(t: Tables): SupabaseClient {
+  // Sorted once: a large account is read in fifty pages.
+  const sorted = new Map<unknown, Array<Record<string, string>>>();
+  const inOrder = (data: Array<Record<string, string>>, by: string | null) => {
+    const held = sorted.get(data);
+    if (held) return held;
+    const rows = data.map((r, i) => ({ ...r, id: r.id ?? `row-${String(i).padStart(6, "0")}` }) as Record<string, string>);
+    if (by === "id" || by === "first_seen_at") rows.sort((x, y) => (x[by] < y[by] ? -1 : x[by] > y[by] ? 1 : 0));
+    sorted.set(data, rows);
+    return rows;
+  };
   const from = (table: string) => {
     const res = (): Res =>
-      ({ finding_lifecycle: t.lifecycle, finding_triage: t.triage, sla_policies: t.policy, scans: t.scans, scan_results: t.results, finding_work_status: t.work ?? ok([]) })[table] as Res;
+      ({ finding_lifecycle: t.lifecycle, finding_triage: t.triage, sla_policies: t.policy, latest_scans: t.scans, scan_results: t.results, finding_work_status: t.work ?? ok([]) })[table] as Res;
     const b: Record<string, unknown> = {};
     for (const m of ["select", "eq", "is", "in"]) b[m] = () => b;
     // As Supabase answers: rows in the order asked for, after the id asked for
@@ -402,8 +412,7 @@ function fakeClient(t: Tables): SupabaseClient {
     const answer = (): Res => {
       const { data, error } = res();
       if (error || !Array.isArray(data)) return { data, error };
-      const rows = (data as Array<Record<string, string>>).map((r, i) => ({ ...r, id: r.id ?? `row-${String(i).padStart(6, "0")}` }) as Record<string, string>);
-      if (sortBy === "id" || sortBy === "first_seen_at") rows.sort((x, y) => (x[sortBy!] < y[sortBy!] ? -1 : x[sortBy!] > y[sortBy!] ? 1 : 0));
+      const rows = inOrder(data as Array<Record<string, string>>, sortBy);
       return { data: rows.filter((r) => after === null || r.id > after).slice(0, 1000), error: null };
     };
     b.then = (resolve: (v: unknown) => unknown) => Promise.resolve(answer()).then(resolve);
@@ -535,6 +544,16 @@ describe("loadFindingsView", () => {
     expect(result.data.truncated).toBe(false);
     expect(result.data.rows.some((r) => r.checkId === "nuclei.cve-9")).toBe(true);
     expect(result.data.rows.filter((r) => r.status === "in_progress")).toHaveLength(2400);
+  });
+
+  it("lists all of a large account's findings, so a filter can reach any of them", async () => {
+    slaGate.mockResolvedValue("denied");
+    const many = Array.from({ length: 12_000 }, (_, i) => ({ ...life("a.example", `x.${i}`, "critical", 30), id: `f-${String(i).padStart(5, "0")}` }));
+    const last = { ...life("b.example", "headers.hsts", "info", 0), id: "f-99999" };
+    const result = await loadFindingsView(fakeClient(tables({ lifecycle: ok([...many, last]) })), "o", NOW);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.truncated).toBe(false);
+    expect(applyFilters(result.data.rows, { ...DEFAULT_FILTERS, site: "b.example", triage: "all" })).toHaveLength(1);
   });
 
   it("flags and trims an over-long list, keeping the most severe findings", async () => {

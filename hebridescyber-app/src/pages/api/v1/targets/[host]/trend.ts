@@ -33,16 +33,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Same shape as GET /api/v1/scans' own limit handling.
   const limit = Math.min(Number(req.query.limit) || 20, 100);
 
-  // No indexed hostname column to query against directly (same tradeoff
-  // clientScanHistory.ts accepts) — fetch this owner's most recent completed
-  // scans across all targets and filter client-side. Fine at today's scale;
-  // worth a real indexed column if a user routinely runs 100+ scans of other
-  // targets between two scans of the same host.
+  // The host first: an account with many sites would fill the limit with the
+  // others. The pattern also matches longer names, so each is compared below.
   const { data: candidates, error } = await supabaseAdmin
     .from("scans")
     .select("target_url, created_at, scan_results(score, created_at)")
     .eq("owner", caller.ownerId)
     .eq("status", "completed")
+    .ilike("target_url", `%${host}%`)
     .order("created_at", { ascending: false })
     .limit(200);
 

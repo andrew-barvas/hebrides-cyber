@@ -11,8 +11,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CeAnswerValue } from "../ceSelfAssessment";
 import { displayStatus } from "../deviceAgent/patchRule";
-import { hostOf } from "../findingLifecycle";
 import { loadFindingsView, type FindingRow } from "../findingsView";
+import { latestScanOfEachSite } from "../latestScans";
 import type { DocumentKind } from "../trustDocumentKinds";
 
 export type EvidenceFinding = Pick<FindingRow, "host" | "checkId" | "title" | "knownExploited">;
@@ -98,7 +98,7 @@ const emailUnread = (r: ResultRow) => Array.isArray(r.dnsIncomplete) && r.dnsInc
 export async function loadEvidenceFacts(supabaseAdmin: SupabaseClient, ownerId: string, now: Date = new Date()): Promise<EvidenceFacts> {
   const [view, allScans, m365, workspace, declared, devices, documents, profiles] = await Promise.all([
     loadFindingsView(supabaseAdmin, ownerId, now).catch(() => null),
-    supabaseAdmin.from("scans").select("id, target_url, created_at").eq("owner", ownerId).eq("status", "completed").order("created_at", { ascending: false }).limit(200),
+    latestScanOfEachSite(supabaseAdmin, ownerId).catch(() => null),
     supabaseAdmin.from("m365_tenants").select("last_checked_at").eq("owner", ownerId).order("last_checked_at", { ascending: false }).limit(1).maybeSingle(),
     supabaseAdmin.from("workspace_connections").select("last_checked_at").eq("owner", ownerId).maybeSingle(),
     supabaseAdmin.from("ce_self_assessment").select("question_key, answer, updated_at").eq("owner", ownerId),
@@ -110,14 +110,9 @@ export async function loadEvidenceFacts(supabaseAdmin: SupabaseClient, ownerId: 
   // Without the findings, "checked, and nothing found" can't be said of anything
   // that was checked: the open problems are exactly what we failed to read.
   const findingsRead = Boolean(view?.ok);
-  const scans = findingsRead ? allScans : { data: null, error: null };
 
-  // Latest completed scan per host, newest hosts first.
-  const latest = new Map<string, { id: string; created_at: string }>();
-  for (const s of (scans.error ? [] : (scans.data ?? [])) as Array<{ id: string; target_url: string; created_at: string }>) {
-    const host = hostOf(s.target_url);
-    if (host && !latest.has(host) && latest.size < MAX_SITES) latest.set(host, { id: s.id, created_at: s.created_at });
-  }
+  // The most recently scanned sites.
+  const latest = new Map(findingsRead && allScans?.ok ? [...allScans.byHost].slice(0, MAX_SITES) : []);
   let sites: SiteEvidence[] = [];
   if (latest.size) {
     const { data, error } = await supabaseAdmin

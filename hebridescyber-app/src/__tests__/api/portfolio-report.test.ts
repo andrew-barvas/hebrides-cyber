@@ -48,7 +48,7 @@ function agency() {
 
 function portfolio(brand: { brand_name?: string; brand_logo_url?: string } | null = null) {
   tables.monitored_targets = [{ data: [{ id: "t1", target_url: "https://a.example/" }, { id: "t2", target_url: "https://a.example" }, { id: "t3", target_url: "https://b.example" }, { id: "t4", target_url: "https://new.example" }], error: null }];
-  tables.scans = [{
+  tables.latest_scans = [{
     data: [
       { id: "s-a2", target_url: "https://a.example", created_at: "2026-10-05T00:00:00Z" },
       { id: "s-b", target_url: "https://b.example/", created_at: "2026-10-04T00:00:00Z" },
@@ -107,7 +107,7 @@ describe("GET /api/portfolio-report", () => {
   it("says so when there are no monitored sites", async () => {
     agency();
     tables.monitored_targets = [{ data: [], error: null }];
-    tables.scans = [{ data: [], error: null }];
+    tables.latest_scans = [{ data: [], error: null }];
     const { req, res } = get();
     await handler(req, res);
     expect(res._getStatusCode()).toBe(404);
@@ -128,7 +128,7 @@ describe("GET /api/portfolio-report", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     agency();
     portfolio();
-    tables.scans = [{ data: null, error: { message: "scans down" } }];
+    tables.latest_scans = [{ data: null, error: { message: "scans down" } }];
     const scans = get({ format: "html" });
     await handler(scans.req, scans.res);
     expect(scans.res._getStatusCode()).toBe(500);
