@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AssetRegister, { DEFAULT_REGISTER_FILTERS, InternetFacingBadge, registerQuery, shortDate, StatusBadge, type RegisterRow } from "./AssetRegister";
 
@@ -114,6 +114,15 @@ describe("AssetRegister", { timeout: 15_000 }, () => {
     expect(screen.getByRole("button", { name: "Unknown: 4" })).toHaveAttribute("aria-pressed", "true");
     await user.selectOptions(screen.getByRole("combobox", { name: "Criticality" }), "high");
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("criticality=high"))).toBe(true));
+  });
+
+  it("starts filtered to the source a link names, and ignores one that isn't real", async () => {
+    render(<AssetRegister token="t" initialSeenBy="cloud_account" />);
+    expect(await screen.findByRole("combobox", { name: "Seen by" })).toHaveValue("cloud_account");
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/asset-register?seen_by=cloud_account")).toBe(true));
+    cleanup();
+    render(<AssetRegister token="t" initialSeenBy="nonsense" />);
+    expect(await screen.findByRole("combobox", { name: "Seen by" })).toHaveValue("");
   });
 
   it("searches by name prefix and clears filters", async () => {

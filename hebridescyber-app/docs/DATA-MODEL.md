@@ -194,7 +194,7 @@ Design: [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.1. Code in `src/lib/assetRe
 | Table | What | Access |
 |---|---|---|
 | `assets` | One asset per (`owner`, `kind`, `asset_key`): `kind` (`web_host`, `device`, `kit_item`; `service` reserved for phase 3), `label`, `display_name`, `criticality` (+ generated `criticality_rank`), `environment`, `internet_facing_derived` / `_derived_at` / `_manual` / `_note`, `status` (`active`/`unknown`/`retired`) with `status_reason` and `reappeared_at`, `responsible_user` or `responsible_name`, `notes`, `first_seen_at`, `last_seen_at`, `ownership_mark` (`ours`/`third_party`/`excluded`, websites only) with `ownership_set_at` / `_by` (migration 154), and `context_updated_at` / `_by` (set only when a person changes criticality or environment) | Owner reads; team members read the owner's, except `device` rows, which are the owner's alone. Writes service role only, through `/api/asset-register` and the sync |
-| `asset_sources` | Provenance: which source saw the asset (`monitored_target`, `scan_inventory`, `easm`, `scan_finding`, `agent_device`, `kit_item`) and its id there, `discovered_via`, `first_linked_at`, `last_seen_at`, `removed_at` + `removed_reason` (both or neither) | Readable when the asset is (`caller_can_view_asset()`, `SECURITY DEFINER`). Writes service role only |
+| `asset_sources` | Provenance: which source saw the asset (`monitored_target`, `scan_inventory`, `easm`, `scan_finding`, `agent_device`, `kit_item`, `cloud_account`) and its id there, `source_name` (cloud accounts only), `discovered_via`, `first_linked_at`, `last_seen_at`, `removed_at` + `removed_reason` (both or neither) | Readable when the asset is (`caller_can_view_asset()`, `SECURITY DEFINER`). Writes service role only |
 | `asset_events` | History: `first_seen`, `source_linked`, `source_removed`, `status_changed`, `context_changed`, `reappeared` (and phase 2/3 kinds), with `from_value`/`to_value` (≤ 200 chars), `actor` (null for the sync) and `detail` | Same as `asset_sources` |
 | `asset_sync_runs` | Per (owner, source): `last_ok_at`, `last_error_at`, `error_count`, so the reconcile job alerts on the third failure in a row | Service role only (RLS on, no policies) |
 | `job_clock` | The job clock (migration 132): one row per workflow with its latest turn, when it was claimed and when it was started. `claim_clock_job()` gives each turn to one caller | Service role only (RLS on, no policies) |
@@ -345,6 +345,10 @@ erDiagram
     cloud_credentials {
         text provider "aws|azure|gcp"
         jsonb credentials_encrypted "AES-256-GCM, CREDENTIALS_ENC_KEY"
+        text systems_status "read|refused|failed, null before the first look"
+        timestamptz systems_checked_at
+        int systems_found
+        text_array systems_unread "services the last look could not read"
     }
     blog_posts {
         text status "draft|published|scheduled"

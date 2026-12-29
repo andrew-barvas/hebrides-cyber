@@ -20,6 +20,11 @@ name: Data Retention Cleanup
 #   AZURE_STORAGE_CONNECTION_STRING           - optional, PDF report cleanup
 #                                                is skipped (logged, not
 #                                                failed) if unset
+#   CREDENTIALS_ENC_KEY                       - opens the stored details of
+#                                                connected cloud accounts
+#                                                (_SECOND: only while changing keys)
+#   PROWLER_AWS_ACCESS_KEY_ID / _SECRET_...   - optional, our own AWS identity
+#                                                for accounts connected by role
 #   SENTRY_DSN                                - optional, the asset register
 #                                                reconcile's failure alerts
 
@@ -74,6 +79,20 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: npm run assets:reconcile
+      # What each connected Azure or AWS account has open to the internet, for
+      # the asset register (docs/ASSET-REGISTER.md). Prints counts only.
+      - name: List systems in connected cloud accounts
+        if: always()
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          CREDENTIALS_ENC_KEY: ${{ secrets.CREDENTIALS_ENC_KEY }}
+          CREDENTIALS_ENC_KEY_SECOND: ${{ secrets.CREDENTIALS_ENC_KEY_SECOND }}
+          PROWLER_AWS_ACCESS_KEY_ID: ${{ secrets.PROWLER_AWS_ACCESS_KEY_ID }}
+          PROWLER_AWS_SECRET_ACCESS_KEY: ${{ secrets.PROWLER_AWS_SECRET_ACCESS_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: npm run assets:cloud
       # The register against the older lists it will replace (docs/ASSET-REGISTER.md
       # 6.6). After the reconcile, so it compares today's register. Writes only
       # its own record, and prints counts, never which assets.

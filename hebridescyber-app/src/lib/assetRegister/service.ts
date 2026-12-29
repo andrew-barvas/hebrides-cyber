@@ -180,7 +180,7 @@ async function loadSummary(sb: SupabaseClient, ownerId: string, kinds: AssetKind
   };
 }
 
-export type AssetSourceView = { source: SourceKind; discovered_via: string | null; first_linked_at: string; last_seen_at: string | null; removed_at: string | null; removed_reason: string | null };
+export type AssetSourceView = { source: SourceKind; source_name: string | null; discovered_via: string | null; first_linked_at: string; last_seen_at: string | null; removed_at: string | null; removed_reason: string | null };
 export type AssetEventView = { id: number; at: string; kind: string; from_value: string | null; to_value: string | null; actor: string | null; detail: Record<string, unknown> | null };
 
 export type AssetDetail = {
@@ -218,7 +218,7 @@ export async function loadAssetDetail(
   if (!asset || !canViewKind(input.role, asset.kind) || !input.kinds.includes(asset.kind)) return { ok: false, status: 404, error: "Asset not found." };
 
   const [sources, events, known] = await Promise.all([
-    sb.from("asset_sources").select("source, discovered_via, first_linked_at, last_seen_at, removed_at, removed_reason").eq("owner", input.ownerId).eq("asset_id", asset.id).order("first_linked_at", { ascending: true }),
+    sb.from("asset_sources").select("source, source_name, discovered_via, first_linked_at, last_seen_at, removed_at, removed_reason").eq("owner", input.ownerId).eq("asset_id", asset.id).order("first_linked_at", { ascending: true }),
     sb.from("asset_events").select("id, at, kind, from_value, to_value, actor, detail").eq("owner", input.ownerId).eq("asset_id", asset.id).order("at", { ascending: false }).limit(EVENT_LIMIT),
     loadKnownSites(sb, input.ownerId, input.now),
   ]);

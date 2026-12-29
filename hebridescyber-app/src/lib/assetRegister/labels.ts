@@ -2,6 +2,7 @@
 // "safe", never "offline": unknown means we haven't seen it, not that it is
 // gone. Pure, so browser code can import it.
 import type { Criticality, Environment } from "../targetCriticality";
+import { CLOUD_SERVICES, isCloudService } from "../cloudSystems/types";
 import type { AssetKind } from "./keys";
 import type { AssetStatus, SourceKind, StatusReason } from "./sync";
 
@@ -30,11 +31,13 @@ export const SOURCE_LABELS: Record<SourceKind, string> = {
   scan_finding: "an open-port finding",
   agent_device: "the device agent",
   kit_item: "your office kit list",
+  cloud_account: "your connected cloud account",
 };
 
 /** "found by an earlier scan" when the original source was never stored. */
 export function discoveredViaText(source: SourceKind, via: string | null): string | null {
   if (source === "scan_inventory" && !via) return "found by an earlier scan";
+  if (source === "cloud_account") return isCloudService(via) ? CLOUD_SERVICES[via] : null;
   if (via === "crt.sh") return "certificate transparency";
   if (via === "dns-brute") return "DNS name guessing";
   if (via === "subfinder") return "passive subdomain sources";

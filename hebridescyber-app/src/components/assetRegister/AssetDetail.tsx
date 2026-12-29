@@ -52,7 +52,7 @@ export type DetailResponse = {
   /** Null for anything but a website. */
   ownership: OwnershipState | null;
   responsible_label: string | null;
-  sources: Array<{ source: SourceKind; discovered_via: string | null; first_linked_at: string; last_seen_at: string | null; removed_at: string | null; removed_reason: string | null }>;
+  sources: Array<{ source: SourceKind; source_name?: string | null; discovered_via: string | null; first_linked_at: string; last_seen_at: string | null; removed_at: string | null; removed_reason: string | null }>;
   events: Array<{ id: number; at: string; kind: string; from_value: string | null; to_value: string | null; actor: string | null; detail: Record<string, unknown> | null }>;
   editable: AssetEditField[];
   people: Array<{ id: string; email: string | null; role: string }> | null;
@@ -472,6 +472,7 @@ export default function AssetDetail({ token, id, account = "" }: { token: string
                   <li key={`${s.source}-${i}`} className={s.removed_at ? "text-cybermuted" : "text-cybertext"}>
                     <span className="first-letter:uppercase">{SOURCE_LABELS[s.source]}</span>
                     {via && <span className="text-cybermuted"> ({via})</span>}
+                    {s.source_name && <span className="block break-words text-xs text-cybertext">{s.source_name}</span>}
                     <span className="block text-xs text-cybermuted">
                       {s.removed_at ? `No longer tracking it since ${shortDate(s.removed_at)}` : `Last seen ${shortDate(s.last_seen_at)}`}
                     </span>
