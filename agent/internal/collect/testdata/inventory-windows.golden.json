@@ -121,6 +121,84 @@
       "hypervisor": "KVMKVMKVM"
     }
   },
+  "settings": {
+    "checked": true,
+    "items": [
+      {
+        "id": "disk_encryption",
+        "state": "off",
+        "detail": "BitLocker isn't protecting the system drive"
+      },
+      {
+        "id": "firewall",
+        "state": "off",
+        "detail": "Windows Firewall is off for these networks: public"
+      },
+      {
+        "id": "antivirus",
+        "state": "on",
+        "detail": "Windows Defender"
+      },
+      {
+        "id": "antivirus_current",
+        "state": "on",
+        "detail": "Windows Defender"
+      },
+      {
+        "id": "auto_updates",
+        "state": "on",
+        "detail": "Windows installs updates by itself"
+      },
+      {
+        "id": "screen_lock",
+        "state": "on",
+        "detail": "Locks after 15 minutes"
+      },
+      {
+        "id": "remote_login",
+        "state": "on",
+        "detail": "Remote Desktop asks for a sign-in before it connects"
+      },
+      {
+        "id": "guest_account",
+        "state": "on",
+        "detail": "The Guest account is disabled"
+      }
+    ],
+    "admins": 2
+  },
+  "health": {
+    "checked": true,
+    "started_at": "2026-11-19T07:30:00Z",
+    "restart_needed": true,
+    "disks": [
+      {
+        "name": "C:",
+        "total_mb": 243186,
+        "used_percent": 96
+      }
+    ]
+  },
+  "ports": {
+    "checked": true,
+    "open": [
+      {
+        "protocol": "tcp",
+        "port": 135,
+        "program": "svchost"
+      },
+      {
+        "protocol": "tcp",
+        "port": 139,
+        "program": "System"
+      },
+      {
+        "protocol": "tcp",
+        "port": 3389,
+        "program": "svchost"
+      }
+    ]
+  },
   "truncated": false,
   "errors": []
 }

@@ -92,6 +92,26 @@ export const deviceListSchema = z.object({
       due_soon_count: z.number().int().nullable(),
       overdue: z.array(z.object({ kind: z.enum(["pending_update", "cve", "unsupported_os"]), title: z.string(), subject: z.string(), severity: z.string().nullable(), due_by: z.string().nullable().describe("A date.") })).describe("At most 25; overdue_count has them all."),
       gaps: z.array(z.string()).describe("Why the result isn't complete, when it isn't."),
+      protection: z
+        .object({
+          problem_count: z.number().int(),
+          items: z.array(
+            z.object({
+              id: z.string(),
+              label: z.string(),
+              state: z.enum(["ok", "problem", "unknown", "not_applicable"]).describe("unknown means it couldn't be checked, not that it's fine."),
+              detail: z.string().nullable(),
+              fix: z.string().nullable().describe("What to do about a problem."),
+            }),
+          ),
+          administrators: z.number().int().nullable().describe("How many accounts can administer the device."),
+          started_at: z.string().nullable(),
+          restart_needed: z.boolean().nullable(),
+          disks: z.array(z.object({ name: z.string(), total_mb: z.number().int(), used_percent: z.number().int() })),
+          open_ports: z.array(z.object({ protocol: z.string(), port: z.number().int(), program: z.string() })).nullable().describe("What accepts connections from other machines. A firewall may still refuse them. null when it couldn't be read."),
+        })
+        .nullable()
+        .describe("Security settings, disk space and open ports, as of last_seen_at. null for a device that hasn't sent them, such as a Mac."),
     }),
   ),
   count: z.number().int(),

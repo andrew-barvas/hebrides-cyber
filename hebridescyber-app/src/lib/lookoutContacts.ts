@@ -1,4 +1,4 @@
-// Who to contact at a Lookout customer (migration 179): who is emailed when a
+// Who to contact at a Lookout customer (migration 181): who is emailed when a
 // report is published, and who we ring about something urgent, in what order.
 // Pure, and used by the page, the routes and the admin tab. A contact is only a
 // name and how to reach them: they get no access to the account.

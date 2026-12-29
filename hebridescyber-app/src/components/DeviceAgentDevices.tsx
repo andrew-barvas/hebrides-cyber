@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { Laptop } from "lucide-react";
 import DeviceFleet from "@/components/DeviceFleet";
+import DeviceProtection from "@/components/DeviceProtection";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AGENT_RELEASE, guideUrl, installGuides, releaseUrl, unavailableNote, type AgentRelease } from "@/lib/deviceAgent/agentRelease";
+import type { DescribedPosture } from "@/lib/deviceAgent/posture";
 import type { TokenNotice } from "@/lib/deviceAgent/tokenNotice";
 import { cn } from "@/lib/utils";
 
@@ -38,6 +40,7 @@ type Device = {
   evaluation: { summary?: string; overdue?: PatchItem[]; dueSoon?: PatchItem[]; gaps?: string[] } | null;
   match: { cve_count: number; os_eol: { cycle: string; state: string; eolDate: string | null } | null; coverage: { softwareTotal: number; softwareChecked: number } | null } | null;
   matched_at: string | null;
+  posture?: DescribedPosture | null;
 };
 
 export const STATUS_LABELS: Record<Device["status"], { label: string; tone: string }> = {
@@ -156,6 +159,11 @@ function DeviceRow({ device, onRevoke }: { device: Device; onRevoke: (id: string
             {device.hostname ?? "—"} · {os || "OS not reported yet"} · last report {date(device.last_seen_at)}
           </p>
           {ev?.summary && device.status !== "revoked" && <p className="mt-1 text-xs text-cybertext">{ev.summary}</p>}
+          {device.posture && device.posture.problem_count > 0 && device.status !== "revoked" && (
+            <p className="mt-1 text-xs text-warning">
+              {device.posture.problem_count} protection problem{device.posture.problem_count === 1 ? "" : "s"}: {device.posture.items.filter((i) => i.state === "problem").map((i) => i.label).join(", ")}.
+            </p>
+          )}
           {device.token_notice && <p className="mt-1 text-xs text-warning">{TOKEN_NOTICES[device.token_notice]}</p>}
         </div>
         <div className="flex items-center gap-2">
@@ -176,6 +184,7 @@ function DeviceRow({ device, onRevoke }: { device: Device; onRevoke: (id: string
         <div className="mt-3 space-y-3 border-t border-cyberborder pt-3">
           <ItemList items={ev.overdue ?? []} heading="Overdue" />
           <ItemList items={ev.dueSoon ?? []} heading="Due within 14 days" />
+          {device.posture && <DeviceProtection posture={device.posture} />}
           {(ev.gaps?.length ?? 0) > 0 && (
             <div>
               <p className="mb-1 font-mono text-xs uppercase tracking-wide text-cybermuted">What&apos;s missing</p>
@@ -318,7 +327,7 @@ export default function DeviceAgentDevices({ token, release = AGENT_RELEASE }: {
         <EmptyState
           icon={<Laptop />}
           title="No devices yet"
-          description="Add a device, then install the agent on it. It reports the OS version, installed software and pending updates once a day, and never scans your network."
+          description="Add a device, then install the agent on it. It reports the OS version, installed software, pending updates and, on Windows and Linux, security settings, disk space and open ports once a day. It never scans your network."
         />
       ) : (
         <>

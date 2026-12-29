@@ -14,6 +14,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { generateWebhookSecret } from "@/lib/webhooks";
+import { chatKind, chatLinkProblem, shownUrl } from "@/lib/webhookChat";
 import { logAuditEvent } from "@/lib/audit";
 import { choicesOffered, engagementOptions, notOneOf } from "@/lib/engagementOptions";
 import { validateNoSsrf } from "@/lib/ownership";
@@ -50,6 +51,9 @@ async function threatEventsAllowed(res: NextApiResponse, ownerId: string, events
   return true;
 }
 
+/** A webhook as the page sees it: never the part of a link that lets anyone post to it. */
+const shown = <T extends { url: string }>(row: T) => ({ ...row, url: shownUrl(row.url), kind: chatKind(row.url) });
+
 const deleteWebhookSchema = z.object({
   id: z.string().min(1, "id is required"),
 });
@@ -67,12 +71,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // server-side, to sign outgoing deliveries.
     const { data, error } = await supabaseAdmin
       .from("webhooks")
-      .select("id, name, url, events, failure_count, last_success_at, last_failure_at, disabled_at, created_at")
+      .select("id, name, url, events, failure_count, last_success_at, last_failure_at, last_error, disabled_at, created_at")
       .eq("owner", caller.ownerId)
       .order("created_at", { ascending: false });
 
     if (error) return respondInternalError(res, "webhooks", error);
-    return res.status(200).json({ webhooks: data ?? [], ...(await engagementOptions(supabaseAdmin, caller.ownerId, "webhooks")) });
+    return res.status(200).json({ webhooks: (data ?? []).map(shown), ...(await engagementOptions(supabaseAdmin, caller.ownerId, "webhooks")) });
   }
 
   if (req.method === "POST") {
@@ -91,6 +95,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (parsed.protocol !== "https:") {
       return res.status(400).json({ error: "url must use https — a plaintext http endpoint can't keep the signing secret confidential in transit" });
+    }
+
+    // A Slack or Teams link gets a readable message instead of the event
+    // (webhookChat.ts), so it has the same plan rule as the other chat alerts.
+    const problem = chatLinkProblem(url);
+    if (problem) return res.status(400).json({ error: problem });
+    if (chatKind(url)) {
+      const gate = await planGate(supabaseAdmin, caller.ownerId, "pro");
+      if (gate === "error") return respondInternalError(res, "webhooks", { message: "plan lookup failed" }, { publicMessage: "Could not check your plan. Try again." });
+      if (gate === "denied") return res.status(403).json({ error: "Slack and Microsoft Teams alerts need the Pro or Agency plan.", code: "plan_required" });
     }
 
     // Unlike the Slack/Teams vendor fields (webhookUrlValidation.ts's
@@ -133,14 +147,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       action: "webhook.created",
       resourceType: "webhook",
       resourceId: data.id,
-      metadata: { url, name: label, events },
+      metadata: { url: shownUrl(url), name: label, events },
     });
 
     // The only time the plaintext secret is ever returned. Unlike an API key,
     // it IS still readable server-side afterwards (see src/lib/webhooks.ts
     // for why), but the UI should still treat this as the one moment to
     // copy it down, rather than adding a "reveal" affordance later.
-    return res.status(201).json({ ...data, secret });
+    return res.status(201).json({ ...shown(data), secret });
   }
 
   if (req.method === "PATCH") {
@@ -171,17 +185,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === "DELETE") {
-    const body = parseBody(deleteWebhookSchema, req.body, res);
+    // The id can come in the address: not everything passes on a DELETE's body.
+    const body = parseBody(deleteWebhookSchema, req.query?.id ? { id: req.query.id } : req.body, res);
     if (!body) return;
     const { id } = body;
 
-    const { error } = await supabaseAdmin
+    const { data: removed, error } = await supabaseAdmin
       .from("webhooks")
       .delete()
       .eq("id", id)
-      .eq("owner", caller.ownerId);
+      .eq("owner", caller.ownerId)
+      .select("id");
 
     if (error) return respondInternalError(res, "webhooks", error);
+    if (!removed?.length) return res.status(404).json({ error: "Webhook not found. It may already have been removed." });
 
     await logAuditEvent(supabaseAdmin, {
       actorId: caller.ownerId,

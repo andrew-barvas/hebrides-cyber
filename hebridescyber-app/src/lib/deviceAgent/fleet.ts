@@ -1,11 +1,14 @@
 // The device list summed up for the charts: how the account stands now, by
 // operating system, and which overdue updates would help the most devices.
 // Pure, and safe in the browser.
+import { problemTitle, type DescribedPosture, type PostureId } from "./posture";
+
 export type FleetStatus = "passes" | "at_risk" | "fails" | "no_evidence";
 export type FleetDevice = {
   status: string;
   os: { family: string | null };
   evaluation: { overdue?: { key: string; title: string }[] } | null;
+  posture?: Pick<DescribedPosture, "items"> | null;
 };
 export type FleetCounts = Record<FleetStatus, number>;
 
@@ -16,6 +19,24 @@ export const TOP_UPDATES = 5;
 export function fleetStatus(status: string): FleetStatus {
   return status === "passes" || status === "at_risk" || status === "fails" ? status : "no_evidence";
 }
+
+/** Protection problems by how many devices have them, from recent reports only. */
+export function summariseProtection(devices: readonly FleetDevice[]) {
+  const counts = new Map<PostureId, number>();
+  let reporting = 0;
+  for (const d of devices) {
+    if (!d.posture || !hasRecentReport(d.status)) continue;
+    reporting++;
+    for (const i of d.posture.items) if (i.state === "problem") counts.set(i.id, (counts.get(i.id) ?? 0) + 1);
+  }
+  return {
+    reporting,
+    problems: [...counts].map(([id, n]) => ({ id, title: problemTitle(id), devices: n })).sort((a, b) => b.devices - a.devices || a.title.localeCompare(b.title)),
+  };
+}
+
+/** Unlike the 14-day answer, "unknown" still comes with a fresh report. */
+const hasRecentReport = (status: string) => fleetStatus(status) !== "no_evidence" || status === "unknown";
 
 export function summariseFleet(devices: readonly FleetDevice[]) {
   const empty = (): FleetCounts => ({ passes: 0, at_risk: 0, fails: 0, no_evidence: 0 });

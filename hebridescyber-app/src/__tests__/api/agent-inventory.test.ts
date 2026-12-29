@@ -179,6 +179,13 @@ describe("POST /api/agent/inventory", () => {
     expect(update.values).toMatchObject({ hostname: "RECEPTION-PC", os_family: "windows", os_version: "10.0.22631.3447", agent_version: "0.1.0", patch_status: "at_risk", last_match: null });
     expect((update.values as { pending_first_seen: object }).pending_first_seen).toHaveProperty(["windows-update:KB5036893"]);
     expect((update.values as { evaluation: object }).evaluation).not.toHaveProperty("pendingFirstSeen");
+    expect((update.values as { posture: unknown }).posture).toBeNull(); // an agent too old to send it
+  });
+
+  it("stores what a newer agent says about the device's protections", async () => {
+    await call({ body: { ...windowsInventory(), settings: { checked: true, items: [{ id: "firewall", state: "off", detail: "Off" }], admins: 2 } } });
+    const update = writes.find((w) => w.op === "update")!;
+    expect((update.values as { posture: unknown }).posture).toMatchObject({ administrators: 2, items: [{ id: "firewall", state: "problem", detail: "Off" }], open_ports: null });
   });
 
   it("carries the previous match forward, minus CVEs for software since upgraded", async () => {

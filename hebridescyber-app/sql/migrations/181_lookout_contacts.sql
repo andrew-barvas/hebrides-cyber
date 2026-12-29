@@ -1,4 +1,4 @@
--- Migration 179: who to contact at a Lookout customer (src/lib/lookoutContacts.ts).
+-- Migration 181: who to contact at a Lookout customer (src/lib/lookoutContacts.ts).
 --
 --   gets_reports  emailed when a Lookout report is published. The email holds
 --                 no findings, and a contact gets no access to the account.

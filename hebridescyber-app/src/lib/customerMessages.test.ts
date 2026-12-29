@@ -29,6 +29,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/lib/threatWatch/threatFollows.ts": { why: "to whoever asked on the public threats page, who may have no account. Each has its own link to stop it" },
   "src/lib/trial.ts": ["billing"],
   "src/lib/uptimeAlerts.ts": ["site-down"],
+  "src/lib/webhookHealth.ts": ["webhook-off"],
   "src/lib/weeklyFixEmail.ts": ["weekly-fix"],
   "src/pages/api/admin/engagement-requests.ts": ["engagement"],
   "src/pages/api/admin/engagement-retests.ts": ["engagement"],

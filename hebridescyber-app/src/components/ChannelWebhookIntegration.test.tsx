@@ -114,6 +114,29 @@ describe("ChannelWebhookIntegration", () => {
     await screen.findByText("Slack didn't accept the test message.");
   });
 
+  it.each([
+    ["teams", "https://outlook.office.com/webhook/old", { msTeamsWebhookUrl: null }],
+    ["slack", "https://hooks.slack.com/services/T/B/x", { slackWebhookUrl: null }],
+  ] as const)("removes a saved %s channel once asked twice", async (provider, saved, want) => {
+    if (provider === "teams") sessionState.teamsWebhookUrl = saved;
+    else sessionState.slackWebhookUrl = saved;
+    render(<ChannelWebhookIntegration provider={provider} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(posted()).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, remove" }));
+    await screen.findByText(/Removed — this channel won't receive alerts/);
+    expect(sentBody()).toEqual(want);
+    expect(screen.getByLabelText(/webhook URL/)).toHaveValue("");
+    expect(refreshMock).toHaveBeenCalled();
+  });
+
+  it("offers nothing to remove before a link is saved", () => {
+    render(<ChannelWebhookIntegration provider="teams" />);
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
   it("offers no test for an unsaved link", () => {
     render(<ChannelWebhookIntegration provider="teams" />);
     expect(screen.queryByRole("button", { name: "Send test" })).toBeNull();
