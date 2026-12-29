@@ -80,6 +80,7 @@ function Entry({ e }: { e: ReferenceEntry }) {
         Scope: <Code>{e.scope}</Code>
       </p>
       <FieldList title="In the address" rows={e.params} note={(f) => (f.place === "path" ? ", part of the path" : "")} />
+      <FieldList title="Optional headers" rows={e.headers} note={() => ""} />
       <FieldList title="Send as JSON" rows={e.body} note={(f) => (f.required ? ", required" : "")} />
       <h4 className="mt-4 mb-2 text-sm font-semibold">What comes back</h4>
       <p className="text-sm text-cybertext/80">

@@ -84,6 +84,7 @@ const UNIQUE: Record<string, string[][]> = {
   pulse_days: [["owner", "day"]],
   threat_follows: [["email", "query"], ["token"]],
   client_sites: [["owner", "host"]],
+  api_idempotency_keys: [["owner", "route", "key_hash"]],
 };
 
 /** Migration 097's partial unique indexes: one open row per key. */

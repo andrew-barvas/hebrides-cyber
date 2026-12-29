@@ -26,6 +26,7 @@ import { isFreeTierExhausted, FREE_TIER_EXHAUSTED_MESSAGE } from "@/lib/freeTier
 import { triggerOnDemandWorkflow } from "@/lib/onDemandScanTrigger";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
+import { withIdempotency, type Answer } from "@/lib/idempotency";
 
 const createScanSchema = z.object({
   target_url: z.string().url("target_url must be a valid URL"),
@@ -102,20 +103,38 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
     return res.status(429).json({ error: "Rate limit exceeded", retry_after_seconds: limit.retryAfterSeconds });
   }
 
+  // After the checks above, so a retry is held to them too. The free scan limit
+  // is inside: it is about starting another scan, and a retry of the last free
+  // one must get its answer back. The answer has no proof token or other secret
+  // in it, and the URL isn't stored: it can carry one of the customer's own.
+  return withIdempotency(
+    supabaseAdmin,
+    req,
+    res,
+    { ownerId, route: "/api/v1/scans", store: ["scan_id", "status", "deduped", "message"], fromRequest: { target_url: targetUrl } },
+    () => startScan(res, ownerId, targetUrl),
+  );
+}
+
+/** Starts the scan and returns the answer to send, or null once an error has been sent. */
+async function startScan(res: NextApiResponse, ownerId: string, targetUrl: string): Promise<Answer | null> {
   let freeScansUsedUp: boolean;
   try {
     freeScansUsedUp = await isFreeTierExhausted(supabaseAdmin, ownerId);
   } catch (err) {
-    return respondInternalError(res, "v1/scans", err as Error, { publicMessage: "Could not check your plan. Try again." });
+    respondInternalError(res, "v1/scans", err as Error, { publicMessage: "Could not check your plan. Try again." });
+    return null;
   }
   if (freeScansUsedUp) {
-    return res.status(402).json({ error: FREE_TIER_EXHAUSTED_MESSAGE, code: "free_tier_exhausted" });
+    res.status(402).json({ error: FREE_TIER_EXHAUSTED_MESSAGE, code: "free_tier_exhausted" });
+    return null;
   }
 
   try {
     await validateNoSsrf(targetUrl);
   } catch (err) {
-    return res.status(400).json({ error: `Invalid target: ${(err as Error).message}` });
+    res.status(400).json({ error: `Invalid target: ${(err as Error).message}` });
+    return null;
   }
 
   // Ownership must already be verified — see the file header for why the
@@ -125,14 +144,16 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
   try {
     domain = hostnameFromUrl(targetUrl);
   } catch {
-    return res.status(400).json({ error: "Could not parse hostname from target_url" });
+    res.status(400).json({ error: "Could not parse hostname from target_url" });
+    return null;
   }
 
   if (!(await isDomainVerified(supabaseAdmin, ownerId, targetUrl))) {
-    return res.status(403).json({
+    res.status(403).json({
       error: await refusalText(supabaseAdmin, ownerId, targetUrl, `Domain "${domain}" is not verified for this account. Verify it in the dashboard before scanning it via the API.`),
       domain,
     });
+    return null;
   }
 
   // Dedupe: return an in-flight scan for the same target rather than stacking
@@ -149,15 +170,21 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (inflightError) return respondInternalError(res, "v1/scans", inflightError, { publicMessage: "Could not check for a scan already running. Try again." });
+  if (inflightError) {
+    respondInternalError(res, "v1/scans", inflightError, { publicMessage: "Could not check for a scan already running. Try again." });
+    return null;
+  }
   if (inflight) {
-    return res.status(202).json({
-      scan_id: inflight.id,
-      target_url: targetUrl,
-      status: inflight.status,
-      deduped: true,
-      message: "A scan for this URL is already in progress — returning it. Poll GET /api/v1/scans/{id} or register a webhook for scan.completed.",
-    });
+    return {
+      status: 202,
+      body: {
+        scan_id: inflight.id,
+        target_url: targetUrl,
+        status: inflight.status,
+        deduped: true,
+        message: "A scan for this URL is already in progress — returning it. Poll GET /api/v1/scans/{id} or register a webhook for scan.completed.",
+      },
+    };
   }
 
   const { data: scan, error: createErr } = await supabaseAdmin
@@ -167,7 +194,8 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
     .single();
 
   if (createErr || !scan) {
-    return respondInternalError(res, "v1/scans", createErr, { publicMessage: "Failed to create scan" });
+    respondInternalError(res, "v1/scans", createErr, { publicMessage: "Failed to create scan" });
+    return null;
   }
 
   // Enqueue rather than call executeScan() directly — see this file's header
@@ -186,7 +214,8 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
   });
   if (jobError) {
     await supabaseAdmin.from("scans").update({ status: "failed" }).eq("id", scan.id);
-    return respondInternalError(res, "v1/scans", jobError, { publicMessage: "Failed to queue scan." });
+    respondInternalError(res, "v1/scans", jobError, { publicMessage: "Failed to queue scan." });
+    return null;
   }
 
   // Awaited so the dispatch call isn't cut off by the function returning —
@@ -194,10 +223,13 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
   // triggerOnDemandWorkflow's doc comment.
   await triggerOnDemandWorkflow();
 
-  return res.status(202).json({
-    scan_id: scan.id,
-    target_url: targetUrl,
-    status: "queued",
-    message: "Scan queued — usually completes within a few minutes. Poll GET /api/v1/scans/{id} or register a webhook for scan.completed.",
-  });
+  return {
+    status: 202,
+    body: {
+      scan_id: scan.id,
+      target_url: targetUrl,
+      status: "queued",
+      message: "Scan queued — usually completes within a few minutes. Poll GET /api/v1/scans/{id} or register a webhook for scan.completed.",
+    },
+  };
 }

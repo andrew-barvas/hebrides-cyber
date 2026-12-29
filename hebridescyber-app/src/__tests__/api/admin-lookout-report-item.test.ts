@@ -3,8 +3,9 @@ import { createMocks, type RequestMethod } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 import type { FakeCall, FakeResult } from "@/lib/kitWatch/testFixtures";
 
-const { adminMock, auditMock, state } = vi.hoisted(() => ({
+const { adminMock, noticeMock, auditMock, state } = vi.hoisted(() => ({
   adminMock: vi.fn(),
+  noticeMock: vi.fn(),
   auditMock: vi.fn(),
   state: { respond: (() => ({})) as (c: FakeCall) => FakeResult, calls: [] as FakeCall[] },
 }));
@@ -24,6 +25,7 @@ vi.mock("@/lib/adminAuth", async () => {
 });
 vi.mock("@/lib/lookoutReportVersions", () => ({ keepLookoutVersion: async () => ({ ok: true, data: { version: 1, sha256: "abc" } }) }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: auditMock }));
+vi.mock("@/lib/lookoutReportNotice", () => ({ sendReportNotices: noticeMock }));
 
 import handler from "@/pages/api/admin/lookout/reports/[id]";
 
@@ -54,6 +56,7 @@ function serve(status: string, extra: (c: FakeCall) => FakeResult | undefined = 
 beforeEach(() => {
   adminMock.mockReset().mockResolvedValue("admin-1");
   auditMock.mockReset();
+  noticeMock.mockReset().mockResolvedValue({ owner: true, contacts: { sent: 1, failed: 0 } });
   state.calls = [];
   serve("draft");
 });
@@ -68,7 +71,7 @@ describe("/api/admin/lookout/reports/[id]", () => {
   it("returns the report and its items in priority order", async () => {
     const res = await call("GET");
     expect(res._getStatusCode()).toBe(200);
-    expect(json(res)).toEqual({ report: { id: REPORT_ID, status: "draft", customer: "cust-1", summary: "s" }, items: [{ id: ITEM_ID, priority: 1 }], sign_off: { required: false, blocked: null } });
+    expect(json(res)).toEqual({ report: { id: REPORT_ID, status: "draft", customer: "cust-1", summary: "s" }, items: [{ id: ITEM_ID, priority: 1 }], sign_off: { required: false, blocked: null }, contacts: [] });
     const items = state.calls.find((c) => c.table === "lookout_report_items")!;
     expect(items.filters).toEqual([
       ["eq", "report_id", REPORT_ID],
@@ -151,6 +154,31 @@ describe("/api/admin/lookout/reports/[id]", () => {
     const res = await call("PATCH", { summary: "x" });
     expect(res._getStatusCode()).toBe(500);
     expect(json(res).error).toBe("report save");
+  });
+
+  it("shows the customer's contacts, the call list first, and says when they couldn't be read", async () => {
+    serve("draft", (c) => (c.table === "lookout_contacts" ? { data: [{ id: "c1", name: "Ann", urgent_order: null }, { id: "c2", name: "Bob", urgent_order: 1 }] } : undefined));
+    expect(json(await call("GET")).contacts.map((c: { name: string }) => c.name)).toEqual(["Bob", "Ann"]);
+    expect(state.calls.find((c) => c.table === "lookout_contacts")!.filters).toEqual([["eq", "owner", "cust-1"]]);
+    vi.spyOn(console, "error").mockImplementationOnce(() => undefined);
+    serve("draft", (c) => (c.table === "lookout_contacts" ? { error: { message: "contacts read" } } : undefined));
+    const res = await call("GET");
+    expect([res._getStatusCode(), json(res).contacts]).toEqual([200, null]);
+  });
+
+  it("sends the notices once a report is published, and at no other time", async () => {
+    const res = await call("PATCH", { status: "published" });
+    expect(noticeMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), { id: REPORT_ID, customer: "cust-1" });
+    expect(json(res).notice).toEqual({ owner: true, contacts: { sent: 1, failed: 0 } });
+    noticeMock.mockClear();
+
+    await call("PATCH", { summary: "Still a draft" });
+    serve("published");
+    await call("PATCH", { status: "draft" });
+    await call("PATCH", { summary: "A correction" });
+    serve("draft", (c) => (c.table === "lookout_reports" && c.op === "update" ? { error: { message: "report save" } } : undefined));
+    expect((await call("PATCH", { status: "published" }))._getStatusCode()).toBe(500);
+    expect(noticeMock).not.toHaveBeenCalled();
   });
 
   it("rejects other methods", async () => {

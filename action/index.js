@@ -447,6 +447,109 @@ async function runDependencies() {
   notice(vulns.length === 0 ? "No known-vulnerable packages introduced." : `${vulns.length} vulnerable package(s) introduced, none at or above "${failOn}".`);
 }
 
+// ---- Parts list (mode: parts-list) ----------------------------------------------
+//
+// Sends the build's SBOM to POST /api/v1/software-lists, so the list in Threat
+// Watch is always the version shipped. Without fail-on it only ever warns. With
+// it, a list we couldn't check doesn't pass, unless on-error says to go on.
+
+const PARTS_LIST_FAIL_ON = ["critical", "high", "medium", "low", "exploited", "none"];
+const MAX_PARTS_LIST_BYTES = 10 * 1024 * 1024;
+const MAX_PARTS_SHOWN = 10;
+
+/** Text from a file or an answer, kept on its line. */
+const oneLine = (text) => String(text).replace(/[\r\n]+/g, " ");
+
+/** Why an answer should fail the step, or null. Counts that aren't known never do. */
+function partsListProblem(flaws, failOn) {
+  if (!flaws || failOn === "none") return null;
+  if (failOn === "exploited") return flaws.exploited > 0 ? `${flaws.exploited} known flaw(s) used in real attacks.` : null;
+  const count = ["critical", "high", "medium", "low"].filter((s) => SEVERITY_RANK[s] >= SEVERITY_RANK[failOn]).reduce((sum, s) => sum + (flaws[s] || 0), 0);
+  return count > 0 ? `${count} known flaw(s) at or above "${failOn}" severity.` : null;
+}
+
+async function runPartsList() {
+  const apiKey = getInput("api-key", { required: true });
+  const file = getInput("parts-list-file", { required: true });
+  const name = getInput("parts-list-name", { required: true });
+  const failOn = getInput("fail-on", { defaultValue: "none" }).toLowerCase();
+  const apiBaseUrl = getInput("api-base-url", { defaultValue: DEFAULT_API_BASE_URL }).replace(/\/$/, "");
+  if (!PARTS_LIST_FAIL_ON.includes(failOn)) {
+    fail(`fail-on must be one of ${PARTS_LIST_FAIL_ON.join(", ")} in mode: parts-list — got "${oneLine(failOn)}"`);
+    return;
+  }
+  const couldNot = (message, why) => {
+    if (failOn !== "none") fail(message, why);
+    setOutput("result", "error");
+    warning(message);
+  };
+  // The list wasn't sent, for a reason that trying again won't change.
+  const notSent = (why) => couldNot(`The parts list was not sent. ${oneLine(why)}`, "settings");
+  const unavailable = (why) => couldNot(`The parts list could not be checked, so nothing is known about its flaws. ${oneLine(why)}`, "service");
+
+  let sbom;
+  let badFile = "";
+  try {
+    if (fs.statSync(file).size > MAX_PARTS_LIST_BYTES) badFile = `${file} is larger than 10 MB.`;
+    else sbom = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+  } catch (err) {
+    badFile = err instanceof SyntaxError ? `${file} isn't JSON. Export it as CycloneDX or SPDX 2 in JSON.` : `Could not read ${file} (${err.code || "unknown error"}).`;
+  }
+  if (badFile) return notSent(badFile);
+
+  let res;
+  let body;
+  try {
+    res = await fetchWithTimeout(
+      `${apiBaseUrl}/api/v1/software-lists`,
+      { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ name, sbom }) },
+      120_000
+    );
+    body = await res.json().catch(() => null);
+  } catch (err) {
+    return unavailable(`Could not reach the Hebrides Cyber API: ${String(err.message).split(apiKey).join("***")}`);
+  }
+  if (!res.ok) {
+    const why = `HTTP ${res.status}: ${(body && body.error) || "no reason given"}`;
+    return mayPass(res.status) ? unavailable(why) : notSent(why);
+  }
+  const list = body && body.list;
+  if (!list || !list.parts) return unavailable("The answer couldn't be read.");
+  if (list.status !== "checked" || !list.flaws) return unavailable(`"${list.name}" was saved, but the lookup failed. We try again within a day.`);
+
+  const { parts, flaws } = list;
+  const exploited = flaws.exploited === null ? "unknown" : flaws.exploited;
+  const reportUrl = `${apiBaseUrl}/dashboard/threats/software`;
+  setOutput("known-flaws", flaws.total);
+  setOutput("exploited-flaws", flaws.exploited ?? "");
+  setOutput("parts-not-checked", parts.couldnt_check);
+  setOutput("report-url", reportUrl);
+
+  const lines = [
+    `${list.name}: ${flaws.total} known flaw(s) in ${parts.checked} part(s) checked.`,
+    `Critical ${flaws.critical}, high ${flaws.high}, medium ${flaws.medium}, low ${flaws.low}, severity unknown ${flaws.unknown_severity}. Used in real attacks: ${exploited}.`,
+    `Parts we couldn't check: ${parts.couldnt_check}.`,
+  ].map(oneLine);
+  const affected = list.affected || [];
+  const shown = affected.slice(0, MAX_PARTS_SHOWN).map((a) => oneLine(`${a.name} ${a.version}: ${a.flaws.slice(0, 4).map((f) => f.cve_ids[0] || f.id).join(", ")}${a.fixed_version ? ` (fixed in ${a.fixed_version})` : ""}`));
+  const more = affected.length > shown.length ? [`and ${affected.length - shown.length} more part(s)`] : [];
+  for (const line of [...lines, ...[...shown, ...more].map((l) => `- ${l}`), reportUrl]) console.log(line);
+  // Names in the list are someone else's text: no links or formatting from them.
+  const md = (l) => l.replace(/[[\]|\\`*_<>]/g, (c) => `\\${c}`);
+  appendToFile("GITHUB_STEP_SUMMARY", ["### Hebrides Cyber: software parts list", "", ...lines.map((l) => `${md(l)}  `), "", ...[...shown, ...more].map((l) => `- ${md(l)}`), "", `[See the list](${reportUrl})`].join("\n"));
+
+  if (parts.couldnt_check > 0) warning(`${parts.couldnt_check} part(s) couldn't be checked, so nothing is known about them.`);
+  if (flaws.exploited === null) {
+    const unknown = "The list of flaws used in attacks couldn't be read, so none could be marked as exploited.";
+    if (failOn === "exploited") fail(unknown, "service");
+    warning(unknown);
+  }
+  if (flaws.unknown_severity > 0 && failOn !== "none" && failOn !== "exploited") warning(`${flaws.unknown_severity} flaw(s) have no known severity, so fail-on can't count them.`);
+  const problem = partsListProblem(flaws, failOn);
+  if (problem) fail(problem, "findings");
+  setOutput("result", "passed");
+}
+
 async function runScan() {
   const apiKey = getInput("api-key", { required: true });
   const targetUrl = getInput("target-url", { required: true });
@@ -532,8 +635,9 @@ async function main() {
   if (onError !== "fail" && onError !== "warn") fail(`on-error must be "fail" or "warn" — got "${onError}"`);
   const mode = getInput("mode", { defaultValue: "scan" }).toLowerCase();
   if (mode === "dependencies") return runDependencies();
+  if (mode === "parts-list") return runPartsList();
   if (mode !== "scan") {
-    fail(`mode must be "scan" or "dependencies" — got "${mode}"`);
+    fail(`mode must be "scan", "dependencies" or "parts-list" — got "${mode}"`);
     return;
   }
   return runScan();

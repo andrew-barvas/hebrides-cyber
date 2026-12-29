@@ -77,17 +77,58 @@ check **fails** rather than passing as clean (unless `fail-on: none`).
 Supported lockfiles are listed under `POST /api/v1/dependency-diff` in
 `docs/API.md`. `target-url` isn't used in this mode.
 
+## Send your parts list (Pro and up)
+
+`mode: parts-list` sends the SBOM your build makes to Threat Watch, so the list
+there is always the version you ship. We check it straight away, print a short
+summary, and check it again about once a day. You're emailed when a flaw in it
+is being used in attacks, once for each flaw however often you build.
+
+```yaml
+name: Parts list
+on:
+  push:
+    branches: [main] # only what you ship: each run replaces the list
+jobs:
+  parts-list:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm sbom --package-lock-only --sbom-format cyclonedx > sbom.json
+      - uses: andrew-barvas/hebrides-cyber/action@master
+        with:
+          mode: parts-list
+          api-key: ${{ secrets.HEBRIDES_CYBER_API_KEY }}
+          parts-list-file: sbom.json
+          parts-list-name: Web shop
+```
+
+- The key needs the `software:write` scope, and no other.
+- The file is CycloneDX or SPDX 2 in JSON, up to 10 MB. The whole file is sent;
+  we keep each part's registry, name and version, and nothing else.
+- **It doesn't fail the step unless you set `fail-on`.** A severity counts every
+  known flaw in the list, not only new ones. `exploited` counts only flaws used
+  in real attacks.
+- With `fail-on` set, the step also fails if the list can't be sent, such as a
+  file that isn't there or a key without the scope.
+- It fails too if our lookup isn't available, or you've sent too many lists this
+  hour, unless you set `on-error: warn`.
+- Without `fail-on`, all of these are warnings. `result` is `error` and the
+  counts are left empty, so it never looks like a clean list.
+
 ## Inputs
 
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|
 | `api-key` | yes | — | Your Hebrides Cyber API key |
-| `mode` | no | `scan` | `scan` or `dependencies` (see above) |
+| `mode` | no | `scan` | `scan`, `dependencies` or `parts-list` (see above) |
+| `parts-list-file` | parts-list mode | — | Path to the SBOM |
+| `parts-list-name` | parts-list mode | — | The list's name in Threat Watch. The same name replaces the list |
 | `target-url` | scan mode | — | URL to scan (must already be verified) |
 | `github-token` | no | — | Token for the PR comment (`secrets.GITHUB_TOKEN`) |
 | `on-error` | no | `fail` | When the check itself can't run: `fail`, or `warn` to let the build go on |
 | `sarif-file` | no | — | `scan` mode: also write every finding here as SARIF |
-| `fail-on` | no | `high` | Fail on a new finding at or above this severity: `critical`, `high`, `medium`, `low`, or `none` to never fail |
+| `fail-on` | no | `high` | Fail on a new finding at or above this severity: `critical`, `high`, `medium`, `low`, or `none` to never fail. In `parts-list` mode the default is `none`, and `exploited` is allowed too |
 | `api-base-url` | no | `https://www.hebridescyber.co.uk` | Override for a self-hosted/staging instance |
 
 ## Outputs
@@ -98,7 +139,10 @@ Supported lockfiles are listed under `POST /api/v1/dependency-diff` in
 | `score` | Security score, 0–100 |
 | `compared-to-previous-scan` | `"true"` if there was a previous scan of this target to diff against, `"false"` for a first scan |
 | `new-finding-count` | Findings newly introduced since the previous scan |
-| `report-url` | Link to the full report in the dashboard |
+| `report-url` | Link to the full report, or the parts list, in the dashboard |
+| `known-flaws` | `parts-list` mode: known flaws in the parts checked |
+| `exploited-flaws` | `parts-list` mode: how many are used in real attacks. Empty if that isn't known |
+| `parts-not-checked` | `parts-list` mode: parts we couldn't check |
 
 ## Triaged findings don't fail the build
 
@@ -124,8 +168,8 @@ Starting a scan is tried three times. While it waits for the scan, a lost
 connection or a server error is tried again every five seconds, and the step
 ends after 12 in a row (about a minute) or after nine minutes in all.
 
-By default the step fails when it couldn't check, because a scan that didn't
-run isn't a pass. If you'd rather an outage of ours didn't hold up your build,
+By default the step fails when it couldn't check (in `parts-list` mode, only with
+`fail-on` set), because a scan that didn't run isn't a pass. If you'd rather an outage of ours didn't hold up your build,
 set `on-error: warn`: the step then warns and goes on, for the last row of the
 table only. Use `result` to tell the difference in a later step.
 
