@@ -26,7 +26,13 @@ export type NvdVendor = {
   name: string;
   /** How NVD names whoever writes the maker's records. */
   source: string;
-  /** Hosts a link may be on to be shown as the maker's advisory. */
+  /** What to call it in a title, when `name` is too long for one. */
+  short?: string;
+  /**
+   * Hosts a link may be on to be shown as the maker's advisory. Empty when the
+   * maker only ever links one page for all of them: advisories that share a page
+   * share a draft, so every flaw after the first would go undrafted.
+   */
   hosts: string[];
   /** Reports flaws in other people's WordPress plugins, not in its own products. */
   plugins?: true;
@@ -52,6 +58,20 @@ export const NVD_VENDORS: readonly NvdVendor[] = [
   { name: "Atlassian", source: "security@atlassian.com", hosts: ["confluence.atlassian.com", "jira.atlassian.com"] },
   { name: "SolarWinds", source: "psirt@solarwinds.com", hosts: ["www.solarwinds.com"] },
   { name: "Progress", source: "security@progress.com", hosts: ["community.progress.com"] },
+  { name: "IBM", source: "psirt@us.ibm.com", hosts: ["www.ibm.com"] },
+  { name: "Hewlett Packard Enterprise (HPE)", short: "HPE", source: "security-alert@hpe.com", hosts: ["support.hpe.com", "csaf.arubanetworking.hpe.com"] },
+  { name: "Dell", source: "secure@dell.com", hosts: ["www.dell.com"] },
+  { name: "SAP", source: "cna@sap.com", hosts: ["me.sap.com"] },
+  { name: "ServiceNow", source: "psirt@servicenow.com", hosts: ["support.servicenow.com"] },
+  { name: "Ping Identity", source: "responsible-disclosure@pingidentity.com", hosts: ["support.pingidentity.com"] },
+  { name: "N-able", source: "a5532a13-c4dd-4202-bef1-e0b8f2f8d12b", hosts: ["me.n-able.com"] },
+  { name: "ConnectWise", source: "7d616e1a-3288-43b1-a0dd-0a65d3e70a49", hosts: [] },
+  { name: "TeamViewer", source: "psirt@teamviewer.com", hosts: ["www.teamviewer.com"] },
+  { name: "JetBrains", source: "cve@jetbrains.com", hosts: [] },
+  { name: "GitHub", source: "product-cna@github.com", hosts: ["docs.github.com"] },
+  { name: "QNAP", source: "security@qnapsecurity.com.tw", hosts: ["www.qnap.com"] },
+  { name: "Synology", source: "security@synology.com", hosts: ["www.synology.com"] },
+  { name: "Trend Micro", source: "security@trendmicro.com", hosts: ["success.trendmicro.com"] },
   { name: PLUGIN_VENDOR, source: "security@wordfence.com", hosts: ["www.wordfence.com"], plugins: true },
   { name: PLUGIN_VENDOR, source: "contact@wpscan.com", hosts: ["wpscan.com"], plugins: true },
   { name: PLUGIN_VENDOR, source: "audit@patchstack.com", hosts: ["patchstack.com"], plugins: true },
@@ -128,7 +148,8 @@ function productName(value: unknown, vendor: NvdVendor): string | null {
   const name = plainText(value, 80);
   if (!name || /^(?:n\/a|unknown)$/i.test(name)) return null;
   if (vendor.plugins) return /wordpress plugin$/i.test(name) ? name : `${name} (WordPress plugin)`;
-  return name.toLowerCase().startsWith(vendor.name.toLowerCase()) ? name : `${vendor.name} ${name}`;
+  const maker = vendor.short ?? vendor.name;
+  return name.toLowerCase().startsWith(maker.toLowerCase()) ? name : `${maker} ${name}`;
 }
 
 /** "Chrome before 158.0.8127.107", "FortiWeb 8.0.2 to 8.0.5", or the version as written. */
@@ -149,7 +170,8 @@ function fixesFor(affected: Affected[]): AdvisoryFix[] {
 function productLabel(products: string[], vendor: NvdVendor): string | null {
   if (products.length < 2) return products[0] ?? null;
   const [first, second, ...rest] = products;
-  const short = second.startsWith(`${vendor.name} `) ? second.slice(vendor.name.length + 1) : second;
+  const maker = vendor.short ?? vendor.name;
+  const short = second.startsWith(`${maker} `) ? second.slice(maker.length + 1) : second;
   return plainText(`${first}, ${short}${rest.length > 0 ? ` and ${rest.length} more` : ""}`, 160);
 }
 

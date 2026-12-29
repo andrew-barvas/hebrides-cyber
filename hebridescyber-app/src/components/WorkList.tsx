@@ -58,7 +58,7 @@ function statusRequests(i: WorkItem, to: TestWorkStatus): Request[] {
 function ticketRequest(i: WorkItem): Request | null {
   if (i.product === "test") return { url: "/api/work/ticket", method: "POST", body: { id: i.id } };
   if (i.product === "threat") return { url: `/api/threats/exposures/${i.id}/ticket`, method: "POST" };
-  return i.href ? { url: `/api/scans/${i.href.split("/").pop()}/create-ticket`, method: "POST", body: { checkId: i.checkId } } : null;
+  return i.ticketScanId ? { url: `/api/scans/${i.ticketScanId}/create-ticket`, method: "POST", body: { checkId: i.checkId } } : null;
 }
 
 const dayText = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
