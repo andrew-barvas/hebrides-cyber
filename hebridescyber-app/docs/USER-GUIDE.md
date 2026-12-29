@@ -407,6 +407,12 @@ management — gated behind `is_admin`, server-side.
    trackable ticket with one click.
 4. Generate a white-labelled PDF report to hand to the client, with the
    agency's own logo instead of Hebrides Cyber's.
+5. When a client leaves, open **Clients → Hand over**. Download their
+   findings and scans as spreadsheets to give them, then stop monitoring
+   their sites and archive them in one step. Archiving alone doesn't stop the
+   scans; the Archived list names any site that is still monitored. Their past
+   scans and findings stay in your account. Uptime checks in your own
+   UptimeRobot account are yours to stop there.
 
 ### 4.5 Developer, CI integration
 

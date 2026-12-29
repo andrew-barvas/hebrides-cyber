@@ -86,7 +86,7 @@ describe("GET /api/clients", () => {
     db.rows("clients")[1].archived_at = now;
     const { body } = await send("GET");
     expect(body.clients.map((c: { name: string }) => c.name)).toEqual(["Bakery"]);
-    expect(body.archived).toMatchObject([{ id: GARAGE, name: "Garage" }]);
+    expect(body.archived).toEqual([{ id: GARAGE, name: "Garage", hosts: ["garage.test"] }]);
     expect(body.unassigned.map((s: { host: string }) => s.host)).toEqual(["spare.test"]);
   });
 
