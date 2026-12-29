@@ -112,7 +112,7 @@ export default function ImportResults({
           <summary className="cursor-pointer">Using another tool, or your own spreadsheet?</summary>
           <div className="mt-2 space-y-2">
             <p>Save it as CSV with these columns, in any order: System, Title, Severity, CVSS vector, Description, Fix and Evidence. Only Title and Severity are needed.</p>
-            <p>Severity is critical, high, medium, low or info. The CVSS vector is version 3, starting CVSS:3.1/. Rows with the same system and title become one finding.</p>
+            <p>Severity is critical, high, medium, low or info. The CVSS vector is version 3 or 4, starting CVSS:3.1/ or CVSS:4.0/. Rows with the same system and title become one finding.</p>
             <Button variant="secondary" size="sm" onClick={() => void saveTemplate()}>
               Download the empty template
             </Button>

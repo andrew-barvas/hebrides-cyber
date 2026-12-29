@@ -14,7 +14,7 @@ import { escapeHtml, REPORT_MUTED, REPORT_TEXT, safeLogoUrl, type ReportBranding
 import { subscriptionGrants } from "./planAccess";
 import type { ReportStatus } from "./lookoutReports";
 import { ATTACK_ATTRIBUTION } from "./scanners/attackMap";
-import { scoreCvss31 } from "./cvss";
+import { scoreCvss } from "./cvss";
 import { COVERAGE_LABEL, areaName, byList, testsLine, type CoverageEntry } from "./engagementCoverage";
 import { RESPONSE_LABEL, describeMinutes, summariseDefence } from "./engagementDefence";
 import { loadActivity, loadCoverageWithTests, type ActivityEntry } from "./engagementProgress";
@@ -143,8 +143,8 @@ function defenceSection(activity: readonly ActivityEntry[]): string {
 }
 
 function cvssText(vector: string | null | undefined): string {
-  const scored = vector ? scoreCvss31(vector) : null;
-  return scored ? ` · CVSS 3.1 ${scored.score.toFixed(1)} (${escapeHtml(scored.vector)})` : "";
+  const scored = vector ? scoreCvss(vector) : null;
+  return scored ? ` · CVSS ${scored.version} ${scored.score.toFixed(1)} (${escapeHtml(scored.vector)})` : "";
 }
 
 function brandOf(branding: ReportBranding | undefined) {

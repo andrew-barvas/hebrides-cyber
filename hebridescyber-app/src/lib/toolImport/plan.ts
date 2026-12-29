@@ -1,7 +1,7 @@
 // What a tool's results would add to an engagement: one finding for each problem
 // on each in-scope system, however many places it was seen. Pure, so the preview
 // can be tested; /api/admin/engagement-progress checks everything again.
-import { scoreCvss31 } from "../cvss";
+import { scoreCvss } from "../cvss";
 import { normaliseScopeHost } from "../exploitability/scope/scopeGuard";
 import type { FindingSeverity } from "../findingsView";
 import { hideSecrets } from "../secretText";
@@ -28,11 +28,12 @@ const RANK: Record<FindingSeverity, number> = { critical: 0, high: 1, medium: 2,
 const sameTitle = (t: string) => t.trim().toLowerCase();
 const cut = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
-/** 3.0 and 3.1 have the same base metrics; anything after them is left off. */
+/** 3.0 and 3.1 have the same base metrics. Anything after a version's base metrics is left off. */
 function baseVector(raw: string): string | null {
   const parts = raw.trim().toUpperCase().split("/");
+  if (parts[0] === "CVSS:4.0") return scoreCvss(parts.slice(0, 12).join("/"))?.vector ?? null;
   if (!/^CVSS:3\.[01]$/.test(parts[0])) return null;
-  return scoreCvss31(["CVSS:3.1", ...parts.slice(1, 9)].join("/"))?.vector ?? null;
+  return scoreCvss(["CVSS:3.1", ...parts.slice(1, 9)].join("/"))?.vector ?? null;
 }
 
 const checkIdOf = (tool: ToolId, key: string) => `import:${tool}:${key.replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 80) || "unnamed"}`;
@@ -107,6 +108,6 @@ export function planImport(results: ToolResults, { scope, listed, noSystemHost }
     };
   });
   items.sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.host.localeCompare(b.host) || a.title.localeCompare(b.title));
-  const notes = otherScores ? [...results.notes, `${otherScores} ${otherScores === 1 ? "has" : "have"} a CVSS score that isn't version 3, so the score was left out.`] : results.notes;
+  const notes = otherScores ? [...results.notes, `${otherScores} ${otherScores === 1 ? "has" : "have"} a CVSS score that isn't version 3 or 4, so the score was left out.`] : results.notes;
   return { tool: results.tool, noSystem, notes, items, outOfScope: [...outside].map(([host, count]) => ({ host, count })).sort((a, b) => b.count - a.count), unread: results.unread, markedWrong: results.markedWrong };
 }

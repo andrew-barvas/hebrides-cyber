@@ -130,6 +130,7 @@ describe("severity against CVSS", () => {
     expect(must(both({ severity: "critical", cvss_vector: HIGH }))).toEqual([]);
     expect(check(both({ severity: "medium", cvss_vector: CRITICAL })).must_fix).toEqual([expect.objectContaining({ rule: "cvss_band", to: "f1-severity" })]);
     expect(must(both({ severity: "low", cvss_vector: null }))).toEqual([]);
+    expect(check(both({ severity: "medium", cvss_vector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N" })).must_fix).toEqual([expect.objectContaining({ rule: "cvss_band" })]);
   });
 
   it("only queries it on a closed engagement, whose findings can't change", () => {

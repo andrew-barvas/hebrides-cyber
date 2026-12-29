@@ -1,5 +1,7 @@
 // /api/admin/finding-library — finding wording to use again (migration 159).
-//   GET  → { entries }
+//   GET  → { entries, ready }
+//        ready is the wording that comes with the product (readyWording.ts), less
+//        any title we have saved our own version of.
 //   POST { action: "save", engagementId, entry } → 201 { id }
 //        engagementId is only used to check the wording names none of that
 //        customer's systems. It isn't stored.
@@ -16,6 +18,7 @@ import { findingFields } from "@/lib/engagementFindingFields";
 import { loadEngagement } from "@/lib/engagements";
 import { MAX_LIBRARY, customerDetails, everyHost, listLibrary } from "@/lib/findingLibrary";
 import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
+import { READY_WORDING } from "@/lib/readyWording";
 import { parseBody } from "@/lib/validate";
 
 const bodySchema = z.discriminatedUnion("action", [
@@ -31,7 +34,10 @@ const sendFailed = (res: NextApiResponse, error: DbError) => (isMissingSchemaErr
 async function list(res: NextApiResponse, forTester = false) {
   res.setHeader("Cache-Control", "private, no-store");
   const entries = await listLibrary(supabaseAdmin);
-  if (entries.ok) return res.status(200).json({ entries: entries.data });
+  if (entries.ok) {
+    const saved = new Set(entries.data.map((e) => e.title.toLowerCase()));
+    return res.status(200).json({ entries: entries.data, ready: READY_WORDING.filter((e) => !saved.has(e.title.toLowerCase())) });
+  }
   return forTester ? respondInternalError(res, "admin/finding-library", entries.error) : sendFailed(res, entries.error);
 }
 
