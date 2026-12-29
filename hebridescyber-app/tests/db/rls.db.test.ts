@@ -56,7 +56,7 @@ const KEY_TABLES: TableSpec[] = [
   { table: "offensive_scan_authorizations", ownerCol: "owner", insert: "insert into offensive_scan_authorizations (owner, target_host, authorized_by, scope) values ($1, 'new.test', $1, 'ack')" },
   { table: "lookalike_domain_sweeps", ownerCol: "owner", insert: "insert into lookalike_domain_sweeps (owner, target_domain) values ($1, 'new.test')" },
   { table: "lookalike_domains", ownerCol: "owner", insert: "insert into lookalike_domains (owner, target_domain, candidate_domain, technique) values ($1, 'new.test', 'new-x.test', 'omission')" },
-  { table: "software_flaw_statements", ownerCol: "owner", insert: "insert into software_flaw_statements (owner, list_id, ecosystem, part, version, flaw_id, justification, detail, review_on) values ($1, '00000000-0000-4000-8000-000000000185', 'npm', 'b', '1', 'F', 'component_not_present', 'forged by a client', current_date)" },
+  { table: "software_flaw_statements", ownerCol: "owner", insert: "insert into software_flaw_statements (owner, list_id, ecosystem, part, version, flaw_id, justification, detail, review_on) values ($1, '00000000-0000-4000-8000-000000000186', 'npm', 'b', '1', 'F', 'component_not_present', 'forged by a client', current_date)" },
   { table: "software_lists", ownerCol: "owner", insert: "insert into software_lists (owner, name, format) values ($1, 'new', 'spdx')" },
   { table: "lookout_contacts", ownerCol: "owner", insert: "insert into lookout_contacts (owner, name, email) values ($1, 'New', 'new@x.test')" },
   { table: "cloud_credentials", ownerCol: "owner", insert: "insert into cloud_credentials (owner, provider, label, credentials_encrypted) values ($1, 'aws', 'new', '{}'::jsonb)" },
@@ -179,7 +179,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await q("insert into lookalike_domains (owner, target_domain, candidate_domain, technique) values ($1, $2, $3, 'omission')", [o, h, `x-${h}`]);
       await q("insert into software_lists (owner, name, format) values ($1, $2, 'cyclonedx')", [o, h]);
       // One with a known id, for the software_flaw_statements insert to point at.
-      await q("insert into software_lists (id, owner, name, format) values ('00000000-0000-4000-8000-000000000185', $1, 'known', 'spdx') on conflict (id) do nothing", [o]);
+      await q("insert into software_lists (id, owner, name, format) values ('00000000-0000-4000-8000-000000000186', $1, 'known', 'spdx') on conflict (id) do nothing", [o]);
       await q("insert into software_flaw_statements (owner, list_id, ecosystem, part, version, flaw_id, justification, detail, review_on) select owner, id, 'npm', 'a', '1', 'F', 'component_not_present', 'Not in what we run', current_date from software_lists where owner = $1", [o]);
       await q("insert into lookout_contacts (owner, name, email) values ($1, 'Ann', $2)", [o, `ann@${h}`]);
       await q("insert into cloud_credentials (owner, provider, label, credentials_encrypted) values ($1, 'aws', $2, '{}'::jsonb)", [o, `cred-${h}`]);

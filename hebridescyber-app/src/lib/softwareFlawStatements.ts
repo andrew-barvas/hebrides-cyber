@@ -1,5 +1,5 @@
 // "This flaw doesn't affect us", said of one flaw in one part of a software
-// parts list (migration 185), and what that does to the counts. Pure and
+// parts list (migration 186), and what that does to the counts. Pure and
 // browser-safe: the page and the API count with the same code.
 //
 // A statement sets a flaw aside; it never says it is fixed. It covers one

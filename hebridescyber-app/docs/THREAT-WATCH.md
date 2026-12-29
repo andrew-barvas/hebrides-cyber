@@ -2334,7 +2334,7 @@ the version that fixes them.
   build's upload alerts straight away, and can't leave it for the daily check:
   each upload resets `checked_at`, so a list sent every day would never be due.
   `told_flaws` is kept when a build replaces a list, so nobody is told twice.
-- **"Doesn't affect us"** (`softwareFlawStatements.ts`, migration 185): the owner
+- **"Doesn't affect us"** (`softwareFlawStatements.ts`, migration 186): the owner
   can set aside one flaw in one part, with one of the five VEX reasons, how they
   know, and a review date up to a year away. It covers that exact version only and
   survives the list being replaced. It never reads as fixed, and the flaw counts
