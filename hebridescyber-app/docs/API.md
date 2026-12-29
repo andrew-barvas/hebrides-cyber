@@ -296,7 +296,16 @@ device.
   "overdue_count": 1,
   "due_soon_count": 0,
   "overdue": [{ "kind": "pending_update", "title": "openssl 3.0.13-0ubuntu3.5", "subject": "openssl", "severity": "important", "due_by": "2026-12-20" }],
-  "gaps": []
+  "gaps": [],
+  "protection": {
+    "problem_count": 1,
+    "items": [{ "id": "firewall", "label": "Firewall", "state": "problem", "detail": "ufw is off and there are no other rules", "fix": "Turn the firewall on…" }],
+    "administrators": 2,
+    "started_at": "2026-12-20T06:00:00Z",
+    "restart_needed": false,
+    "disks": [{ "name": "/", "total_mb": 40188, "used_percent": 61 }],
+    "open_ports": [{ "protocol": "tcp", "port": 22, "program": "sshd" }]
+  }
 }
 ```
 
@@ -305,6 +314,12 @@ something overdue. `unknown` means the last report wasn't enough to say, and
 `stale`, `never_reported` and `token_expired` mean there's no current report.
 `overdue` lists at most 25 items; `overdue_count` has them all, and is `null`
 for a device that has never been checked. Revoked devices aren't listed.
+
+`protection` is what the last report (`last_seen_at`) said about security
+settings, disk space and open ports. It is `null` for a device that hasn't sent
+them, such as a Mac. An item's `state` is `ok`, `problem`, `unknown` (it
+couldn't be checked, which isn't good news) or `not_applicable`. `open_ports`
+lists what is listening for other machines: a firewall may still refuse them.
 
 ### `GET /api/v1/scans/{id}`
 
@@ -1191,6 +1206,19 @@ detail, only what the dashboard shows:
 
 `previous_verdict` and `previous_status` appear on `changed` events only.
 
+### Slack and Microsoft Teams channels
+
+Register a Slack or Teams link and the same events arrive as a readable message
+in that channel instead of the JSON above, without the `hc-` headers. Both need
+Pro and up. A chat link is the key to its channel, so it is never shown back in
+full.
+
+### Testing a webhook
+
+**Send test** (`POST /api/webhooks/test { id }` from a session, up to 20 an
+hour) sends `"event": "webhook.test"` with empty `data`, signed as usual, and
+says whether your endpoint accepted it.
+
 ### Headers
 
 | Header | Value |
@@ -1283,7 +1311,9 @@ anything older than a few minutes.
 - After 20 consecutive failed deliveries, the webhook is automatically
   disabled (visible in **Dashboard → Integrations → Webhooks**) rather than retried forever
   against a dead or mistyped endpoint. Its queued deliveries are then marked
-  dead. Re-registering with a working URL starts the failure count fresh.
+  dead. We email you once when this happens, and the page shows why the last
+  delivery failed. **Test and turn back on** starts it again once a test gets
+  through (audited as `webhook.turned_on`).
 
 ---
 

@@ -32,6 +32,9 @@ export const LIMITS = {
   dotnetRuntimes: 100,
   javaRuntimes: 100,
   cpuFeatures: 64,
+  settings: 20,
+  disks: 50,
+  ports: 200,
   /** Request body limit; also the Next.js bodyParser sizeLimit on the route. */
   bodyBytes: 2 * 1024 * 1024,
 } as const;
@@ -143,6 +146,34 @@ const factsSchema = z.object({
   ),
 });
 
+// ---- Security settings, health and open ports -------------------------------------
+// Sent by newer agents under any schema version (posture.ts says what they mean).
+
+const settingsSchema = z.object({
+  checked: z.boolean(),
+  items: z
+    .array(z.object({ id: z.string().regex(/^[a-z_]{2,40}$/), state: z.enum(["on", "off", "unknown", "not_applicable"]), detail: optText(LIMITS.name) }))
+    .max(LIMITS.settings),
+  admins: z.number().int().min(0).max(100_000).nullable().optional().default(null),
+});
+
+const healthSchema = z.object({
+  checked: z.boolean(),
+  started_at: z
+    .string()
+    .max(LIMITS.short)
+    .refine((s) => s === "" || !Number.isNaN(Date.parse(s)), "must be an RFC 3339 time")
+    .optional()
+    .default(""),
+  restart_needed: z.boolean().nullable().optional().default(null),
+  disks: z.array(z.object({ name: text(LIMITS.name).min(1), total_mb: z.number().int().min(0), used_percent: z.number().int().min(0).max(100) })).max(LIMITS.disks),
+});
+
+const portsSchema = z.object({
+  checked: z.boolean(),
+  open: z.array(z.object({ protocol: z.enum(["tcp", "udp"]), port: z.number().int().min(1).max(65535), program: optText(LIMITS.short) })).max(LIMITS.ports),
+});
+
 export const inventorySchema = z.object({
   schema_version: z.union([z.literal(ACCEPTED_SCHEMA_VERSIONS[0]), z.literal(ACCEPTED_SCHEMA_VERSIONS[1])]),
   agent_version: text(LIMITS.short),
@@ -155,6 +186,9 @@ export const inventorySchema = z.object({
   pending_updates_checked: z.boolean(),
   hotfixes: z.array(hotfixSchema).max(LIMITS.hotfixes).optional().default([]),
   facts: lenient(factsSchema),
+  settings: lenient(settingsSchema),
+  health: lenient(healthSchema),
+  ports: lenient(portsSchema),
   truncated: z.boolean().optional().default(false),
   errors: z.array(text(LIMITS.error)).max(LIMITS.errors).optional().default([]),
 });

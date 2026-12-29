@@ -68,6 +68,33 @@ describe("DeviceAgentDevices", () => {
     expect(screen.getByText(/isn't renewing its token/)).toBeInTheDocument();
   });
 
+  it("shows a device's protection problems, how to fix them, and what couldn't be checked", async () => {
+    const posture = {
+      problem_count: 1,
+      items: [
+        { id: "antivirus", label: "Malware protection", state: "ok", detail: "Microsoft Defender", fix: null },
+        { id: "disk_encryption", label: "Disk encryption", state: "unknown", detail: null, fix: null },
+        { id: "firewall", label: "Firewall", state: "problem", detail: "Off for public networks", fix: "Turn the firewall on." },
+      ],
+      administrators: 1,
+      started_at: null,
+      restart_needed: null,
+      disks: [{ name: "C:", total_mb: 487085, used_percent: 77 }],
+      open_ports: [{ protocol: "tcp", port: 445, program: "System" }],
+    };
+    serve([{ ...failing, posture }]);
+    render(<DeviceAgentDevices token="tok" />);
+    expect(await screen.findByText(/1 protection problem: Firewall/)).toBeInTheDocument();
+    expect(screen.getByText("The firewall is off")).toBeInTheDocument(); // the overview
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByText("Turn the firewall on.")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't check")).toBeInTheDocument();
+    expect(screen.getByText(/1 administrator account · C: 77% full of 476 GB/)).toBeInTheDocument();
+    expect(screen.getByText(/445 \(System\)\. A firewall may still refuse them/)).toBeInTheDocument();
+    const labels = screen.getAllByText(/^(Firewall|Disk encryption|Malware protection)$/).map((e) => e.textContent);
+    expect(labels).toEqual(["Firewall", "Disk encryption", "Malware protection"]);
+  });
+
   it("lists devices with their 14-day status, and details on demand", async () => {
     serve([failing, revoked]);
     render(<DeviceAgentDevices token="tok" />);

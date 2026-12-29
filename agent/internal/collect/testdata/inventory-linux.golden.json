@@ -105,6 +105,82 @@
       "virtual_machine": false
     }
   },
+  "settings": {
+    "checked": true,
+    "items": [
+      {
+        "id": "disk_encryption",
+        "state": "off",
+        "detail": "Linux isn't encrypting the system disk. A hosting provider may encrypt it underneath, which can't be seen from here"
+      },
+      {
+        "id": "firewall",
+        "state": "off",
+        "detail": "No firewall is on. A hosting provider's own firewall can't be seen from here"
+      },
+      {
+        "id": "antivirus",
+        "state": "unknown",
+        "detail": "None of the products we know is running"
+      },
+      {
+        "id": "antivirus_current",
+        "state": "not_applicable"
+      },
+      {
+        "id": "auto_updates",
+        "state": "off",
+        "detail": "Automatic security updates (unattended-upgrades) aren't switched on"
+      },
+      {
+        "id": "screen_lock",
+        "state": "not_applicable",
+        "detail": "This machine has no desktop"
+      },
+      {
+        "id": "remote_login",
+        "state": "on",
+        "detail": "SSH accepts keys, not passwords"
+      },
+      {
+        "id": "guest_account",
+        "state": "not_applicable"
+      }
+    ],
+    "admins": 3
+  },
+  "health": {
+    "checked": true,
+    "started_at": "2023-11-14T22:13:20Z",
+    "restart_needed": true,
+    "disks": [
+      {
+        "name": "/",
+        "total_mb": 40188,
+        "used_percent": 95
+      },
+      {
+        "name": "/srv/my data",
+        "total_mb": 100665,
+        "used_percent": 2
+      }
+    ]
+  },
+  "ports": {
+    "checked": true,
+    "open": [
+      {
+        "protocol": "tcp",
+        "port": 22,
+        "program": "sshd"
+      },
+      {
+        "protocol": "tcp",
+        "port": 5432,
+        "program": "postgres"
+      }
+    ]
+  },
   "truncated": false,
   "errors": []
 }

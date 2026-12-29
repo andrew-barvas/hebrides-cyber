@@ -21,14 +21,21 @@ const EVENTS: Array<{ id: WebhookEventType; label: string }> = [
 type Webhook = {
   id: string;
   name: string | null;
+  /** Without the part that lets anyone post to it. */
   url: string;
+  /** Set for a chat channel, which gets a readable message instead of the event. */
+  kind?: "slack" | "teams" | null;
   events?: string[];
   failure_count: number;
   last_success_at: string | null;
   last_failure_at: string | null;
+  last_error?: string | null;
   disabled_at: string | null;
   created_at: string;
 };
+
+const CHANNEL = { slack: "Slack channel", teams: "Microsoft Teams channel" } as const;
+const nameOf = (w: Webhook) => w.name ?? (w.kind ? CHANNEL[w.kind] : w.url);
 
 export default function Webhooks({ token }: { token: string }) {
   const [webhooks, setWebhooks] = useState<Webhook[]>([]);
@@ -44,6 +51,11 @@ export default function Webhooks({ token }: { token: string }) {
   const [events, setEvents] = useState<string[]>(["scan.completed"]);
   /** The account has an engagement, so its events are offered. */
   const [engagements, setEngagements] = useState(false);
+  /** What happened to one webhook, shown beside it. */
+  const [rowNote, setRowNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
+  const [removedNote, setRemovedNote] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [openDeliveries, setOpenDeliveries] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -104,21 +116,42 @@ export default function Webhooks({ token }: { token: string }) {
     }
   }
 
-  async function remove(id: string) {
-    setError(null);
+  async function act(w: Webhook, run: () => Promise<void>) {
+    setBusy(w.id);
+    setRowNote(null);
+    setRemovedNote(null);
     try {
-      const res = await fetch("/api/webhooks", {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not remove webhook");
-      await load();
+      await run();
     } catch (err) {
-      setError((err as Error).message);
+      setRowNote({ id: w.id, ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(null);
     }
   }
+
+  const remove = (w: Webhook) =>
+    act(w, async () => {
+      const res = await fetch(`/api/webhooks?id=${encodeURIComponent(w.id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? "Could not remove webhook");
+      setConfirming(null);
+      setRemovedNote(`Removed ${nameOf(w)}.`);
+      await load();
+    });
+
+  const sendTest = (w: Webhook) =>
+    act(w, async () => {
+      const res = await fetch("/api/webhooks/test", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ id: w.id }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? "The test could not be sent");
+      // Teams accepts a message before posting it, so only the channel shows that it arrived.
+      setRowNote({ id: w.id, ok: true, text: `Test sent${body.turned_on ? ", and it's back on" : ""}.${w.kind ? " Check that the message appears in the channel." : ""}` });
+      await load();
+    });
 
   async function copySecret() {
     if (!freshSecret) return;
@@ -141,6 +174,9 @@ export default function Webhooks({ token }: { token: string }) {
         signed with the secret below via an <code className="font-mono text-neon/70">hc-signature</code> header.
         Everything except scan completed is queued and retried, so it can arrive a little later. Every event carries <code className="font-mono text-neon/70">hc-delivery-id</code> and{" "}
         <code className="font-mono text-neon/70">hc-event-id</code> headers so you can ignore repeats.
+      </p>
+      <p className="mb-4 text-xs text-cybertext/50 leading-relaxed">
+        Paste a Slack or Microsoft Teams link instead and we post a readable message to that channel. Add as many channels as you need, each with its own events.
       </p>
 
       {freshSecret && (
@@ -208,6 +244,8 @@ export default function Webhooks({ token }: { token: string }) {
         </fieldset>
       </form>
 
+      {removedNote && <p className="mb-3 text-xs text-neon" role="status">{removedNote}</p>}
+
       {loading ? (
         <p className="font-mono text-xs text-cybermuted">// loading…</p>
       ) : webhooks.length === 0 ? (
@@ -219,11 +257,12 @@ export default function Webhooks({ token }: { token: string }) {
               <div className="min-w-0">
                 <p className="text-sm font-medium text-cybertext/80 break-all">
                   {w.name ? `${w.name} — ` : ""}
-                  {w.url}
+                  {w.kind ? <span>{CHANNEL[w.kind]}</span> : w.url}
                 </p>
+                {w.kind && <p className="break-all font-mono text-xs text-cybermuted">{w.url}</p>}
                 <p className="font-mono text-xs text-cybermuted">
                   {w.disabled_at ? (
-                    <span className="text-red-400/80">
+                    <span className="text-danger">
                       disabled after {w.failure_count} failed deliveries
                     </span>
                   ) : w.last_success_at ? (
@@ -236,6 +275,7 @@ export default function Webhooks({ token }: { token: string }) {
                     "not yet triggered"
                   )}
                 </p>
+                {w.last_error && <p className="text-xs text-danger">Last problem: {w.last_error}</p>}
                 <div className="mt-1 flex flex-wrap gap-3">
                   {eventsFor(w.events ?? []).map((ev) => {
                     const current = w.events ?? ["scan.completed"];
@@ -254,20 +294,40 @@ export default function Webhooks({ token }: { token: string }) {
                   })}
                 </div>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  onClick={() => void sendTest(w)}
+                  disabled={busy === w.id}
+                  className="text-xs text-cybermuted hover:text-neon disabled:opacity-40 transition-colors"
+                >
+                  {busy === w.id && confirming !== w.id ? "Sending…" : w.disabled_at ? "Test and turn back on" : "Send test"}
+                </button>
                 <button
                   onClick={() => setOpenDeliveries(openDeliveries === w.id ? null : w.id)}
                   className="text-xs text-cybermuted hover:text-neon transition-colors"
                 >
                   {openDeliveries === w.id ? "Hide deliveries" : "Deliveries"}
                 </button>
-                <button
-                  onClick={() => remove(w.id)}
-                  className="text-xs text-cybermuted hover:text-red-400 transition-colors"
-                >
-                  Remove
-                </button>
+                {confirming === w.id ? (
+                  <>
+                    <button onClick={() => void remove(w)} disabled={busy === w.id} className="text-xs font-semibold text-danger hover:underline disabled:opacity-40">
+                      {busy === w.id ? "Removing…" : "Yes, remove"}
+                    </button>
+                    <button onClick={() => setConfirming(null)} disabled={busy === w.id} className="text-xs text-cybermuted hover:text-neon transition-colors">
+                      Keep it
+                    </button>
+                  </>
+                ) : (
+                  <button onClick={() => setConfirming(w.id)} disabled={busy === w.id} className="text-xs text-cybermuted hover:text-danger disabled:opacity-40 transition-colors">
+                    Remove
+                  </button>
+                )}
               </div>
+              {rowNote?.id === w.id && (
+                <p className={`w-full text-xs ${rowNote.ok ? "text-neon" : "text-danger"}`} role={rowNote.ok ? "status" : "alert"}>
+                  {rowNote.text}
+                </p>
+              )}
               {openDeliveries === w.id && (
                 <div className="w-full">
                   <WebhookDeliveries token={token} webhookId={w.id} />

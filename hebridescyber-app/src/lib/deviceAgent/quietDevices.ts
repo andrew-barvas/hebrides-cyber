@@ -7,9 +7,8 @@ import { deliverNotice, loadOwner } from "../attackSurfaceMonitor";
 import { isMissingSchemaError } from "../dbErrors";
 import { escapeHtml } from "../email";
 import { readAllRows } from "../pagedRead";
-import { planGates } from "../planAccess";
 import { forPublicLog } from "../publicLog";
-import { DEVICE_AGENT_TIER } from "./access";
+import { forEachEntitledOwner } from "./ownerNotices";
 
 export const QUIET_NOTICE_DAYS = 14;
 const DAY_MS = 86_400_000;
@@ -53,24 +52,7 @@ export async function sendQuietDeviceNotices(supabase: SupabaseClient, deps: { d
     if (isMissingSchemaError(read.error)) return out; // before migration 148
     throw new Error(`Could not read the devices: ${read.error.message}`);
   }
-  const byOwner = new Map<string, QuietDevice[]>();
-  for (const d of read.rows) if (isNewlyQuiet(d, now)) byOwner.set(d.owner, [...(byOwner.get(d.owner) ?? []), d]);
-
-  const owners = [...byOwner.keys()];
-  for (let i = 0; i < owners.length; i += 100) {
-    const some = owners.slice(i, i + 100);
-    const gate = await planGates(supabase, some);
-    for (const owner of some) {
-      const answer = gate(owner, DEVICE_AGENT_TIER);
-      if (answer === "error") out.errors.push("an account's plan could not be read");
-      if (answer !== "ok") continue;
-      try {
-        await tell(owner, byOwner.get(owner)!);
-      } catch (err) {
-        out.errors.push(forPublicLog((err as Error).message));
-      }
-    }
-  }
+  await forEachEntitledOwner(supabase, read.rows.filter((d) => isNewlyQuiet(d, now)), out.errors, tell);
   return out;
 
   async function tell(ownerId: string, devices: QuietDevice[]) {

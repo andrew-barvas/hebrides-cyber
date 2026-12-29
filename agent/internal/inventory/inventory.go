@@ -29,6 +29,10 @@ const (
 	MaxDotnetRuntimes = 100
 	MaxJavaRuntimes   = 100
 	MaxCPUFeatures    = 64
+	// Security settings, health and open ports.
+	MaxSettings = 20
+	MaxDisks    = 50
+	MaxPorts    = 200
 	// MaxBodyBytes is the server's request body limit.
 	MaxBodyBytes = 2 * 1024 * 1024
 )
@@ -112,10 +116,75 @@ type Inventory struct {
 	Hotfixes              []Hotfix `json:"hotfixes"`
 	// Facts are the Threat Watch collectors' answers (schema version 2).
 	Facts Facts `json:"facts"`
+	// Settings, Health and Ports each say whether they could be read. An older
+	// server drops them, so they don't need a new schema version.
+	Settings SettingsReport `json:"settings"`
+	Health   HealthReport   `json:"health"`
+	Ports    PortsReport    `json:"ports"`
 	// Truncated is true when a list was cut to its limit.
 	Truncated bool `json:"truncated"`
 	// Errors are short per-collector failure notes.
 	Errors []string `json:"errors"`
+}
+
+// How a protection stands. On always means the machine is protected: a guest
+// account that is disabled is "on".
+const (
+	SettingOn            = "on"
+	SettingOff           = "off"
+	SettingUnknown       = "unknown"
+	SettingNotApplicable = "not_applicable"
+)
+
+// Setting is one protection. The server knows the IDs (posture.ts) and what to
+// do about each.
+type Setting struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+	// Detail is one short line saying what was found. Never an account name.
+	Detail string `json:"detail,omitempty"`
+}
+
+// SettingsReport is the machine's protections.
+type SettingsReport struct {
+	Checked bool      `json:"checked"`
+	Items   []Setting `json:"items"`
+	// Admins is how many accounts can administer the machine, or null.
+	Admins *int `json:"admins"`
+}
+
+// Disk is one local disk.
+type Disk struct {
+	// Name is the drive letter or where it's mounted: "C:", "/".
+	Name        string `json:"name"`
+	TotalMB     int64  `json:"total_mb"`
+	UsedPercent int    `json:"used_percent"`
+}
+
+// HealthReport is what decides whether updates can finish installing.
+type HealthReport struct {
+	Checked bool `json:"checked"`
+	// StartedAt is when the machine last started, RFC 3339 UTC.
+	StartedAt string `json:"started_at,omitempty"`
+	// RestartNeeded is null when the machine doesn't say.
+	RestartNeeded *bool  `json:"restart_needed"`
+	Disks         []Disk `json:"disks"`
+}
+
+// Port is a TCP port open to other machines, as far as the machine itself is
+// concerned: a firewall may still refuse them.
+type Port struct {
+	Protocol string `json:"protocol"`
+	Port     int    `json:"port"`
+	Program  string `json:"program,omitempty"`
+	// Address is read to tell local-only ports apart, and never sent.
+	Address string `json:"address,omitempty"`
+}
+
+// PortsReport is every port open to other machines.
+type PortsReport struct {
+	Checked bool   `json:"checked"`
+	Open    []Port `json:"open"`
 }
 
 // Facts are the device facts Threat Watch's rules read (docs/THREAT-WATCH.md
@@ -266,6 +335,7 @@ func (inv *Inventory) Normalise() {
 		inv.Errors[i] = Clip(inv.Errors[i], MaxErrorString)
 	}
 	inv.Facts.normalise(inv)
+	inv.normalisePosture()
 	if inv.Software == nil {
 		inv.Software = []Software{}
 	}
@@ -330,4 +400,34 @@ func (f *Facts) normalise(inv *Inventory) {
 	f.IIS.Version = Clip(f.IIS.Version, MaxShortString)
 	f.CPU.Features = clipList(f.CPU.Features, MaxCPUFeatures, 32, inv)
 	f.CPU.Hypervisor = Clip(f.CPU.Hypervisor, MaxShortString)
+}
+
+func clipSlice[T any](list []T, max int, inv *Inventory) []T {
+	if len(list) > max {
+		inv.Truncated = true
+		return list[:max]
+	}
+	if list == nil {
+		return []T{}
+	}
+	return list
+}
+
+func (inv *Inventory) normalisePosture() {
+	s := &inv.Settings
+	s.Items = clipSlice(s.Items, MaxSettings, inv)
+	for i := range s.Items {
+		s.Items[i].Detail = Clip(s.Items[i].Detail, MaxNameString)
+	}
+	h := &inv.Health
+	h.Disks = clipSlice(h.Disks, MaxDisks, inv)
+	for i := range h.Disks {
+		h.Disks[i].Name = Clip(h.Disks[i].Name, MaxNameString)
+	}
+	p := &inv.Ports
+	p.Open = clipSlice(p.Open, MaxPorts, inv)
+	for i := range p.Open {
+		p.Open[i].Program = Clip(p.Open[i].Program, MaxShortString)
+		p.Open[i].Address = ""
+	}
 }

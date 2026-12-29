@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readAllRows } from "../pagedRead";
 import { deviceAgentGate } from "./access";
+import { describePosture } from "./posture";
 import { displayStatus, type PatchEvaluation, type PatchItem } from "./patchRule";
 
 /** Overdue items listed for one device; overdue_count has them all. */
@@ -22,8 +23,9 @@ type DeviceRow = {
   agent_version: string | null;
   patch_status: string;
   evaluation: PatchEvaluation | null;
+  posture: unknown;
 };
-const COLUMNS = "id, name, created_at, last_seen_at, token_expires_at, hostname, os_family, os_name, os_version, agent_version, patch_status, evaluation";
+const COLUMNS = "id, name, created_at, last_seen_at, token_expires_at, hostname, os_family, os_name, os_version, agent_version, patch_status, evaluation, posture";
 
 const toItem = (i: PatchItem) => ({ kind: i.kind, title: i.title, subject: i.subject, severity: i.severity, due_by: i.dueBy });
 
@@ -44,6 +46,7 @@ function toApiDevice(row: DeviceRow, now: Date) {
     due_soon_count: e ? e.dueSoon.length : null,
     overdue: (e?.overdue ?? []).slice(0, MAX_ITEMS).map(toItem),
     gaps: e?.gaps ?? [],
+    protection: describePosture(row.posture),
   };
 }
 
