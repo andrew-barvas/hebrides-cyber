@@ -1,4 +1,4 @@
--- Migration 177: what a device's agent says about its protections.
+-- Migration 178: what a device's agent says about its protections.
 --
 --   agent_devices.posture       the last report's security settings, disk space,
 --                               waiting restart and open ports
