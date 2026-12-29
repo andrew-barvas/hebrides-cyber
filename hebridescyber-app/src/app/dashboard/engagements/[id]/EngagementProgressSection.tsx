@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { scoreCvss31 } from "@/lib/cvss";
+import { scoreCvss } from "@/lib/cvss";
 import { COVERAGE_LABEL, areaName, byList, coverageProgress, guidesFor, testsLine } from "@/lib/engagementCoverage";
 import { DEFENCE_RESPONSES, RESPONSE_LABEL, defenceAdvice, describeMinutes, type DefenceResponse, type DefenceSummary } from "@/lib/engagementDefence";
 import type { ActivityEntry, CustomerProgress } from "@/lib/engagementProgress";
@@ -111,7 +111,7 @@ function Findings({ findings, engagementId, accessToken }: { findings: CustomerP
       </CardHeader>
       <ol className="space-y-2">
         {findings.map((f) => {
-          const cvss = f.cvss_vector ? scoreCvss31(f.cvss_vector) : null;
+          const cvss = f.cvss_vector ? scoreCvss(f.cvss_vector) : null;
           return (
             <li key={f.id} className="rounded-md border border-cyberborder p-3 text-sm">
               <p className="break-words font-medium">
@@ -121,7 +121,7 @@ function Findings({ findings, engagementId, accessToken }: { findings: CustomerP
               <p className="break-all text-xs text-cybermuted">
                 {f.host}
                 {areaName(f.area) ? ` · ${areaName(f.area)}` : ""}
-                {cvss ? ` · CVSS 3.1 ${cvss.score.toFixed(1)}` : ""}
+                {cvss ? ` · CVSS ${cvss.version} ${cvss.score.toFixed(1)}` : ""}
                 {f.confirmed_at ? ` · confirmed ${formatWhen(f.confirmed_at)}` : ""}
               </p>
               {f.status === "withdrawn" ? (

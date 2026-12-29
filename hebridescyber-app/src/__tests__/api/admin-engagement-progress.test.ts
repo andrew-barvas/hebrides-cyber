@@ -256,6 +256,11 @@ describe("findings", () => {
     expect(JSON.stringify(db.tables)).not.toMatch(/Winter2026|9f8e7d/);
   });
 
+  it("keeps a CVSS 4.0 vector", async () => {
+    expect((await post("add_finding", { finding: { ...FINDING, cvssVector: "cvss:4.0/av:n/ac:l/at:n/pr:n/ui:n/vc:h/vi:h/va:h/sc:n/si:n/sa:n" } })).status).toBe(201);
+    expect(db.tables.engagement_findings.at(-1)).toMatchObject({ cvss_vector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N" });
+  });
+
   it("refuses a CVSS vector it can't score", async () => {
     expect((await post("add_finding", { finding: { ...FINDING, cvssVector: "CVSS:3.1/AV:N" } })).status).toBe(400);
   });

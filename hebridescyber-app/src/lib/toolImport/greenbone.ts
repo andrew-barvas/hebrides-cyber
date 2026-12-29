@@ -67,7 +67,7 @@ export function readGreenbone(results: readonly Node[], { words, list, at }: Xml
       key: stableKey(words(at(nvt, "@oid")) || title),
       title,
       severity,
-      cvss: vectors.find((v) => /^CVSS:3/i.test(v)) ?? vectors[0] ?? "",
+      cvss: vectors.find((v) => /^CVSS:3/i.test(v)) ?? vectors.find((v) => /^CVSS:4/i.test(v)) ?? vectors[0] ?? "",
       about: wordsOnly(["summary", "insight", "impact"].map((k) => tags.get(k) ?? "").filter(Boolean).join("\n")),
       fix: wordsOnly(words(at(nvt, "solution")) || (tags.get("solution") ?? "")),
       places: [!port.startsWith("general/") && port, words(r.path)].filter((p): p is string => Boolean(p)),

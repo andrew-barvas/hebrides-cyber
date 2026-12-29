@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { scoreCvss31 } from "@/lib/cvss";
+import { scoreCvss } from "@/lib/cvss";
 import { COVERAGE_LABEL, COVERAGE_LISTS, COVERAGE_STATUSES, areaName, byList, coverageProgress, type CoverageEntry, type CoverageListId, type CoverageStatus } from "@/lib/engagementCoverage";
 import { REPORT_ANCHORS } from "@/lib/engagementReportRules";
 import { RESPONSE_LABEL, type DefenceSummary } from "@/lib/engagementDefence";
@@ -186,7 +186,7 @@ const draftOf = (f: LiveFinding): FindingDraft => ({
 const bodyOf = ({ host: _host, ...d }: FindingDraft) => ({ ...d, area: d.area || null, cvssVector: d.cvssVector.trim() || null });
 
 function FindingFields({ id, value, onChange, disabled }: { id: string; value: FindingDraft; onChange: (v: FindingDraft) => void; disabled: boolean }) {
-  const scored = value.cvssVector.trim() ? scoreCvss31(value.cvssVector) : null;
+  const scored = value.cvssVector.trim() ? scoreCvss(value.cvssVector) : null;
   const set = (change: Partial<FindingDraft>) => onChange({ ...value, ...change });
   const area = (key: "evidence" | "businessImpact" | "remediation", label: string, max: number) => (
     <div className="space-y-1">
@@ -213,9 +213,9 @@ function FindingFields({ id, value, onChange, disabled }: { id: string; value: F
         </div>
         <AreaSelect id={`${id}-area`} value={value.area} disabled={disabled} onChange={(v) => set({ area: v })} />
         <div className="w-full max-w-md space-y-1">
-          <Label htmlFor={`${id}-cvss`}>CVSS 3.1 vector (optional)</Label>
+          <Label htmlFor={`${id}-cvss`}>CVSS vector, 3.1 or 4.0 (optional)</Label>
           <Input id={`${id}-cvss`} className="font-mono text-xs" value={value.cvssVector} disabled={disabled} aria-invalid={value.cvssVector.trim() !== "" && !scored} placeholder="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N" onChange={(e) => set({ cvssVector: e.target.value })} />
-          {value.cvssVector.trim() !== "" && <p className={cn("text-xs", scored ? "text-cybermuted" : "text-danger")}>{scored ? `Base score ${scored.score.toFixed(1)} (${scored.rating})` : "Not a complete CVSS 3.1 base vector."}</p>}
+          {value.cvssVector.trim() !== "" && <p className={cn("text-xs", scored ? "text-cybermuted" : "text-danger")}>{scored ? `CVSS ${scored.version} base score ${scored.score.toFixed(1)} (${scored.rating})` : "Not a complete CVSS 3.1 or 4.0 base vector."}</p>}
         </div>
       </div>
       {area("evidence", "Evidence (what was seen, never working attack steps or real passwords)", 4000)}
@@ -266,7 +266,7 @@ type LibraryProps = { engagementId: string; library: LibraryEntry[] | null; /** 
 function FindingsPanel({ findings, hosts, disabled, act, ...lib }: { findings: Finding[]; hosts: string[]; disabled: boolean; act: Act } & LibraryProps) {
   const [importing, setImporting] = useState(false);
   const [adding, setAdding] = useState<FindingDraft | null>(null);
-  const valid = (d: FindingDraft) => d.title.trim() !== "" && (d.cvssVector.trim() === "" || scoreCvss31(d.cvssVector) !== null);
+  const valid = (d: FindingDraft) => d.title.trim() !== "" && (d.cvssVector.trim() === "" || scoreCvss(d.cvssVector) !== null);
   return (
     <Panel id={REPORT_ANCHORS.findings} title="Findings" hint={lib.tester ? "Add what you find as a draft. An admin checks each one, and the customer sees it once it is confirmed. You can't change it after that. If it's urgent, call us as well." : "Drafts are only for us. Confirming a finding shows it to the customer straight away, and it goes at the top of the report."}>
       <div className="flex flex-wrap gap-2">

@@ -122,7 +122,10 @@ describe("EngagementProgressPanel", () => {
     fireEvent.change(screen.getByLabelText(/CVSS/), { target: { value: "CVSS:3.1/AV:N" } });
     expect(add).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/CVSS/), { target: { value: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" } });
-    expect(screen.getByText("Base score 9.8 (critical)")).toBeInTheDocument();
+    expect(screen.getByText("CVSS 3.1 base score 9.8 (critical)")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/CVSS/), { target: { value: "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N" } });
+    expect(screen.getByText("CVSS 4.0 base score 9.3 (critical)")).toBeInTheDocument();
+    expect(add).toBeEnabled();
     fireEvent.click(add);
     await waitFor(() => expect(sent()).toMatchObject({ action: "add_finding", finding: { host: "a.example", title: "Weak lock-out", severity: "medium" } }));
   });
