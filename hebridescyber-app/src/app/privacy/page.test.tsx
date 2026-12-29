@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { MAX_LOOKOUT_CONTACTS } from "@/lib/lookoutContacts";
 import PrivacyPage from "./page";
 
 // Where package names are sent: src/lib/scanners/osv.ts, depsDev.ts and typosquatRisk.ts.
@@ -53,5 +54,22 @@ describe("Privacy policy: website lookups", () => {
   it("doesn't name a service that isn't switched on", () => {
     render(<PrivacyPage />);
     expect(text()).not.toMatch(/have i been pwned/i);
+  });
+});
+
+// What is kept and who is emailed: lookoutContacts.ts, lookoutReportNotice.ts and migration 181.
+describe("Privacy policy: people we contact about Lookout", () => {
+  it("says what is kept, why, who sees it, where it came from and how to come off the list", () => {
+    render(<PrivacyPage />);
+    const parts: string[] = [];
+    for (let el = screen.getByRole("heading", { name: /People we contact about Lookout/ }).nextElementSibling; el && !/^H[23]$/.test(el.tagName); el = el.nextElementSibling) parts.push(el.textContent ?? "");
+    const text = parts.join(" ");
+    for (const said of [`up to ${MAX_LOOKOUT_CONTACTS} people`, "a name", "email address or phone number", "a role", "when a report is ready", "the order to ring them", "for nothing else", "our own staff can see the list", "came from the person who holds your organisation's account", "taken off the list"]) expect(text).toContain(said);
+  });
+
+  it("gives the reason in law, and how long they are kept", () => {
+    render(<PrivacyPage />);
+    expect(screen.getByRole("cell", { name: "People we contact about Lookout" }).closest("tr")?.textContent).toContain("Legitimate interests");
+    expect(screen.getByText("People we contact about Lookout:").closest("li")?.textContent).toContain("until the account holder removes them, or the account is erased");
   });
 });
