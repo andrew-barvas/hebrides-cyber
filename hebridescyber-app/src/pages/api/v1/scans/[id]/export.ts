@@ -19,6 +19,7 @@ import { csvCell } from "@/lib/csv";
 import { evidenceSummary, readEvidence } from "@/lib/findingEvidence";
 import { applyTriage, loadTriageIndexForTarget, type FindingTriage } from "@/lib/findingTriage";
 import { getAttackRefs, getCweIds } from "@/lib/scanners/attackMap";
+import { currentComplianceRefs } from "@/lib/scanners/compliance";
 import { buildSarif } from "@/lib/sarif";
 import { buildDefectDojoReport } from "@/lib/defectDojo";
 
@@ -38,7 +39,7 @@ function findingsToCsv(findings: Array<Finding & { triage: FindingTriage | null 
     // Blank = not looked up, which is different from "false".
     f.threatIntel ? String(f.threatIntel.knownExploited) : "",
     f.threatIntel?.epss != null ? String(f.threatIntel.epss) : "",
-    (f.complianceRefs ?? []).map((r) => `${r.framework}: ${r.control}`).join("; "),
+    currentComplianceRefs(f).map((r) => `${r.framework}: ${r.control}`).join("; "),
     f.triage?.state ?? "",
     f.triage?.reason ?? "",
     f.triage?.expiresAt ?? "",

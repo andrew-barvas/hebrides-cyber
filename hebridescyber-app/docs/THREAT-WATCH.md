@@ -2296,3 +2296,30 @@ makers and three sources for WordPress plugins).
   entry that uses NVD, and in the JSON download (`nvdNotice.ts`).
 - **A source id that NVD no longer lists** fails the run, so a maker can't go
   quiet unnoticed.
+
+## 21. Software parts lists
+
+`/dashboard/threats/software` (Pro and up) takes a supplier's or a build's SBOM
+and says which parts have known flaws, which of those are being exploited, and
+the version that fixes them.
+
+- **Reading the file** (`softwareListParse.ts`): CycloneDX or SPDX 2 in JSON, in
+  the browser. Only each part's registry, name and version are sent and stored.
+  The file, its authors and its own list of flaws never leave the device.
+- **What can be checked:** parts with a package URL and a version, from npm,
+  PyPI, Packagist, Go, Maven, RubyGems, crates.io and NuGet. The rest are counted
+  by reason on the page, so a short list of flaws is never mistaken for a full
+  check. Up to 2,000 parts a list and 10 lists an account.
+- **Checking** (`softwareLists.ts`): OSV.dev for each exact version, then CISA's
+  exploited list. A failed check keeps the last good result and says it is old.
+  With no earlier result, the page says it hasn't been checked.
+- **Again each day:** `run-threat-watch.ts` rechecks each list about once a day,
+  and stops after three failures in a run.
+- **Alert:** when a daily check finds a flaw on CISA's exploited list that the
+  owner hasn't seen on the page or been told about, they get one email, and Slack
+  or Teams if connected (`software_flaws`, which has its own switch). If nothing
+  can be delivered it is tried again at the next check. Other new flaws show on
+  the page only.
+- **Not built:** lists shared with a team or a client, SPDX 3, XML, and Linux distribution packages.
+- **A match is not proof.** It says the part's version has a published flaw, not
+  that the software uses the part in a way that can be attacked.

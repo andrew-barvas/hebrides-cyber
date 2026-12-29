@@ -20,7 +20,7 @@ function makeFinding(overrides: Partial<Finding> = {}): Finding {
     checkId: "tls.no-https",
     complianceRefs: [
       { framework: "cyber-essentials", control: "Secure configuration" },
-      { framework: "iso-27001", control: "A.13 – Communications Security" },
+      { framework: "iso-27001", control: "A.8.24 – Use of Cryptography" },
     ],
     ...overrides,
   };
@@ -60,7 +60,7 @@ describe("generateComplianceReport", () => {
       makeFinding({ severity: "critical", checkId: "tls.no-https" }),
       makeFinding({ severity: "high", checkId: "headers.missing-critical", complianceRefs: [
         { framework: "cyber-essentials", control: "Secure configuration" },
-        { framework: "owasp-top-10", control: "A05:2021 – Security Misconfiguration" },
+        { framework: "owasp-top-10", control: "A02:2025 – Security Misconfiguration" },
       ]}),
     ];
     const report = generateComplianceReport("https://example.com", findings);
@@ -136,8 +136,15 @@ describe("withComplianceRefs", () => {
     expect(f.complianceRefs!.length).toBeGreaterThan(0);
   });
 
-  it("keeps refs that are already present", () => {
-    const original = makeFinding();
-    expect(withComplianceRefs([original])[0]).toBe(original);
+  it("replaces labels stored under an older edition, which would match no control and read as no issues", () => {
+    const [f] = withComplianceRefs([makeFinding({ complianceRefs: [{ framework: "iso-27001", control: "A.13 – Communications Security" }] })]);
+    expect(f.complianceRefs).toEqual(getComplianceRefs("tls.no-https"));
+    const iso = generateComplianceReport("https://example.com", [f]).frameworks.find((x) => x.framework === "iso-27001")!;
+    expect(iso.failing).toBeGreaterThan(0);
+  });
+
+  it("keeps stored refs for a check that no longer exists", () => {
+    const refs = [{ framework: "cyber-essentials" as const, control: "Secure configuration" }];
+    expect(withComplianceRefs([makeFinding({ checkId: "gone.check", complianceRefs: refs })])[0].complianceRefs).toEqual(refs);
   });
 });

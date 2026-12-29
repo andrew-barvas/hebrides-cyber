@@ -23,6 +23,19 @@ describe("lookalikesForPeriod", () => {
     expect(s.totalKnown).toBe(4);
   });
 
+  it("says what the customer did about each, and nothing when they haven't", () => {
+    const cases = [
+      { ...row("reported.com", "2026-11-10T08:00:00Z"), case_status: "reported", reported_at: "2026-11-12T09:00:00Z" },
+      { ...row("down.com", "2026-11-09T08:00:00Z"), case_status: "down", reported_at: null },
+      { ...row("new.com", "2026-11-08T08:00:00Z"), case_status: "new", reported_at: null },
+    ];
+    const s = lookalikesForPeriod(cases, "2026-11-01", "2026-11-19");
+    expect(s.newInPeriod.map((l) => l.standing)).toEqual(["You reported it on 2026-11-12", "You marked it as taken down", undefined]);
+    const html = renderLookoutReportHtml({ report: { period_start: "2026-11-01", period_end: "2026-11-19", status: "published", summary: "", published_at: null, acknowledged_at: null }, items: [], gallery: [], lookalikes: { available: true, ...s } } as never);
+    expect(html).toContain("You reported it on 2026-11-12");
+    expect(html).not.toContain("undefined");
+  });
+
   it("is empty outside the period", () => {
     expect(lookalikesForPeriod(rows, "2026-10-01", "2026-10-31").newInPeriod).toEqual([]);
   });

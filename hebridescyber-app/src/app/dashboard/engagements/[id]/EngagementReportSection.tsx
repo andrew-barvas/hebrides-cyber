@@ -94,12 +94,12 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
     if (!ok) setError("That copy couldn't be downloaded. Try again in a minute.");
   }
 
-  async function download(kind: "pdf" | "json", version: "full" | "board" = "full") {
+  async function download(kind: "pdf" | "docx" | "json", version: "full" | "board" = "full") {
     setBusy(true);
     setError(null);
     const ok = await downloadFile(`/api/engagements/${engagementId}/report-${kind}${version === "board" ? "?version=board" : ""}`, accessToken, `security-testing-${version === "board" ? "board-summary" : "report"}.${kind}`);
     setBusy(false);
-    if (!ok) setError(`The ${kind === "pdf" ? "PDF" : "data file"} couldn't be produced. Try again in a minute.`);
+    if (!ok) setError(`The ${{ pdf: "PDF", docx: "Word file", json: "data file" }[kind]} couldn't be produced. Try again in a minute.`);
   }
 
   if (!data) return failed ? <p className="mt-6 text-sm text-cybermuted">Your report couldn&apos;t be loaded. Refresh to try again.</p> : null;
@@ -164,6 +164,9 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
         </Button>
         <Button variant="secondary" disabled={busy} onClick={() => void download("pdf", "board")}>
           Board summary (PDF)
+        </Button>
+        <Button variant="ghost" disabled={busy} onClick={() => void download("docx")}>
+          Download Word copy
         </Button>
         <Button variant="ghost" disabled={busy} onClick={() => void download("json")}>
           Download data (JSON)

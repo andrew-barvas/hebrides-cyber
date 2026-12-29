@@ -63,6 +63,17 @@ const sla = {
   },
 };
 
+const softwareLists = [{
+  id: "l1", name: "Point-of-sale-and-stock-control-software-for-the-harbour-shops", format: "cyclonedx", total_parts: 212, skipped: { unidentified: 3, noVersion: 1, unsupported: 8, overLimit: 0 },
+  result: {
+    checked: 200, exploitedKnown: true, withoutDetails: 0,
+    affected: [{ e: "Maven", n: "org.example-holdings-group.accounts:remote-gateway-connector-library", v: "2.14.1-release-candidate", flaws: ["GHSA-aaaa-bbbb-cccc"], fixed: "2.17.1" }],
+    flaws: { "GHSA-aaaa-bbbb-cccc": { id: "GHSA-aaaa-bbbb-cccc", cves: ["CVE-2026-142748"], severity: "critical", exploited: true, summary: "Remote code execution when a crafted message is logged" } },
+  },
+  checked_at: "2026-12-28T09:00:00Z", check_failed_at: null, created_at: "2026-12-01T09:00:00Z", updated_at: "2026-12-01T09:00:00Z",
+}];
+const lookalike = { target_domain: "example-holdings-group.co.uk", candidate_domain: "example-ho1dings-group.co.uk", technique: "homoglyph", first_seen_at: "2026-12-01T09:00:00Z", notified_at: "2026-12-02T09:00:00Z", case_status: "reported", reported_to: ["registrar"], reported_at: "2026-12-03T09:00:00Z", case_note: "Case 4471 with the registrar", case_updated_at: "2026-12-03T09:00:00Z", reopened_at: null };
+
 type Screen = { name: string; path: string; ready: (page: Page) => ReturnType<Page["getByText"]>; api?: Parameters<typeof mockApi>[1] };
 const SCREENS: Screen[] = [
   { name: "Overview", path: "/dashboard", ready: (p) => p.getByText("2 found, 5 fixed in the last 7 days"), api: { "GET /api/emerging-threats": { json: { available: true, alerts: [] } }, "GET /api/pulse": { json: { generatedAt: "2026-12-24T09:00:00.000Z", ...pulse, attention: attentionList(pulse) } } } },
@@ -71,6 +82,8 @@ const SCREENS: Screen[] = [
   { name: "Scan report", path: `/dashboard/scans/${SCAN_ID}`, ready: (p) => p.getByText("Exposed .env file").first(), api: { ...triageApi(), [`GET /api/scans/${SCAN_ID}/shares`]: { json: { shares: [] } } } },
   { name: "Findings", path: "/dashboard/findings", ready: (p) => p.getByText("No SPF record").first(), api: { "GET /api/findings": { json: findingList }, "GET /api/findings/assign": { json: { available: true, assignees: [{ id: TEST_USER.id, email: TEST_USER.email, role: "owner" }, { id: "o9", email: EMAIL, role: "developer" }] } } } },
   { name: "Assets", path: "/dashboard/assets", ready: (p) => p.getByText("Remote access for the accounts department").first(), api: { "GET /api/estate/map": { json: estate } } },
+  { name: "Lookalike domains", path: "/dashboard/assets", ready: (p) => p.getByText(lookalike.candidate_domain).first(), api: { "GET /api/estate/map": { json: estate } } },
+  { name: "Software parts lists", path: "/dashboard/threats/software", ready: (p) => p.getByText(softwareLists[0].name).first(), api: { "GET /api/threats/software": { json: { lists: softwareLists, limit: 10 } } } },
   { name: "SLAs", path: "/dashboard/sla", ready: (p) => p.getByText("Exposed .env file").first(), api: { "GET /api/account/sla": { json: sla } } },
   { name: "Cyber Essentials", path: "/dashboard/cyber-essentials", ready: (p) => p.getByRole("button", { name: "Download evidence pack" }) },
   { name: "Integrations", path: "/dashboard/integrations", ready: (p) => p.getByRole("button", { name: "Save preferences" }), api: { "GET /api/account/notification-prefs": { json: { notify_email: true, notify_score_threshold: null, notify_severity_min: null, notify_weekly_fix: true, alerts_off: [] } } } },
@@ -86,6 +99,7 @@ for (const screen of SCREENS) {
       subscriptions: [{ ...SUBSCRIPTION, plan: "agency" }], scans: SCAN_ROWS, scan_results: SCAN_RESULT_ROWS,
       monitored_targets: [{ id: "m1", owner: TEST_USER.id, target_url: `https://${HOST}`, created_at: "2026-10-01T00:00:00Z" }],
       asset_inventory: [seen("a1", HOST, "accepted"), seen("a2", `preview.${HOST}`, "candidate")],
+      lookalike_domains: [{ id: "k1", owner: TEST_USER.id, ...lookalike }],
     });
     await mockApi(page, { "GET /api/engagements": { json: { engagements: [] } }, "GET /api/findings/accounts": accounts, ...screen.api });
     for (const width of [360, 412]) {

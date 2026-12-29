@@ -27,6 +27,7 @@ import type { Finding } from "./index";
 import type { RiskyTech } from "./fingerprint";
 import type { EndOfLifeResult } from "./endOfLife";
 import { vulnerabilityAppliesToVersion, wpVulnSeverity } from "./wpvdb";
+import { bestNvdCvss, type NvdCvssMetrics } from "../cvss";
 
 const WPSCAN_API_BASE = "https://wpscan.com/api/v3";
 const NVD_API_BASE = "https://services.nvd.nist.gov/rest/json/cves/2.0";
@@ -120,11 +121,7 @@ export async function checkWordPressCoreCves(version: string): Promise<Finding[]
 type NvdCveEntry = {
   id?: string;
   descriptions?: Array<{ lang?: string; value?: string }>;
-  metrics?: {
-    cvssMetricV31?: Array<{ cvssData?: { baseScore?: number } }>;
-    cvssMetricV30?: Array<{ cvssData?: { baseScore?: number } }>;
-    cvssMetricV2?: Array<{ cvssData?: { baseScore?: number } }>;
-  };
+  metrics?: NvdCvssMetrics;
 };
 
 type NvdParsedCve = { cveId: string; description: string; cvssScore: number | null };
@@ -150,14 +147,10 @@ async function fetchNvdCvesForCpe(cpeName: string): Promise<NvdParsedCve[] | nul
     const json = (await res.json()) as { vulnerabilities?: Array<{ cve?: NvdCveEntry }> };
     return (json.vulnerabilities ?? []).map((v) => {
       const cve = v.cve;
-      const cvssV31 = cve?.metrics?.cvssMetricV31?.[0]?.cvssData;
-      const cvssV30 = cve?.metrics?.cvssMetricV30?.[0]?.cvssData;
-      const cvssV2 = cve?.metrics?.cvssMetricV2?.[0]?.cvssData;
-      const score = cvssV31?.baseScore ?? cvssV30?.baseScore ?? cvssV2?.baseScore ?? null;
       return {
         cveId: cve?.id ?? "",
         description: (cve?.descriptions ?? []).find((d) => d.lang === "en")?.value ?? "",
-        cvssScore: score,
+        cvssScore: bestNvdCvss(cve?.metrics)?.score ?? null,
       };
     }).filter((c) => c.cveId);
   } catch {

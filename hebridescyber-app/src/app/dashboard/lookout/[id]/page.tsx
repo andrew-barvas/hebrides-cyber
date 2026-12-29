@@ -4,7 +4,8 @@
 // each finding in priority order with their note, the business impact and who
 // should fix it. "I've read this report" records the acknowledgement (it does
 // not accept any risk). "Download PDF" gets the dated PDF with the estate
-// gallery (/api/lookout/report-pdf); the gallery also shows below.
+// gallery (/api/lookout/report-pdf), and "Download Word copy" the same report
+// as a Word file; the gallery also shows below.
 import { useEffect, useState } from "react";
 import { LookalikeResponseKit } from "@/components/LookalikeResponseKit";
 import { useParams } from "next/navigation";
@@ -26,7 +27,7 @@ import { ReportCopies, type ReportVersion } from "./ReportCopies";
 type Report = { id: string; period_start: string; period_end: string; status: string; summary: string; published_at: string | null; acknowledged_at: string | null };
 type Item = { id: string; host: string; severity: string; title: string; priority: number; analyst_note: string; business_impact: string; fix_owner: string };
 
-type Lookalikes = { available: boolean; newInPeriod: Array<{ domain: string; targetDomain: string; how: string; spottedAt: string }>; totalKnown: number; notLooked?: true };
+type Lookalikes = { available: boolean; newInPeriod: Array<{ domain: string; targetDomain: string; how: string; spottedAt: string; standing?: string }>; totalKnown: number; notLooked?: true };
 
 const FIX_OWNER_LABEL: Record<string, string> = { customer: "You", it_supplier: "Your IT supplier", hosting_provider: "Your hosting provider", unknown: "To be agreed" };
 
@@ -34,8 +35,9 @@ export default function LookoutReportPage() {
   const { accessToken } = useAppSession();
   const params = useParams<{ id: string }>();
   const [data, setData] = useState<{ report: Report; items: Item[]; galleryScanId?: string | null; lookalikes?: Lookalikes; breaches?: ReportBreaches; trends?: ReportTrends; threats?: FixReport; lastReport?: LastReport; checked?: ReportChecked; versions?: ReportVersion[]; keptVersion?: number | null } | null>(null);
-  const [downloading, setDownloading] = useState(false);
+  const [downloading, setDownloading] = useState<"pdf" | "docx" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [ackError, setAckError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -63,22 +65,24 @@ export default function LookoutReportPage() {
     } else setAckError(res.status === 409 ? "This report has been updated since you opened it. Reload the page to read the latest version." : "Couldn't record that. Please try again.");
   }
 
-  async function downloadPdf() {
+  async function download(kind: "pdf" | "docx") {
     if (!accessToken || !data) return;
-    setDownloading(true);
+    setDownloading(kind);
+    setDownloadError(null);
     try {
-      const res = await fetch(`/api/lookout/report-pdf?id=${encodeURIComponent(data.report.id)}`, { headers: { Authorization: `Bearer ${accessToken}` } });
-      if (!res.ok) throw new Error(res.status === 429 ? "You've downloaded a lot of reports. Try again in a little while." : "Couldn't produce the PDF. Please try again.");
+      const res = await fetch(`/api/lookout/report-${kind}?id=${encodeURIComponent(data.report.id)}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+      if (!res.ok) throw new Error(res.status === 429 ? "You've downloaded a lot of reports. Try again in a little while." : `Couldn't produce the ${kind === "pdf" ? "PDF" : "Word file"}. Please try again.`);
       const url = URL.createObjectURL(await res.blob());
       const link = document.createElement("a");
       link.href = url;
-      link.download = `lookout-report-${data.report.period_end}.pdf`;
+      link.download = `lookout-report-${data.report.period_end}.${kind}`;
       link.click();
       URL.revokeObjectURL(url);
     } catch (e) {
-      setError((e as Error).message);
+      // The report stays on the page: only the download failed.
+      setDownloadError((e as Error).message);
     } finally {
-      setDownloading(false);
+      setDownloading(null);
     }
   }
 
@@ -89,10 +93,14 @@ export default function LookoutReportPage() {
   return (
     <article className="space-y-6">
       <PageHeader title={`Lookout report: ${report.period_start} to ${report.period_end}`} description={report.published_at ? `Published ${new Date(report.published_at).toLocaleDateString("en-GB")}` : undefined} />
-      <div className="print:hidden">
-        <Button variant="secondary" size="sm" onClick={downloadPdf} disabled={downloading}>
-          {downloading ? "Preparing PDF…" : "Download PDF"}
+      <div className="flex flex-wrap gap-2 print:hidden">
+        <Button variant="secondary" size="sm" onClick={() => download("pdf")} disabled={downloading !== null}>
+          {downloading === "pdf" ? "Preparing PDF…" : "Download PDF"}
         </Button>
+        <Button variant="secondary" size="sm" onClick={() => download("docx")} disabled={downloading !== null}>
+          {downloading === "docx" ? "Preparing Word copy…" : "Download Word copy"}
+        </Button>
+        {downloadError && <p role="alert" className="w-full text-sm text-danger">{downloadError}</p>}
       </div>
       {report.summary && <p className="whitespace-pre-line text-cybertext">{report.summary}</p>}
       {data.trends?.available && (
@@ -160,6 +168,7 @@ export default function LookoutReportPage() {
                         <span className="font-mono text-cybertext">{l.domain}</span>{" "}
                         <span className="text-cybermuted">
                           looks like {l.targetDomain}, {l.how}, spotted {new Date(l.spottedAt).toLocaleDateString("en-GB")}
+                          {l.standing && `. ${l.standing}`}
                         </span>{" "}
                         <span className="text-xs text-neon">What to do</span>
                       </summary>

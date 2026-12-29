@@ -13,7 +13,7 @@ import type { Finding } from "./scanners";
 import { recentRecheckRuns } from "./threatWatch/recheckRuns";
 import { samePage, type SpeedPoint } from "./siteHealth";
 import type { ScorePoint } from "@/components/ScoreTrend";
-import { getComplianceRefs, ALL_CONTROLS_BY_FRAMEWORK, type ComplianceFramework } from "./scanners/compliance";
+import { currentComplianceRefs, ALL_CONTROLS_BY_FRAMEWORK, type ComplianceFramework, type ComplianceRef } from "./scanners/compliance";
 import { categoryOf } from "@/components/ComplianceTrend";
 
 const hostnameOf = (url: string): string | null => {
@@ -131,7 +131,7 @@ export type CompliancePoint = { date: string; coverage: Record<ComplianceFramewo
 // (server-shaped) or ScanReportView.tsx's ViewFinding[] (dashboard-shaped,
 // what dashboard/page.tsx's overviewFindings actually is), and both already
 // carry exactly this much.
-type FindingLike = { severity: string; checkId?: string };
+type FindingLike = { severity: string; checkId?: string; complianceRefs?: ComplianceRef[] };
 
 export function coverageForFindings(findings: FindingLike[]): Record<ComplianceFramework, number> {
   // Derived from ALL_CONTROLS_BY_FRAMEWORK's own keys rather than a
@@ -146,7 +146,7 @@ export function coverageForFindings(findings: FindingLike[]): Record<ComplianceF
   >;
   for (const f of findings) {
     if (f.severity === "info") continue;
-    for (const ref of getComplianceRefs(f.checkId)) atRisk[ref.framework].add(ref.control);
+    for (const ref of currentComplianceRefs(f)) atRisk[ref.framework].add(ref.control);
   }
 
   const coverage = {} as Record<ComplianceFramework, number>;

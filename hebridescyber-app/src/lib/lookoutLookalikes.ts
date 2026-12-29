@@ -3,21 +3,24 @@
 // registered lookalike of a customer's domain once; a report lists those
 // spotted during its period, plus how many are known in all. Spotted = when
 // our sweep first found it (notified_at), not the certificate's own date,
-// which can be much older.
+// which can be much older. One the customer has said is theirs, or not a
+// concern, is left out.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
+import { isDismissedLookalike, lookalikeStanding } from "./lookalikeCases";
 import { lookalikeTechniqueLabel } from "./lookalikeDomainMonitor";
 
 export const REPORT_LOOKALIKES_MAX = 20;
 
-export type ReportLookalike = { domain: string; targetDomain: string; how: string; spottedAt: string; certificateSeenAt: string };
+export type ReportLookalike = { domain: string; targetDomain: string; how: string; spottedAt: string; certificateSeenAt: string; /** What the customer has done about it, if they've told us. */ standing?: string };
 /** `failed`: the read broke, so an empty list says nothing. `notLooked`: no sweep ran in the period, because the customer switched the alert off, say. */
 export type ReportLookalikes = { available: boolean; newInPeriod: ReportLookalike[]; totalKnown: number; failed?: true; notLooked?: true };
 
-type Row = { candidate_domain: string; target_domain: string; technique: string; first_seen_at: string; notified_at: string | null };
+type Row = { candidate_domain: string; target_domain: string; technique: string; first_seen_at: string; notified_at: string | null; case_status?: string | null; reported_at?: string | null };
 
 /** Pure: rows → the report's section for [periodStart, periodEnd] (dates, inclusive). */
-export function lookalikesForPeriod(rows: readonly Row[], periodStart: string, periodEnd: string): Omit<ReportLookalikes, "available"> {
+export function lookalikesForPeriod(all: readonly Row[], periodStart: string, periodEnd: string): Omit<ReportLookalikes, "available"> {
+  const rows = all.filter((r) => !isDismissedLookalike(r.case_status));
   const from = Date.parse(`${periodStart}T00:00:00Z`);
   const to = Date.parse(`${periodEnd}T23:59:59Z`);
   const newInPeriod = rows
@@ -28,7 +31,10 @@ export function lookalikesForPeriod(rows: readonly Row[], periodStart: string, p
     })
     .sort((a, b) => b.spotted.localeCompare(a.spotted))
     .slice(0, REPORT_LOOKALIKES_MAX)
-    .map(({ r, spotted }) => ({ domain: r.candidate_domain, targetDomain: r.target_domain, how: lookalikeTechniqueLabel(r.technique), spottedAt: spotted, certificateSeenAt: r.first_seen_at }));
+    .map(({ r, spotted }) => {
+      const standing = lookalikeStanding(r.case_status, r.reported_at);
+      return { domain: r.candidate_domain, targetDomain: r.target_domain, how: lookalikeTechniqueLabel(r.technique), spottedAt: spotted, certificateSeenAt: r.first_seen_at, ...(standing && { standing }) };
+    });
   return { newInPeriod, totalKnown: rows.length };
 }
 
@@ -36,7 +42,7 @@ export async function loadReportLookalikes(supabaseAdmin: SupabaseClient, custom
   try {
     const { data, error } = await supabaseAdmin
       .from("lookalike_domains")
-      .select("candidate_domain, target_domain, technique, first_seen_at, notified_at")
+      .select("candidate_domain, target_domain, technique, first_seen_at, notified_at, case_status, reported_at")
       .eq("owner", customer);
     if (error) {
       if (isMissingSchemaError(error)) return { available: false, newInPeriod: [], totalKnown: 0 };

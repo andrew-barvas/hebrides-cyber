@@ -52,6 +52,9 @@ type El = { tag: string; attrs: Record<string, string>; children: Node[]; parent
 type Txt = { text: string; parent: El };
 type Node = El | Txt;
 const isEl = (n: Node): n is El => "tag" in n;
+// For the Word copy (htmlDocx.ts), which reads the same HTML.
+export type { El as HtmlElement, Node as HtmlNode };
+export { isEl as isElement, defaultFetchImage as fetchReportImage };
 
 const VOID = new Set(["br", "img", "meta", "link", "hr", "input", "source", "wbr"]);
 const RAW_TEXT = new Set(["style", "script", "title"]);
