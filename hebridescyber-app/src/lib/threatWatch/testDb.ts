@@ -154,7 +154,8 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
   const newId = (name: string): string | number => (name === "threat_exposure_events" ? ++seq : `${name}-${++seq}`);
 
   const failure = (t: string, op: string) => {
-    const i = failures.findIndex((f) => f.table === t && (f.op === op || f.op === "*"));
+    // A view fails when the table under it does.
+    const i = failures.findIndex((f) => (f.table === t || (t === "latest_scans" && f.table === "scans")) && (f.op === op || f.op === "*"));
     if (i < 0) return null;
     const f = failures[i];
     if (f.after) {
