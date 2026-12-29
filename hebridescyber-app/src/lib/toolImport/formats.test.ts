@@ -126,7 +126,15 @@ describe("Greenbone", () => {
     expect(titled(p, "Older Report")).toMatchObject({ severity: "medium", remediation: "Turn it off.", cvssVector: null });
     expect(titled(p, "Just a log")).toMatchObject({ severity: "info", ticked: false });
     expect(p).toMatchObject({ markedWrong: 1, unread: 1, outOfScope: [{ host: "198.51.100.7", count: 1 }] });
-    expect(p.notes.join(" ")).toMatch(/1 has a CVSS score that isn't version 3/);
+    expect(p.notes.join(" ")).toMatch(/1 has a CVSS score that isn't version 3 or 4/);
+  });
+
+  it("keeps a 4.0 score when there is no version 3 one", () => {
+    const four = "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N";
+    const report = (more: string) => GREENBONE.replace("<value>CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H</value>", `<value>AV:N/AC:L/Au:N/C:P/I:N/A:N</value></severity><severity><value>${four}</value>${more}`).replace("cvss_base_vector=CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H|", "");
+    expect(titled(plan(report("")), "Old Library").cvssVector).toBe(four);
+    const three = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
+    expect(titled(plan(report(`</severity><severity><value>${three}</value>`)), "Old Library").cvssVector).toBe(three);
   });
 
   it("shows a system it can't match by name, rather than calling it unreadable", () => {
@@ -153,6 +161,13 @@ describe("a spreadsheet saved as CSV", () => {
     expect(p).toMatchObject({ unread: 1, noSystem: 1, outOfScope: [{ host: "other.example.net", count: 1 }] });
     expect(p.notes.join(" ")).toMatch(/Rows that couldn't be read: 3\./);
     expect(titled(p, "Old cookie").cvssVector).toBeNull();
+  });
+
+  it("keeps a CVSS 4.0 vector, leaving off anything after the base metrics", () => {
+    const base = "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N";
+    const p = plan(`System,Title,Severity,CVSS vector\n${HOST},Newer score,High,${base}/E:P/CR:H`);
+    expect(titled(p, "Newer score").cvssVector).toBe(base);
+    expect(p.notes.join(" ")).not.toContain("CVSS");
   });
 
   it.each([

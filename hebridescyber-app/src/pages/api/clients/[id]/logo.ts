@@ -35,7 +35,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!current.logoUrl) return res.status(404).json({ error: "This client has no logo." });
     try {
       const file = await fetchLogo(ownerId, current.logoUrl);
-      if (!file) return res.status(404).json({ error: "This client has no logo." });
+      if (!file?.type) return res.status(404).json({ error: "This client has no logo." });
       res.setHeader("Content-Type", file.type);
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Cache-Control", "private, no-store");
