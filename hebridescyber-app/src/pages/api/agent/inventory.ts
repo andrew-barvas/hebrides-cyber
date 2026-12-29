@@ -30,6 +30,7 @@ import { bearerToken, hashDeviceToken, issueNextToken, isWellFormedDeviceToken, 
 import { warnTokenReused } from "@/lib/deviceAgent/tokenReuse";
 import { inventorySchema } from "@/lib/deviceAgent/inventorySchema";
 import { evaluatePatchRule } from "@/lib/deviceAgent/patchRule";
+import { evaluatePosture } from "@/lib/deviceAgent/posture";
 import { asDeviceMatch, carryMatchForward } from "@/lib/deviceAgent/matching";
 import { deviceAgentGate } from "@/lib/deviceAgent/access";
 import { syncDevice } from "@/lib/assetRegister/store";
@@ -134,6 +135,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       patch_status: evaluation.status,
       evaluation: storedEvaluation,
       last_match: previousMatch,
+      posture: evaluatePosture(inventory, now),
     })
     .eq("id", device.id)
     .is("revoked_at", null);

@@ -296,7 +296,16 @@ device.
   "overdue_count": 1,
   "due_soon_count": 0,
   "overdue": [{ "kind": "pending_update", "title": "openssl 3.0.13-0ubuntu3.5", "subject": "openssl", "severity": "important", "due_by": "2026-12-20" }],
-  "gaps": []
+  "gaps": [],
+  "protection": {
+    "problem_count": 1,
+    "items": [{ "id": "firewall", "label": "Firewall", "state": "problem", "detail": "ufw is off and there are no other rules", "fix": "Turn the firewall on…" }],
+    "administrators": 2,
+    "started_at": "2026-12-20T06:00:00Z",
+    "restart_needed": false,
+    "disks": [{ "name": "/", "total_mb": 40188, "used_percent": 61 }],
+    "open_ports": [{ "protocol": "tcp", "port": 22, "program": "sshd" }]
+  }
 }
 ```
 
@@ -305,6 +314,12 @@ something overdue. `unknown` means the last report wasn't enough to say, and
 `stale`, `never_reported` and `token_expired` mean there's no current report.
 `overdue` lists at most 25 items; `overdue_count` has them all, and is `null`
 for a device that has never been checked. Revoked devices aren't listed.
+
+`protection` is what the last report (`last_seen_at`) said about security
+settings, disk space and open ports. It is `null` for a device that hasn't sent
+them, such as a Mac. An item's `state` is `ok`, `problem`, `unknown` (it
+couldn't be checked, which isn't good news) or `not_applicable`. `open_ports`
+lists what is listening for other machines: a firewall may still refuse them.
 
 ### `GET /api/v1/scans/{id}`
 

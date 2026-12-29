@@ -86,6 +86,20 @@
       "virtual_machine": false
     }
   },
+  "settings": {
+    "checked": false,
+    "items": [],
+    "admins": null
+  },
+  "health": {
+    "checked": false,
+    "restart_needed": null,
+    "disks": []
+  },
+  "ports": {
+    "checked": false,
+    "open": []
+  },
   "truncated": false,
   "errors": []
 }

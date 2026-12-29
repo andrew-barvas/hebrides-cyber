@@ -1,7 +1,7 @@
-// Command hebrides-agent reports a device's OS version, installed software
-// and pending updates to HebridesCyber, for the Cyber Essentials 14-day
-// patching check. It makes outbound HTTPS calls to one server only, collects
-// inventory only, and never scans the network.
+// Command hebrides-agent reports a device's OS version, installed software,
+// pending updates, security settings, disk space and open ports to
+// HebridesCyber, for the Cyber Essentials 14-day patching check. It makes
+// outbound HTTPS calls to one server only and never scans the network.
 //
 //	hebrides-agent enrol --token hcd_… [--server https://www.hebridescyber.co.uk]
 //	hebrides-agent report            collect and send once (run daily by the OS scheduler)
