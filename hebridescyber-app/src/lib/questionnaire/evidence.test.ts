@@ -47,7 +47,7 @@ describe("loadEvidenceFacts", () => {
       },
     });
     tables = {
-      scans: {
+      latest_scans: {
         data: [
           { id: "s3", target_url: "https://acme.co.uk/", created_at: "2026-11-20T00:00:00Z" },
           { id: "s2", target_url: "https://acme.co.uk", created_at: "2026-11-01T00:00:00Z" },
@@ -132,7 +132,7 @@ describe("loadEvidenceFacts", () => {
   });
 
   it("skips the results read with no completed scans", async () => {
-    tables.scans = { data: [] };
+    tables.latest_scans = { data: [] };
     const { client, calls } = fakeSupabase(resolve);
     await loadEvidenceFacts(client, "owner-1");
     expect(calls.some((c) => c.table === "scan_results")).toBe(false);

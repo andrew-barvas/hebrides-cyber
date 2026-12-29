@@ -41,17 +41,15 @@ async function ownerOfScan(scanId: string): Promise<string | null> {
  * rather than exact target_url: two scans of "the same" site aren't guaranteed
  * byte-identical strings (protocol, trailing slash, case).
  *
- * Reads the account's most recent scans across all its sites and filters here,
- * since there's no indexed hostname column to query against. Fine at today's
- * scale; an account with more scans than `limit` between two of the same site
- * will miss the older one.
+ * The pattern asks for this site's scans, so the account's other sites can't
+ * fill the limit. It also matches longer names, so each is compared here.
  */
 async function scansOfSite<R>(targetUrl: string, resultColumns: string, limit: number, of: { ownerId: string } | { scanId: string; before?: string }): Promise<SiteScan<R>[]> {
   const host = hostnameOf(targetUrl);
   if (!host) return [];
   const owner = "ownerId" in of ? of.ownerId : await ownerOfScan(of.scanId);
   if (!owner) return [];
-  let query = supabase.from("scans").select(`id, target_url, created_at, scan_results(${resultColumns})`).eq("status", "completed").eq("owner", owner);
+  let query = supabase.from("scans").select(`id, target_url, created_at, scan_results(${resultColumns})`).eq("status", "completed").eq("owner", owner).ilike("target_url", `%${host}%`);
   if ("scanId" in of) query = query.neq("id", of.scanId);
   if ("scanId" in of && of.before) query = query.lt("created_at", of.before);
   const { data, error } = await query.order("created_at", { ascending: false }).limit(limit);

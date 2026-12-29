@@ -30,7 +30,8 @@ import { findingCheckIds } from "./findingConsolidation";
 import { SEARCH_MAX } from "./findingViewSpec";
 import { hostOf } from "./findingLifecycle";
 import { recheckBy, type RecheckBy } from "./findingRetest";
-import { readAllRows } from "./pagedRead";
+import { latestScanOfEachSite } from "./latestScans";
+import { chunk, readAllRows } from "./pagedRead";
 import { WORK_STATUSES, effectiveStatus, type FindingStatus, type WorkStatus } from "./findingStatus";
 import { buildWorkStatusIndex, loadWorkStatuses, type WorkStatusIndex } from "./findingWork";
 import { DEFAULT_SLA_POLICY, policyFromRow, slaItem, type LifecycleRow, type SlaPolicy, type SlaPolicyRow, type SlaState } from "./slaMonitoring";
@@ -41,8 +42,8 @@ export type FindingSeverity = (typeof SEVERITIES)[number];
 const SEVERITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Most lifecycle rows one request will read — keeps a pathological account bounded. */
-export const MAX_OPEN_ROWS = 5000;
+/** Most findings one answer covers. Far above any real account: it only keeps a runaway one bounded. */
+export const MAX_OPEN_ROWS = 50_000;
 export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_PAGE_SIZE = 100;
 /** Detail text kept per finding in the response. */
@@ -543,38 +544,23 @@ async function loadLatestDetail(
   hosts: Set<string>
 ): Promise<Map<string, HostDetail> | null> {
   if (hosts.size === 0) return new Map();
-  const { data: scans, error } = await supabaseAdmin
-    .from("scans")
-    .select("id, target_url, created_at")
-    .eq("owner", ownerId)
-    .eq("status", "completed")
-    .order("created_at", { ascending: false })
-    .limit(500);
-  if (error) return null;
-
-  const latest = new Map<string, string>();
-  for (const s of (scans ?? []) as Array<{ id: string; target_url: string }>) {
-    const host = hostOf(s.target_url);
-    if (host && hosts.has(host) && !latest.has(host)) latest.set(host, s.id);
-  }
-  if (latest.size === 0) return new Map();
-
-  const ids = [...latest.values()];
-  const { data: results, error: resultsError } = await supabaseAdmin
-    .from("scan_results")
-    .select("scan_id, score, findings:results->findings")
-    .in("scan_id", ids);
-  if (resultsError) return null;
+  const scans = await latestScanOfEachSite(supabaseAdmin, ownerId);
+  if (!scans.ok) return null;
+  const latest = [...scans.byHost].filter(([host]) => hosts.has(host));
 
   const byScan = new Map<string, { findings: ScanFinding[]; score: number | null }>();
-  for (const r of (results ?? []) as Array<{ scan_id: string; score?: unknown; findings: unknown }>) {
-    byScan.set(r.scan_id, {
-      findings: Array.isArray(r.findings) ? (r.findings as ScanFinding[]) : [],
-      score: typeof r.score === "number" && Number.isFinite(r.score) ? r.score : null,
-    });
+  for (const ids of chunk(latest.map(([, scan]) => scan.id))) {
+    const { data: results, error } = await supabaseAdmin.from("scan_results").select("scan_id, score, findings:results->findings").in("scan_id", ids);
+    if (error) return null;
+    for (const r of (results ?? []) as Array<{ scan_id: string; score?: unknown; findings: unknown }>) {
+      byScan.set(r.scan_id, {
+        findings: Array.isArray(r.findings) ? (r.findings as ScanFinding[]) : [],
+        score: typeof r.score === "number" && Number.isFinite(r.score) ? r.score : null,
+      });
+    }
   }
   const detail = new Map<string, HostDetail>();
-  for (const [host, scanId] of latest) {
+  for (const [host, { id: scanId }] of latest) {
     const result = byScan.get(scanId);
     if (result) detail.set(host, { scanId, findings: result.findings, score: result.score });
   }

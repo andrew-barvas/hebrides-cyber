@@ -106,9 +106,7 @@ export default function FleetOverview() {
 
       // One batch fetch of recent completed scans across every target,
       // matched client-side by hostname — same shape as
-      // clientScanHistory.ts's existing 100-scan window, wide enough to
-      // very likely contain each target's latest scan without an
-      // indexed hostname column to query against directly.
+      // clientScanHistory.ts's existing 100-scan window.
       const { data: scans, error: scansError } = await supabase
         .from("scans")
         .select("id, target_url, created_at, scan_results(score, results)")
@@ -118,6 +116,24 @@ export default function FleetOverview() {
 
       if (scansError) throw new Error(scansError.message);
       const candidates = (scans ?? []) as ScanCandidate[];
+
+      // A site scanned less often than the others can be further back than
+      // that, so ask for its own scans before calling it never scanned.
+      const seen = new Set(candidates.map((c) => hostnameOf(c.target_url)));
+      const missing = [...new Set(targetList.map((t) => hostnameOf(t.target_url)))].filter((h): h is string => !!h && !seen.has(h));
+      await Promise.all(
+        missing.map(async (host) => {
+          const { data, error } = await supabase
+            .from("scans")
+            .select("id, target_url, created_at, scan_results(score, results)")
+            .eq("status", "completed")
+            .ilike("target_url", `%${host}%`)
+            .order("created_at", { ascending: false })
+            .limit(20);
+          if (error) throw new Error(error.message);
+          candidates.push(...((data ?? []) as ScanCandidate[]).filter((c) => hostnameOf(c.target_url) === host));
+        })
+      );
 
       const rowsOut: FleetRow[] = targetList.map((t) => {
         const targetHost = hostnameOf(t.target_url);

@@ -47,6 +47,13 @@ describe("one account's scans of one site", () => {
     expect((await findCategoryHistoryClient(SITE, "me")).map((p) => p.date)).toEqual([day(1), day(3)]);
   });
 
+  it("finds a site's scans behind hundreds of another site's", async () => {
+    const others = Array.from({ length: 600 }, (_, i) => ({ ...scan(`o${i}`, "me", 3, 10, "x", "https://other.example"), created_at: `2026-12-03T04:00:00.${String(i).padStart(3, "0")}Z` }));
+    db.current.tables.scans.push(...others, scan("now", "me", 5, 70, "x"));
+    expect(await findPreviousFindingsClient("now", SITE, day(5))).toEqual([finding("tls.new")]);
+    expect((await findFullScoreHistoryClient(SITE, "me")).map((p) => p.score)).toEqual([50, 60, 70]);
+  });
+
   it("draws the speed of one page: not another page's, and not a scan that didn't time it", async () => {
     const timed = (id: string, owner: string, at: number, ms: number | null, url = SITE) => ({ ...scan(id, owner, at, 50, "x", url), scan_results: [{ ms, created_at: day(at) }] });
     db.current = memoryDb({ scans: [timed("a", "me", 1, 1200), timed("b", "me", 2, null), timed("c", "me", 3, 5000, "https://shop.example/basket"), timed("d", "boss", 3, 7000), timed("e", "me", 4, 1500), timed("now", "me", 5, 900), timed("later", "me", 6, 100)] });

@@ -6,23 +6,21 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Finding } from "./scanners";
 import type { ReportBranding } from "./executiveReport";
 import { hostOf } from "./findingLifecycle";
-import { readAllRows } from "./pagedRead";
+import { latestScanOfEachSite } from "./latestScans";
+import { chunk, readAllRows } from "./pagedRead";
 import { buildTriageIndex, loadTriageForOwner } from "./findingTriage";
 import { TREND_DAYS, type PortfolioInput, type PortfolioSiteInput } from "./portfolioReport";
 import { loadScoreHistory } from "./reportTrends";
 
-/** Recent completed scans looked at to find each site's latest. */
-const SCAN_LOOKBACK = 500;
-
 export async function loadPortfolioInput(db: SupabaseClient, ownerId: string, now: Date = new Date(), { strict = false }: { /** Fail when triage or branding can't be read, for a report nobody looks at before it goes. */ strict?: boolean } = {}): Promise<PortfolioInput> {
   const [targets, scans, sub, triage] = await Promise.all([
     readAllRows<{ id: string; target_url: string }>(() => db.from("monitored_targets").select("id, target_url").eq("owner", ownerId)),
-    db.from("scans").select("id, target_url, created_at").eq("owner", ownerId).eq("status", "completed").order("created_at", { ascending: false }).limit(SCAN_LOOKBACK),
+    latestScanOfEachSite(db, ownerId),
     db.from("subscriptions").select("brand_logo_url, brand_name").eq("owner", ownerId).maybeSingle(),
     loadTriageForOwner(db, ownerId),
   ]);
   if (!targets.ok) throw new Error(`Could not read monitored sites: ${targets.error.message}`);
-  if (scans.error) throw new Error(`Could not read scans: ${scans.error.message}`);
+  if (!scans.ok) throw new Error(`Could not read scans: ${scans.error.message}`);
   if (strict && triage.error) throw new Error(`Could not read triage decisions: ${triage.error}`);
   if (strict && sub.error) throw new Error(`Could not read the branding: ${sub.error.message}`);
   // Triage is an enhancement here, as in the executive report: a failed read means "nothing triaged".
@@ -35,15 +33,9 @@ export async function loadPortfolioInput(db: SupabaseClient, ownerId: string, no
     if (host && !sites.has(host)) sites.set(host, t.target_url);
   }
 
-  const latest = new Map<string, { id: string; created_at: string }>();
-  for (const s of (scans.data ?? []) as { id: string; target_url: string; created_at: string }[]) {
-    const host = hostOf(s.target_url);
-    if (host && sites.has(host) && !latest.has(host)) latest.set(host, s);
-  }
-
-  const ids = [...latest.values()].map((s) => s.id);
+  const latest = new Map([...scans.byHost].filter(([host]) => sites.has(host)));
   const results = new Map<string, { score: number | null; findings: Finding[] }>();
-  if (ids.length) {
+  for (const ids of chunk([...latest.values()].map((s) => s.id))) {
     const { data, error } = await db.from("scan_results").select("scan_id, score, findings:results->findings").in("scan_id", ids);
     if (error) throw new Error(`Could not read scan results: ${error.message}`);
     for (const r of (data ?? []) as { scan_id: string; score: number | null; findings: Finding[] | null }[]) {
