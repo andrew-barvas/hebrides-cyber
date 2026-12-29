@@ -1,4 +1,4 @@
--- 174: why a webhook's last delivery failed.
+-- 176: why a webhook's last delivery failed.
 --
 -- scan.completed is sent as the scan finishes and has no row in
 -- webhook_deliveries, so until now a webhook could be switched off after 20
