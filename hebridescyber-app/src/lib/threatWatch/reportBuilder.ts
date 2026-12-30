@@ -24,6 +24,7 @@ import type { ExposureFilterSet, ExposureSort } from "./filters";
 import { describeFilters } from "./filters";
 import { MITIGATION_COLUMNS, type MitigationRow } from "./mitigations";
 import { ACCEPTANCE_COLUMNS, type AcceptanceRow } from "./riskAcceptance";
+import { gatherSoftwareSection, softwareSectionHtml, type SoftwareSection } from "./softwareSection";
 import { fixTimeText, loadTrendEvents, monthlyTrends, type TrendMonth } from "./trends";
 import { getView } from "./views";
 import { JUSTIFICATION_LABELS, isJustification } from "./vexJustifications";
@@ -80,6 +81,7 @@ export type ThreatReportData = {
   mitigations?: MitigationLine[] | null;
   coverage?: Coverage | null;
   trends?: TrendMonth[] | null;
+  software?: SoftwareSection | null;
 };
 
 export type ReportFailure = { ok: false; status: 404 | 409 | 500 | 503; error: string; code?: string };
@@ -174,6 +176,7 @@ export async function gatherThreatReport(
     });
   }
   if (sections.has("coverage")) data.coverage = await loadCoverage(supabase, args.ownerId, now).catch(() => null);
+  if (sections.has("software")) data.software = await gatherSoftwareSection(supabase, args.ownerId, args.viewerId, now);
   if (sections.has("trends") || sections.has("board_summary")) {
     // A capped list can't give a view's whole history: then there are no trends rather than wrong ones.
     const events = truncated && view ? null : await loadTrendEvents(supabase, args.ownerId, view ? ids : null);
@@ -337,6 +340,7 @@ export function threatReportJson(data: ThreatReportData) {
     ...(s.has("mitigations") ? { mitigations: data.mitigations ?? null } : {}),
     ...(s.has("coverage") ? { coverage: data.coverage ?? null } : {}),
     ...(s.has("trends") || s.has("board_summary") ? { trends: data.trends ?? null } : {}),
+    ...(s.has("software") ? { software: data.software ?? null } : {}),
     exposures: data.rows.map(jsonRow),
   };
 }
@@ -367,6 +371,7 @@ const STYLE = `
 @page { margin: 18mm 16mm }
 body { font-family: Helvetica, Arial, sans-serif; color: #111827; font-size: 11px; line-height: 1.4 }
 h1 { font-size: 20px; margin: 0 0 4px 0 }
+h3 { font-size: 12px; margin: 12px 0 4px 0 }
 h2 { font-size: 14px; margin: 18px 0 6px 0; border-bottom: 1px solid #d1d5db; padding-bottom: 3px }
 .muted { color: #6b7280; font-size: 10px }
 .note { background: #fef3c7; padding: 6px 8px; margin: 6px 0 }
@@ -515,6 +520,7 @@ export function threatReportHtml(data: ThreatReportData, opts: { accountLabel: s
         )
       );
   }
+  if (s.has("software")) parts.push(`<h2>${e(SECTION_LABELS.software)}</h2>`, ...softwareSectionHtml(data.software, { e, table, day, couldntCheck: COULDNT_CHECK, max: PDF_LIST_MAX }));
   parts.push(`</body></html>`);
   return parts.join("\n");
 }

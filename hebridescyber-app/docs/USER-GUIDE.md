@@ -276,7 +276,11 @@ during them:
   check are counted, so a short list is never mistaken for an all-clear. Your
   build can send its own list each time, with the packaged GitHub Action
   (`mode: parts-list`) or `POST /api/v1/software-lists`, using an API key with
-  "Send software parts lists" ticked.
+  "Send software parts lists" ticked. If a flaw doesn't affect you, press
+  **Doesn't affect us**, say why and choose when to look again. It stops counting,
+  but it isn't shown as fixed. It counts again after that date, for a new version
+  of the part, or if the flaw starts being used in attacks. A Threat Watch report
+  you make for yourself can include your parts lists: tick that section.
 - **DMARC aggregate (RUA) reports** (E-66) — the half of the retired NCSC Mail
   Check a DNS lookup can't give you. A DNS check only tells you a DMARC record
   exists and its policy; the daily aggregate reports mailbox providers send to

@@ -1692,8 +1692,9 @@ the internal report across clients is under "Every client together" below.
   `404 { code: "view_missing" }`, one whose filters no longer make sense `409
   { code: "view_broken" }`. `sections` is a comma-separated list of
   `board_summary`, `headline`, `by_threat`, `by_asset`, `overdue`,
-  `approvals`, `mitigations`, `coverage` and `trends`; all but
-  `board_summary` by default. `board_summary` alone is a one-page PDF. A report
+  `approvals`, `mitigations`, `coverage`, `trends` and `software`; all but
+  `board_summary` and `software` by default. `software` (parts lists) is filled in
+  only for the account owner: anyone else gets `{ "shown": false }`. `board_summary` alone is a one-page PDF. A report
   reads at most 1,000 rows and says when there are more. A part that couldn't
   be read says so (`null` in JSON), never zero. The PDF is drawn on the
   server without a browser. Audited as `threat_report.run`.
@@ -1918,11 +1919,11 @@ jq '{name: "Web shop", sbom: .}' sbom.json |
       "total": 412, "checked": 398, "couldnt_check": 14,
       "couldnt_check_reasons": { "no_package_url": 12, "no_version": 2, "unsupported_source": 0, "over_limit": 0 }
     },
-    "flaws": { "total": 3, "critical": 0, "high": 1, "medium": 2, "low": 0, "unknown_severity": 0, "exploited": 1 },
+    "flaws": { "total": 3, "critical": 0, "high": 1, "medium": 2, "low": 0, "unknown_severity": 0, "exploited": 1, "set_aside": 0 },
     "affected": [
       {
         "ecosystem": "npm", "name": "lodash", "version": "4.17.0", "fixed_version": "4.17.21",
-        "flaws": [{ "id": "GHSA-…", "cve_ids": ["CVE-…"], "severity": "high", "exploited": true, "summary": "…" }]
+        "flaws": [{ "id": "GHSA-…", "cve_ids": ["CVE-…"], "severity": "high", "exploited": true, "summary": "…", "not_affected": null }]
       }
     ]
   }
@@ -1934,6 +1935,12 @@ the check fails: `status` is then `check_failed`, and `flaws` and `affected` are
 `null`, or in a `GET` the last good result with its own `checked_at`.
 `not_checked` means no check has finished. `exploited` is `null` when CISA's list
 couldn't be read. None of these means clean.
+
+**Flaws you said don't affect you**, on the page, aren't in the counts. They are in
+`set_aside` and still under `affected`, where `not_affected` holds your reason and
+review date. Once that date passes, or the flaw starts being used in attacks,
+`counts` is `true` and it is back in the counts. This covers one exact version,
+so a build that ships a new version is asked again.
 
 An exploited flaw found this way is alerted at once, because nobody is looking at
 a page. Each is alerted once, however many builds send it.
@@ -2122,14 +2129,15 @@ the `/threats` address, such as `?vendor=Cisco&status=exploited`. Each entry has
 2.0). `404` while the pages are off; `503`, never an empty list, when it can't
 be read.
 
-### `GET /POST /api/threats/software`, `POST /DELETE /api/threats/software/{id}`
+### `GET /POST /api/threats/software`, `POST /DELETE /api/threats/software/{id}`, `PUT /DELETE /api/threats/software/{id}/flaws`
 
 Software parts lists (SBOMs) checked for known flaws. Logged-in session only, Pro and up, your own account's lists only, up to 10.
 
-- `GET` → `{ "lists": [], "limit": 10 }`. Each list has `name`, `format`, `total_parts`, `skipped` (parts that couldn't be checked, by reason), `result`, `checked_at` and `check_failed_at`. A `result` of `null` means it has never been checked, not that it has no known flaws.
+- `GET` → `{ "lists": [], "statements": [], "limit": 10 }`. `statements` are the flaws you said don't affect you; `result` still lists them. Each list has `name`, `format`, `total_parts`, `skipped` (parts that couldn't be checked, by reason), `result`, `checked_at` and `check_failed_at`. A `result` of `null` means it has never been checked, not that it has no known flaws.
 - `POST { "name", "format": "cyclonedx" | "spdx", "parts": [{ "e", "n", "v" }], "total", "skipped" }` → `201 { "list" }`. Up to 2,000 parts: registry (`npm`, `PyPI`, `Packagist`, `Go`, `Maven`, `RubyGems`, `crates.io` or `NuGet`), name and version. The page reads the file in the browser and sends only these. The same name replaces a list. It is saved even if the check fails; `check_failed_at` then says so.
 - `POST /{id}` checks a list again. `DELETE /{id}` removes it. Another account's list is `404`.
-- 30 uploads and checks an hour, then `429`.
+- `PUT /{id}/flaws { "e", "n", "v", "flaw", "justification", "detail", "reviewOn" }` → `{ "statement" }`. Says a flaw in one part and version doesn't affect you. `justification` is one of the five VEX reasons, `detail` is 10 to 1,000 characters, and `reviewOn` is a date from tomorrow to a year away. `409` when the latest result doesn't list that flaw for that part. Up to 500 a list. `DELETE /{id}/flaws { "statementId" }` → `204`, and the flaw counts again.
+- 30 uploads and checks an hour, and 300 changes to flaws, then `429`.
 
 ### `PATCH /api/lookalikes`
 

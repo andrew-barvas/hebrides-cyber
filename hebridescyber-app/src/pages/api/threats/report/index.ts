@@ -4,7 +4,8 @@
 //   ?format=pdf|csv|json       pdf by default
 //   ?sections=headline,trends  any of board_summary, headline, by_threat,
 //                              by_asset, overdue, approvals, mitigations,
-//                              coverage, trends (all but board_summary by default)
+//                              coverage, trends, software (all but board_summary
+//                              and software by default)
 //   ?account=<owner id>        for a team's
 // → the file. Anyone on the account, Pro and up, session only, 20 an hour.
 // One account per report: the internal all-clients one is ?format=pdf on /api/threats/portfolio.

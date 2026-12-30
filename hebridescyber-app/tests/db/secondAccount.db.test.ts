@@ -102,8 +102,10 @@ const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
 const CASES: Case[] = [
   c("asset-register/[id]", "GET", "asset"),
   c("asset-register/[id]", "PATCH", "asset", () => ({ notes: "changed" })),
-  c("threats/software/[id]", "POST", "softwareList"),
-  c("threats/software/[id]", "DELETE", "softwareList"),
+  c("threats/software/[id]/index", "POST", "softwareList"),
+  c("threats/software/[id]/flaws", "PUT", "softwareList", () => ({ e: "npm", n: "left-pad", v: "1.0.0", flaw: "GHSA-1", justification: "component_not_present", detail: "Changed by the test", reviewOn: at(30).slice(0, 10) })),
+  c("threats/software/[id]/flaws", "DELETE", "softwareList", (i) => ({ statementId: i.softwareStatement })),
+  c("threats/software/[id]/index", "DELETE", "softwareList"),
   c("awareness/assignments/[id]", "POST", "assignment", () => ({ action: "waive", reason: "On long-term leave" })),
   c("awareness/campaigns/[id]", "GET", "campaign"),
   c("awareness/templates/[id]", "GET", "template"),
@@ -404,7 +406,8 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     ids.plan = await seed("fix_plans", { owner, target_host: HOST, token_hash: "a".repeat(64), expires_at: at(9) });
 
     ids.asset = await seed("assets", { owner, kind: "web_host", asset_key: HOST, label: HOST });
-    ids.softwareList = await seed("software_lists", { owner, name: `parts-${HOST}`, format: "spdx", components: JSON.stringify([{ e: "npm", n: "left-pad", v: "1.0.0" }]) });
+    ids.softwareList = await seed("software_lists", { owner, name: `parts-${HOST}`, format: "spdx", components: JSON.stringify([{ e: "npm", n: "left-pad", v: "1.0.0" }]), result: JSON.stringify({ checked: 1, affected: [{ e: "npm", n: "left-pad", v: "1.0.0", flaws: ["GHSA-1"], fixed: null }], flaws: { "GHSA-1": { id: "GHSA-1", cves: [], severity: null, exploited: false, summary: "" } }, exploitedKnown: true, withoutDetails: 0 }) });
+    ids.softwareStatement = await seed("software_flaw_statements", { owner, list_id: ids.softwareList, ecosystem: "npm", part: "left-pad", version: "1.0.0", flaw_id: "GHSA-1", justification: "component_not_present", detail: `Not used on ${HOST}`, review_on: at(60) });
     ids.tag = await seed("account_tags", { owner, name: "ann-tag" });
     ids.threatAsset = await seed("threat_assets", { owner, kind: "web_host", asset_key: HOST, label: HOST });
     const threat_id = await seed("threats", { slug: SLUG, name: "Shared threat", status: "published", current_version: 1, published_at: at(-1) });

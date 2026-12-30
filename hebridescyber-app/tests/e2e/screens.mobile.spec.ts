@@ -83,7 +83,7 @@ const SCREENS: Screen[] = [
   { name: "Findings", path: "/dashboard/findings", ready: (p) => p.getByText("No SPF record").first(), api: { "GET /api/findings": { json: findingList }, "GET /api/findings/assign": { json: { available: true, assignees: [{ id: TEST_USER.id, email: TEST_USER.email, role: "owner" }, { id: "o9", email: EMAIL, role: "developer" }] } } } },
   { name: "Assets", path: "/dashboard/assets", ready: (p) => p.getByText("Remote access for the accounts department").first(), api: { "GET /api/estate/map": { json: estate } } },
   { name: "Lookalike domains", path: "/dashboard/assets", ready: (p) => p.getByText(lookalike.candidate_domain).first(), api: { "GET /api/estate/map": { json: estate } } },
-  { name: "Software parts lists", path: "/dashboard/threats/software", ready: (p) => p.getByText(softwareLists[0].name).first(), api: { "GET /api/threats/software": { json: { lists: softwareLists, limit: 10 } } } },
+  { name: "Software parts lists", path: "/dashboard/threats/software", ready: (p) => p.getByText(softwareLists[0].name).first(), api: { "GET /api/threats/software": { json: { lists: softwareLists, statements: [], limit: 10 } } } },
   { name: "Lookout contacts", path: "/dashboard/lookout", ready: (p) => p.getByText("Ring 1st").first(), api: {
     "GET /api/lookout/reports": { json: { reports: [{ id: "r1", period_start: "2026-10-21", period_end: "2026-11-20", status: "published", summary: "Two things to fix.", published_at: "2026-11-20T09:00:00Z", acknowledged_at: null }] } },
     "GET /api/lookout/contacts": { json: { contacts: [{ id: "c1", name: "Infrastructure and operations duty manager", role: "Information technology", email: EMAIL, phone: "+44 1851 000000", gets_reports: true, urgent_order: 1 }], limit: 10 } },
@@ -117,3 +117,27 @@ for (const screen of SCREENS) {
     }
   });
 }
+
+test("setting a flaw aside works on a phone", async ({ page, context }) => {
+  await signIn(context);
+  await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "agency" }], scans: SCAN_ROWS, scan_results: SCAN_RESULT_ROWS });
+  const [part] = softwareLists[0].result.affected;
+  const statement = { id: "s1", list_id: "l1", ecosystem: part.e, part: part.n, version: part.v, flaw_id: part.flaws[0], justification: "vulnerable_code_not_in_execute_path", detail: "The remote gateway is switched off in every shop, checked with the supplier", review_on: "2099-03-31", exploited_when_set: true, updated_at: "2026-12-29T09:00:00Z" };
+  await mockApi(page, {
+    "GET /api/threats/software": { json: { lists: softwareLists, statements: [], limit: 10 } },
+    "PUT /api/threats/software/l1/flaws": { json: { statement } },
+  });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/dashboard/threats/software");
+  await page.getByRole("button", { name: /^Doesn't affect us/ }).click();
+  await page.getByLabel("Why it doesn't affect you").selectOption(statement.justification);
+  await page.getByLabel("How you know").fill(statement.detail);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/set-aside-form.png`, fullPage: true });
+  expect.soft(await phoneProblems(page, "main"), "form").toEqual([]);
+  await page.getByRole("button", { name: "Set it aside" }).click();
+  await expect(page.getByText(/Every known flaw in the 200 parts checked/)).toBeVisible();
+  await page.getByText(/set aside by you/).click();
+  await expect(page.getByText(/Set aside until 31 Mar 2099/)).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/set-aside-done.png`, fullPage: true });
+  expect.soft(await phoneProblems(page, "main"), "set aside").toEqual([]);
+});

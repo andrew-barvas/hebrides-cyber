@@ -81,4 +81,50 @@ describe("SoftwareLists", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Check Till again" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Too many checks");
   });
+
+  const said = { id: "s1", list_id: "l1", ecosystem: "npm", part: "a", version: "1", flaw_id: "GHSA-1", justification: "component_not_present", detail: "Only in the test build", review_on: "2099-01-31", exploited_when_set: true, updated_at: "" };
+
+  it("sets a flaw aside with a reason and a date, without calling it fixed", async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, { lists: [list], statements: [] })).mockResolvedValueOnce(reply(200, { statement: said }));
+    render(<SoftwareLists token="t" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Doesn't affect us: CVE-2026-1 in a 1" }));
+    expect(screen.getByText(/already being used in attacks, so be sure/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Why it doesn't affect you"), { target: { value: "component_not_present" } });
+    fireEvent.change(screen.getByLabelText("How you know"), { target: { value: "Only in the test build" } });
+    expect(screen.getByLabelText("Look at it again by")).not.toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Set it aside" }));
+    expect(await screen.findByText(/Every known flaw in the 3 parts checked is one you said doesn't affect you/)).toBeInTheDocument();
+    expect(screen.queryByText(/No known flaws|One flaw is being exploited/)).toBeNull();
+    expect(screen.getByText(/Set aside until 31 Jan 2099/)).toBeInTheDocument();
+    const [url, sent] = fetchMock.mock.calls[1];
+    expect([url, sent.method]).toEqual(["/api/threats/software/l1/flaws", "PUT"]);
+    expect(JSON.parse(sent.body)).toMatchObject({ e: "npm", n: "a", v: "1", flaw: "GHSA-1", justification: "component_not_present" });
+  });
+
+  it("counts it again when withdrawn", async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, { lists: [list], statements: [said] })).mockResolvedValueOnce(reply(204, null));
+    render(<SoftwareLists token="t" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Count again CVE-2026-1 in a 1" }));
+    expect(await screen.findByText(/1 of the 3 parts checked has known flaws/)).toBeInTheDocument();
+  });
+
+  it("says why an old answer no longer holds", async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, { lists: [list], statements: [{ ...said, exploited_when_set: false }] }));
+    const { unmount } = render(<SoftwareLists token="t" />);
+    expect(await screen.findByText(/Used in attacks since you said/)).toBeInTheDocument();
+    expect(screen.getByText(/One flaw is being exploited/)).toBeInTheDocument();
+    unmount();
+    fetchMock.mockResolvedValueOnce(reply(200, { lists: [list], statements: [{ ...said, review_on: "2020-01-31" }] }));
+    render(<SoftwareLists token="t" />);
+    expect(await screen.findByText(/to be looked at again by 31 Jan 2020/)).toBeInTheDocument();
+  });
+
+  it("keeps the form open, and the flaw counted, when saving fails", async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, { lists: [list], statements: [] })).mockResolvedValueOnce(reply(409, { error: "Reload the page." }));
+    render(<SoftwareLists token="t" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Doesn't affect us/ }));
+    fireEvent.submit(screen.getByRole("form"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Reload the page.");
+    expect(screen.getByText(/1 of the 3 parts checked has known flaws/)).toBeInTheDocument();
+  });
 });
