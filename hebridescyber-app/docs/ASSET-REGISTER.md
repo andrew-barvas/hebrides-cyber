@@ -727,7 +727,7 @@ workflow. Per owner and per source it reads the full source set, then calls
 A run that fails for an owner three times in a row raises one Sentry event
 (`workerSentry.ts`), not one per run.
 
-### 7.3 Connected cloud accounts (SC-35, migration 186)
+### 7.3 Connected cloud accounts (SC-35, migration 187)
 
 `src/lib/cloudSystems/` reads the lists a connected Azure or AWS account keeps
 of its own resources, and puts every one that is open to the internet on the
