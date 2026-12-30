@@ -28,6 +28,7 @@ import { memoryDb } from "@/lib/threatWatch/testDb";
 
 const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
 const ALICE = id(1), MALLORY = id(2), THREAT = id(3), EXPOSURE = id(4), ASSET = id(5), TAG = id(6), VIEW = id(7), SCHEDULE = id(8), ALL_CLIENTS = id(9), PARTS = "00000010-0000-4000-8000-000000000000";
+const STATEMENT = "99999999-9999-4999-8999-999999999999";
 /** In every row of Alice's that a response could show. */
 const SECRET = "alice-only";
 const SLUG = "nemesiis";
@@ -66,8 +67,10 @@ const CASES: Case[] = [
   { route: "report/schedules", method: "POST", body: { view_id: VIEW, sections: ["headline"], format: "csv", frequency: "weekly", recipients: [MALLORY] }, foreign: 400 },
   { route: "report/schedules", method: "PATCH", body: { id: SCHEDULE, enabled: false }, foreign: 404 },
   { route: "report/schedules", method: "DELETE", body: { id: SCHEDULE }, foreign: 404 },
-  { route: "software/[id]", method: "POST", query: { id: PARTS }, foreign: 404 },
-  { route: "software/[id]", method: "DELETE", query: { id: PARTS }, foreign: 404 },
+  { route: "software/[id]/index", method: "POST", query: { id: PARTS }, foreign: 404 },
+  { route: "software/[id]/index", method: "DELETE", query: { id: PARTS }, foreign: 404 },
+  { route: "software/[id]/flaws", method: "PUT", query: { id: PARTS }, body: { e: "npm", n: SECRET, v: "1.0.0", flaw: "F", justification: "component_not_present", detail: "Not mine to say", reviewOn: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) }, foreign: 404 },
+  { route: "software/[id]/flaws", method: "DELETE", query: { id: PARTS }, body: { statementId: STATEMENT }, foreign: 404 },
   { route: "software/index", method: "GET" },
   { route: "tags/[id]", method: "DELETE", query: { id: TAG }, foreign: 404 },
   { route: "tags/index", method: "POST", body: { name: "Mine" } },
@@ -78,7 +81,7 @@ const CASES: Case[] = [
   { route: "views/index", method: "GET" },
 ];
 /** Always the caller's own account, whatever ?account= says. */
-const OWN_ACCOUNT_ONLY = new Set(["alert-history", "alert-routes", "ce-evidence", "portfolio/index", "portfolio/metrics", "portfolio/schedules", "software/[id]", "software/index"]);
+const OWN_ACCOUNT_ONLY = new Set(["alert-history", "alert-routes", "ce-evidence", "portfolio/index", "portfolio/metrics", "portfolio/schedules", "software/[id]/index", "software/[id]/flaws", "software/index"]);
 
 const modules = import.meta.glob<{ default: (req: NextApiRequest, res: NextApiResponse) => unknown }>("../../../pages/api/threats/**/*.ts");
 let db: MemoryDb;
@@ -121,6 +124,7 @@ beforeEach(() => {
       { id: ALL_CLIENTS, owner: ALICE, kind: "threat_portfolio", created_by: ALICE, params: { note: SECRET }, format: "csv", frequency: "weekly", recipients: [ALICE], enabled: true },
     ],
     software_lists: [{ id: PARTS, owner: ALICE, name: SECRET, format: "cyclonedx", components: [{ e: "npm", n: SECRET, v: "1.0.0" }], total_parts: 1, skipped: {}, result: null, checked_at: null, check_failed_at: null, updated_at: now }],
+    software_flaw_statements: [{ id: STATEMENT, owner: ALICE, list_id: PARTS, ecosystem: "npm", part: SECRET, version: "1.0.0", flaw_id: "F", justification: "component_not_present", detail: SECRET, review_on: "2099-01-01", exploited_when_set: false, updated_at: now }],
     threat_alert_routes: [{ owner: ALICE, channels: {}, extra_recipients: [ALICE], escalate_first_hours: 5, escalate_second_hours: 9 }],
   });
   // The page's SQL runs only in Postgres (tests/db/threatViews.db.test.ts): show whose rows it was asked for.

@@ -12,6 +12,7 @@ import { SOFTWARE_ECOSYSTEMS } from "../softwareListParse";
 import { ASSET_KINDS, CONFIDENCES, VERDICTS } from "../threatWatch/reasons";
 import { EXPOSURE_STATUSES } from "../threatWatch/transitions";
 import { WORK_STATUS_FILTERS } from "../threatWatch/filters";
+import { NOT_AFFECTED_JUSTIFICATIONS } from "../threatWatch/vexJustifications";
 import { CRITICALITIES, ENVIRONMENTS } from "../targetCriticality";
 
 export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
@@ -427,6 +428,7 @@ const softwareList = z.object({
       low: count,
       unknown_severity: count.describe("Published flaws whose severity isn't given or couldn't be read."),
       exploited: count.nullable().describe("On CISA's list of flaws used in attacks. Null when that list couldn't be read."),
+      set_aside: count.describe("Flaws you said don't affect you, in every part that has them. Not in the counts above."),
     })
     .nullable()
     .describe("Different flaws, each counted once. Null until a check has worked."),
@@ -437,7 +439,18 @@ const softwareList = z.object({
         name: z.string(),
         version: z.string(),
         fixed_version: z.string().nullable(),
-        flaws: z.array(z.object({ id: z.string(), cve_ids: z.array(z.string()), severity: z.enum(["critical", "high", "medium", "low"]).nullable(), exploited: z.boolean().nullable(), summary: z.string() })),
+        flaws: z.array(z.object({ id: z.string(), cve_ids: z.array(z.string()), severity: z.enum(["critical", "high", "medium", "low"]).nullable(), exploited: z.boolean().nullable(), summary: z.string(),
+          not_affected: z
+            .object({
+              counts: z.boolean().describe("true when it no longer holds, so the flaw counts again."),
+              state: z.enum(["open", "set_aside", "review_due", "now_exploited"]).describe("review_due: its review date has passed. now_exploited: the flaw has been used in attacks since."),
+              justification: z.enum(NOT_AFFECTED_JUSTIFICATIONS),
+              detail: z.string(),
+              review_on: z.string().describe("A date: the last day it holds."),
+            })
+            .nullable()
+            .describe("What you said about this flaw in this part, on the page. null when nothing."),
+        })),
       }),
     )
     .nullable()

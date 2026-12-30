@@ -1,6 +1,6 @@
 // /api/threats/software: the caller's software parts lists (src/lib/softwareLists.ts).
 // Pro and up, from a logged-in session.
-//   GET  → { lists, limit }
+//   GET  → { lists, statements, limit }: statements are the flaws said not to affect them ([id]/flaws.ts)
 //   POST { name, format, parts: [{ e, n, v }], total, skipped } → 201 { list }
 //        The page reads the file in the browser, so only names and versions
 //        arrive. A list with the same name is replaced. It is checked straight
@@ -10,6 +10,7 @@ import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { checkRateLimit } from "@/lib/rateLimit";
+import { loadFlawStatements } from "@/lib/softwareFlawStatementStore";
 import { MAX_LIST_PARTS, MAX_PART_NAME, MAX_PART_VERSION, SOFTWARE_ECOSYSTEMS } from "@/lib/softwareListParse";
 import { MAX_SOFTWARE_LISTS, SOFTWARE_CHECK_POLICY, loadSoftwareLists, saveSoftwareList } from "@/lib/softwareLists";
 import { threatBoardGate, threatBoardOpen, threatExposuresGate } from "@/lib/threatWatch/http";
@@ -35,9 +36,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!(await threatExposuresGate(res, ROUTE, caller.ownerId))) return;
 
   if (req.method === "GET") {
-    const { lists, error } = await loadSoftwareLists(supabaseAdmin, caller.ownerId);
+    const [{ lists, error }, said] = await Promise.all([loadSoftwareLists(supabaseAdmin, caller.ownerId), loadFlawStatements(supabaseAdmin, caller.ownerId)]);
     if (error) return respondInternalError(res, ROUTE, error);
-    return res.status(200).json({ lists, limit: MAX_SOFTWARE_LISTS });
+    if (!said.ok) return respondInternalError(res, ROUTE, said.error);
+    return res.status(200).json({ lists, statements: said.rows, limit: MAX_SOFTWARE_LISTS });
   }
 
   const body = parseBody(bodySchema, req.body, res);

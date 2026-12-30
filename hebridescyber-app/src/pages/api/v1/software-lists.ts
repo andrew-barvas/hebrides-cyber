@@ -13,6 +13,7 @@ import { z } from "zod";
 import { requireApiScope, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { checkRateLimit } from "@/lib/rateLimit";
+import { loadFlawStatements } from "@/lib/softwareFlawStatementStore";
 import { parseSoftwareList } from "@/lib/softwareListParse";
 import { MAX_SOFTWARE_LISTS, SOFTWARE_CHECK_POLICY, apiSoftwareList, loadSoftwareLists, saveSoftwareList } from "@/lib/softwareLists";
 import { THREAT_API_RATE_LIMIT, threatsApiOpen } from "@/lib/threatWatch/apiV1";
@@ -42,10 +43,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if ((await readThreatSwitches(supabaseAdmin))?.has("threat_watch.board")) return res.status(503).json({ error: BOARD_PAUSED, code: "paused" });
   res.setHeader("Cache-Control", "private, no-store");
 
+  // Read before a list is saved: without it, the counts in the answer would be wrong.
+  const said = await loadFlawStatements(supabaseAdmin, ownerId);
+  if (!said.ok) return respondInternalError(res, ROUTE, said.error);
+
   if (req.method === "GET") {
     const { lists, error } = await loadSoftwareLists(supabaseAdmin, ownerId);
     if (error) return respondInternalError(res, ROUTE, error);
-    return res.status(200).json({ lists: lists.map(apiSoftwareList), limit: MAX_SOFTWARE_LISTS });
+    return res.status(200).json({ lists: lists.map((l) => apiSoftwareList(l, said.rows)), limit: MAX_SOFTWARE_LISTS });
   }
 
   const body = parseBody(bodySchema, req.body, res);
@@ -56,7 +61,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!checks.allowed) return tooMany(checks.retryAfterSeconds);
 
   const saved = await saveSoftwareList(supabaseAdmin, { owner: ownerId, name: body.name, via: "api", list: parsed.list });
-  if (saved.ok) return res.status(201).json({ list: apiSoftwareList(saved.row) });
+  if (saved.ok) return res.status(201).json({ list: apiSoftwareList(saved.row, said.rows) });
   if (saved.reason === "limit") return res.status(400).json({ error: saved.error, code: "list_limit" });
   return respondInternalError(res, ROUTE, saved.error);
 }

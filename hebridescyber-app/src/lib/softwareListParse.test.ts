@@ -73,9 +73,8 @@ describe("parseSoftwareList", () => {
   });
 
   it("survives a very deeply nested list", () => {
-    let c: Record<string, unknown> = { purl: "pkg:npm/deep@1" };
-    for (let i = 0; i < 2000; i++) c = { components: [c] };
-    const got = parse(cdx([c]));
+    // Written out by hand: JSON.stringify can run out of stack building it.
+    const got = parseSoftwareList(`{"bomFormat":"CycloneDX","components":[${'{"components":['.repeat(2000)}{"purl":"pkg:npm/deep@1"}${"]}".repeat(2000)}]}`);
     expect(got.ok && got.list.parts).toEqual([{ e: "npm", n: "deep", v: "1" }]);
   });
 
