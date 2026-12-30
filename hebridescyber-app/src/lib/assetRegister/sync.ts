@@ -20,7 +20,7 @@ import { CRITICALITIES, type Criticality, type Environment } from "../targetCrit
 import { freshEvidence } from "./internetFacing";
 import { assetRef, clipLabel, type AssetKind } from "./keys";
 
-export const SOURCE_KINDS = ["monitored_target", "scan_inventory", "easm", "scan_finding", "agent_device", "kit_item"] as const;
+export const SOURCE_KINDS = ["monitored_target", "scan_inventory", "easm", "scan_finding", "agent_device", "kit_item", "cloud_account"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 export const ASSET_STATUSES = ["active", "retired", "unknown"] as const;
@@ -61,6 +61,8 @@ export type SourceObservation = {
   source: SourceKind;
   sourceId: string;
   discoveredVia: string | null;
+  /** cloud_account only: what the customer calls it there, and where it runs. */
+  sourceName?: string;
   /** When this source last saw the asset. Null when it never has: a monitored site not yet scanned, a device that has never reported. */
   seenAt: string | null;
   /** When this source first saw it, when it keeps that. */
@@ -76,6 +78,8 @@ export type SourceObservation = {
 export type ExistingSource = {
   source: SourceKind;
   sourceId: string;
+  /** Set only on a link this run saw, so a write never blanks a stored one. */
+  sourceName?: string;
   discoveredVia: string | null;
   firstLinkedAt: string;
   lastSeenAt: string | null;
@@ -124,6 +128,7 @@ export type SourceWrite = {
   ref: string;
   source: SourceKind;
   source_id: string;
+  source_name?: string;
   discovered_via: string | null;
   first_linked_at: string;
   last_seen_at: string | null;
@@ -269,6 +274,7 @@ export function planAssetSync(input: AssetSyncInput): AssetSyncPlan {
         const created: ExistingSource = {
           source: obs.source,
           sourceId: obs.sourceId,
+          ...(obs.sourceName !== undefined ? { sourceName: clipLabel(obs.sourceName) } : {}),
           discoveredVia: obs.discoveredVia,
           firstLinkedAt: nowIso,
           lastSeenAt: obs.seenAt,
@@ -282,6 +288,7 @@ export function planAssetSync(input: AssetSyncInput): AssetSyncPlan {
       } else {
         const next: ExistingSource = {
           ...link,
+          ...(obs.sourceName !== undefined ? { sourceName: clipLabel(obs.sourceName) } : {}),
           discoveredVia: link.discoveredVia ?? obs.discoveredVia,
           lastSeenAt: later(link.lastSeenAt, obs.seenAt),
           removedAt: revoked ? link.removedAt ?? (obs.revokedAt as string) : null,
@@ -398,6 +405,7 @@ function toWrite(ref: string, s: ExistingSource): SourceWrite {
     ref,
     source: s.source,
     source_id: s.sourceId,
+    ...(s.sourceName !== undefined ? { source_name: s.sourceName } : {}),
     discovered_via: s.discoveredVia,
     first_linked_at: s.firstLinkedAt,
     last_seen_at: s.lastSeenAt,

@@ -1954,6 +1954,13 @@ The list and detail routes answer `404` while `ASSET_REGISTER_ENABLED` isn't
 owner's alone (`404` to anyone else), and members and auditors are read-only.
 Reads are limited to 600 an hour, edits to 120.
 
+- `POST /api/account/cloud-systems` `{ id }` checks one connected cloud account
+  now (Agency, session only, 12 an hour) and adds what it has open to the
+  internet to the register. Answers `{ status: "read", found, unread }`, where
+  `unread` names services that couldn't be read; `{ status: "refused" }` when
+  the provider turned the details away; or `{ status: "skipped" }` for an
+  account only the daily job can check. `502` means it didn't finish, and
+  nothing was removed.
 - `GET /api/asset-register` returns `{ assets, nextCursor, summary, kinds, role, readOnly, kindsComplete }`.
   Filters: `kind`, `status` (default active and unknown), `criticality`,
   `environment` (or `none`), `internet_facing` (`yes`/`no`/`unknown`),

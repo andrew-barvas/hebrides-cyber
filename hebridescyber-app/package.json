@@ -35,6 +35,7 @@
     "newsletter:weekly": "tsx src/scripts/generate-weekly-newsletter.ts",
     "blog:publish-scheduled": "tsx src/scripts/publish-scheduled-posts.ts",
     "retention:cleanup": "tsx src/scripts/cleanup-retention.ts",
+    "assets:cloud": "tsx src/scripts/look-at-cloud-accounts.ts",
     "assets:reconcile": "tsx src/scripts/reconcile-asset-register.ts",
     "assets:compare": "tsx src/scripts/compare-asset-lists.ts",
     "account:erase": "tsx src/scripts/erase-user-data.ts",

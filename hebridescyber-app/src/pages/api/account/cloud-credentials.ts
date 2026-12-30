@@ -9,6 +9,7 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { planGate } from "@/lib/planAccess";
 import { parseBody } from "@/lib/validate";
 import { isMissingSchemaError } from "@/lib/dbErrors";
+import { forgetCloudAccount } from "@/lib/cloudSystems/store";
 import { encryptCredentials, isCredentialEncryptionConfigured } from "@/lib/credentialEncryption";
 import { respondInternalError } from "@/lib/apiError";
 
@@ -62,7 +63,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "GET") {
     const { data, error } = await supabaseAdmin
       .from("cloud_credentials")
-      .select("id, provider, label, validated_at, created_at")
+      .select("id, provider, label, validated_at, created_at, systems_status, systems_checked_at, systems_found, systems_unread")
       .eq("owner", caller.ownerId)
       .order("created_at", { ascending: false });
 
@@ -102,6 +103,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       return respondInternalError(res, "account/cloud-credentials", error);
     }
+    // Its systems stay on the asset list, no longer seen by this account.
+    await forgetCloudAccount(supabaseAdmin, caller.ownerId, parsed.id);
     return res.status(200).json({ ok: true });
   }
 

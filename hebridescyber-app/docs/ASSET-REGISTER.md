@@ -467,6 +467,10 @@ Each `asset_sources` row records `source`, `source_id`, `discovered_via`,
 | `scan_finding` | `<host>|<checkId>` | `nmap` (or the tool the finding came from) |
 | `agent_device` | `agent_devices.id` | `agent` |
 | `kit_item` | `kit_items.id` | `customer` |
+| `cloud_account` | `<cloud_credentials.id>:<service>:<host>` | the service it was listed by, such as `azure-app-service` (`cloudSystems/types.ts`) |
+
+A `cloud_account` link also has a `source_name`: what the customer calls the
+system there, and where it runs ("web-01, uksouth"). §7.3 says how they arrive.
 
 The detail page shows this as "Seen by: your monitored site list (since
 2 October), certificate transparency (since 4 October), the device agent".
@@ -722,6 +726,36 @@ workflow. Per owner and per source it reads the full source set, then calls
 
 A run that fails for an owner three times in a row raises one Sentry event
 (`workerSentry.ts`), not one per run.
+
+### 7.3 Connected cloud accounts (SC-35, migration 187)
+
+`src/lib/cloudSystems/` reads the lists a connected Azure or AWS account keeps
+of its own resources, and puts every one that is open to the internet on the
+register as a `web_host`. It runs daily after the reconcile
+(`npm run assets:cloud`), and when a customer connects an account or presses
+"Check now" on Integrations (`POST /api/account/cloud-systems`). Agency plan.
+
+- **Azure** (Reader role): public IP addresses and their names, App Service,
+  Static Web Apps, Container Apps, Kubernetes API servers, Front Door and CDN,
+  API Management, SQL, PostgreSQL and MySQL servers, and storage accounts that
+  allow public files.
+- **AWS** (the policy in `cloudSystems/types.ts`), in every region the account
+  uses: EC2 instances and Elastic IPs in use, internet-facing load balancers,
+  CloudFront, RDS instances marked public, and S3 buckets open by policy or
+  access list.
+- **Not listed:** private systems, IPv6-only ones, Google Cloud, and AWS
+  services other than these (API Gateway, Lambda URLs and Lightsail, for
+  example). A host reached only through a public IP appears as that address.
+- **Listing is not permission.** These assets start as "undecided" (§4.4a).
+  They get no `monitored_targets` or `asset_inventory` row, so nothing scans
+  them or checks their certificate until the customer adds the site.
+- **A failed read removes nothing.** Refused details, a timeout or a service we
+  aren't allowed to list leave that service's links as they were, and
+  Integrations names what wasn't read. Only a service read in full, in every
+  region, can mark its missing systems `source_removed`. Disconnecting an
+  account ends its links; the assets stay.
+- An AWS account connected by role is listed only by the daily job, which has
+  the identity that role trusts.
 
 ## 8. Product
 

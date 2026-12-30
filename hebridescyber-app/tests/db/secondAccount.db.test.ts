@@ -308,6 +308,7 @@ const ID_ELSEWHERE: Case[] = [
   send("team/members", "DELETE", (i) => ({ team_id: i.team, user_id: CARL })),
   send("account/push", "DELETE", (i) => ({ id: i.pushDevice })),
   send("account/api-spec", "DELETE", (i) => ({ id: i.spec }), { silent: true }),
+  send("account/cloud-systems", "POST", (i) => ({ id: i.cloud })),
   send("account/cloud-credentials", "DELETE", (i) => ({ id: i.cloud })),
   send("account/custom-checks", "DELETE", (i) => ({ id: i.check }), { silent: true }),
   send("account/scheduled-reports", "DELETE", (i) => ({ id: i.scanSchedule }), { silent: true }),

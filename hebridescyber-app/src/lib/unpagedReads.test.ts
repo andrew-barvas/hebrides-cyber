@@ -48,6 +48,7 @@ const SAFE: Record<string, [number, string]> = {
   "lib/accountErasure.ts users": [1, "one account, by id or email (.maybeSingle() on both branches)"],
   "lib/assetRegister/hooks.ts asset_inventory": [1, "200 hostnames at a time, unique per account"],
   "lib/assetRegister/store.ts assets": [2, "200 keys at a time, unique per account and kind"],
+  "lib/cloudSystems/store.ts assets": [1, "100 ids at a time, one row each"],
   "lib/emergingThreatAlerts.ts subscriptions": [1, "our own admins without a paid plan, one row each"],
   "lib/emergingThreatAlerts.ts users": [1, "our own admins"],
   "lib/engagementReports.ts scan_results": [1, "100 scans at a time, one row each"],

@@ -294,6 +294,12 @@ during them:
   missing/weak AWS IAM account password policy and Azure Storage accounts
   without infrastructure (double) encryption at rest. Read-only, same stored
   credential; findings are mapped to the usual compliance frameworks.
+- **Systems in your cloud accounts** (SC-35, Agency): connect Azure or AWS on
+  Integrations with read-only access, and every day we list what each account
+  has open to the internet and add it to your assets, with the name you gave it
+  and where it runs. That finds systems nobody remembers. Integrations says how
+  many were found, when, and anything we weren't allowed to read. Listing a
+  system never scans it: add it as a site if you want that.
 
 ### 3.7 Billing and plans
 

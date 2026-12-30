@@ -14,8 +14,9 @@
 // authenticates via a self-signed JWT exchanged for an OAuth2 access token
 // (RFC 7523), then calls the JSON Cloud Storage API directly — still no SDK
 // dependency, just fetch + Node's crypto.
-import { createHmac, createHash, createSign } from "crypto";
+import { createSign } from "crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { signAwsGet, type AwsKeys } from "../awsSigV4";
 import { decryptCredentials } from "../credentialEncryption";
 import type { Finding } from "./index";
 import {
@@ -53,69 +54,9 @@ const IDS_BY_PROVIDER: Record<string, string[]> = {
   gcp: GCP_IDS,
 };
 
-// ---- AWS SigV4 signing helpers ---------------------------------------------
-
-function hmacSha256(key: Buffer | string, data: string): Buffer {
-  return createHmac("sha256", key).update(data).digest();
-}
-
-function sha256Hex(data: string): string {
-  return createHash("sha256").update(data).digest("hex");
-}
-
-function getSignatureKey(secretKey: string, dateStamp: string, region: string, service: string): Buffer {
-  const kDate = hmacSha256(`AWS4${secretKey}`, dateStamp);
-  const kRegion = hmacSha256(kDate, region);
-  const kService = hmacSha256(kRegion, service);
-  return hmacSha256(kService, "aws4_request");
-}
-
-async function awsSignedFetch(
-  url: string,
-  credentials: { accessKeyId: string; secretAccessKey: string },
-  region: string,
-  service: string
-): Promise<Response> {
-  const parsedUrl = new URL(url);
-  const now = new Date();
-  const amzDate = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
-  const dateStamp = amzDate.slice(0, 8);
-
-  const canonicalQuerystring = parsedUrl.searchParams.toString();
-  const payloadHash = sha256Hex("");
-  const canonicalHeaders = `host:${parsedUrl.host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
-  const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
-
-  const canonicalRequest = [
-    "GET",
-    parsedUrl.pathname,
-    canonicalQuerystring,
-    canonicalHeaders,
-    signedHeaders,
-    payloadHash,
-  ].join("\n");
-
-  const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
-  const stringToSign = [
-    "AWS4-HMAC-SHA256",
-    amzDate,
-    credentialScope,
-    sha256Hex(canonicalRequest),
-  ].join("\n");
-
-  const signingKey = getSignatureKey(credentials.secretAccessKey, dateStamp, region, service);
-  const signature = createHmac("sha256", signingKey).update(stringToSign).digest("hex");
-
-  const authHeader = `AWS4-HMAC-SHA256 Credential=${credentials.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-
-  return fetch(url, {
-    headers: {
-      Authorization: authHeader,
-      "x-amz-date": amzDate,
-      "x-amz-content-sha256": payloadHash,
-    },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
+async function awsSignedFetch(url: string, credentials: AwsKeys, region: string, service: string): Promise<Response> {
+  const signed = signAwsGet(url, credentials, region, service);
+  return fetch(signed.url, { headers: signed.headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
 }
 
 // ---- AWS S3 public bucket check --------------------------------------------

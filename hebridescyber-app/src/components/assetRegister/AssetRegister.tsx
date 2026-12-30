@@ -183,8 +183,11 @@ const NO_SELECTION: ReadonlyMap<string, string> = new Map();
 
 const detailHref = (id: string, account: string) => `${REGISTER_PATH}/${id}${account ? `?account=${encodeURIComponent(account)}` : ""}`;
 
-export default function AssetRegister({ token, initialAccount = "", agentAvailable = AGENT_AVAILABLE }: { token: string | null; initialAccount?: string; agentAvailable?: boolean }) {
-  const [filters, setFilters] = useState<RegisterFilters>(DEFAULT_REGISTER_FILTERS);
+export default function AssetRegister({ token, initialAccount = "", initialSeenBy = "", agentAvailable = AGENT_AVAILABLE }: { token: string | null; initialAccount?: string; /** From a link: starts the list filtered to one source. */ initialSeenBy?: string; agentAvailable?: boolean }) {
+  const [filters, setFilters] = useState<RegisterFilters>(() => {
+    const known = Object.hasOwn(SOURCE_LABELS, initialSeenBy);
+    return known ? { ...DEFAULT_REGISTER_FILTERS, seen_by: initialSeenBy as SourceKind } : DEFAULT_REGISTER_FILTERS;
+  });
   const [search, setSearch] = useState("");
   const [account, setAccount] = useState(initialAccount);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -388,7 +391,7 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
             label="Seen by"
             value={filters.seen_by}
             onChange={(v) => set("seen_by", v)}
-            options={[["", "Any source"], ["monitored_target", "Monitored sites"], ["scan_inventory", "Scans"], ["easm", "Certificate transparency"], ["agent_device", "Device agent"], ["kit_item", "Office kit list"]]}
+            options={[["", "Any source"], ["monitored_target", "Monitored sites"], ["scan_inventory", "Scans"], ["easm", "Certificate transparency"], ["agent_device", "Device agent"], ["kit_item", "Office kit list"], ["cloud_account", "Cloud accounts"]]}
           />
           <div className="flex flex-col gap-1">
             <Label htmlFor="f-before">Last seen before</Label>
