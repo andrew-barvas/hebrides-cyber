@@ -41,6 +41,7 @@ const tracker: { tracker: TrackerView } = {
     history: [{ at: opened, kind: "opened", from: null, to: "open", actor: null, detail: {} }, { at: opened, kind: "assigned", from: null, to: "u2", actor: "u2", detail: {} }],
     risk: { available: true, pending: null, accepted: null, statement: null, canRequest: true, canRequestNotAffected: false, canDecide: false, selfApproval: false },
     checklist: [{ position: 0, text: "Rotate the ASP.NET machine keys on every affected server.", linkUrl: "https://learn.microsoft.com/", done: null }],
+    tests: [],
     mitigations: { available: true, canEdit: true, active: [{ id: "m1", description: `Blocked from the internet at the firewall for ${HOST}`, by: "u2", at: opened }] },
     recheck: { kind: "scan", available: true, description: "Reads the version your web server reports.", nextReportAt: null, latest: null },
     ticket: { available: false, link: null, canCreate: false },

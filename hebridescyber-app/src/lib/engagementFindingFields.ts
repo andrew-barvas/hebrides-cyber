@@ -1,7 +1,8 @@
 // The parts of a finding an analyst writes, and their limits, which match the
-// checks in migrations 111 and 159.
+// checks in migrations 111, 159 and 190.
 import { z } from "zod";
 import { scoreCvss } from "./cvss";
+import { MAX_FINDING_CVES } from "./cveIds";
 import { COVERAGE_AREA_IDS } from "./engagementCoverage";
 
 export const findingArea = z.enum(COVERAGE_AREA_IDS).nullable();
@@ -18,6 +19,7 @@ export const findingFields = z.object({
   severity: z.enum(["critical", "high", "medium", "low", "info"]),
   area: findingArea.optional(),
   cvssVector: findingCvss.optional(),
+  cves: z.array(z.string().regex(/^CVE-\d{4}-\d{4,}$/, "A CVE looks like CVE-2026-12345.")).max(MAX_FINDING_CVES).optional(),
   evidence: text(4000).optional(),
   businessImpact: text(2000).optional(),
   remediation: text(6000).optional(),

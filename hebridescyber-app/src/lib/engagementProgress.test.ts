@@ -21,6 +21,7 @@ const live = (over: Partial<LiveFinding>): LiveFinding => ({
   business_impact: "B",
   remediation: "R",
   attack_refs: [],
+  cve_ids: [],
   status: "confirmed",
   withdrawn_reason: null,
   scan_id: "s1",
@@ -120,7 +121,7 @@ describe("loadCustomerProgress", () => {
     });
 
   it("never includes a draft, an unshared log entry, another engagement, or who did what", async () => {
-    const got = await loadCustomerProgress(client(seeded()), "e1");
+    const got = await loadCustomerProgress(client(seeded()), ENG);
     if (!got.ok) throw new Error("expected data");
     expect(got.data.findings.map((f) => f.id)).toEqual(["worse", "gone", "ok"]);
     expect(got.data.activity.map((a) => a.id)).toEqual(["a1"]);
@@ -129,7 +130,7 @@ describe("loadCustomerProgress", () => {
   });
 
   it("shows why an area doesn't apply, and only the reason for a withdrawn finding", async () => {
-    const got = await loadCustomerProgress(client(seeded()), "e1");
+    const got = await loadCustomerProgress(client(seeded()), ENG);
     if (!got.ok) throw new Error("expected data");
     expect(got.data.coverage.find((c) => c.area === "APIT")?.note).toBe("There is no API");
     expect(got.data.findings.find((f) => f.id === "gone")).toMatchObject({ withdrawn_reason: "Not real", evidence: "" });
@@ -139,7 +140,7 @@ describe("loadCustomerProgress", () => {
   it.each(["engagement_coverage", "engagement_findings", "engagement_activity"])("fails when %s can't be read", async (table) => {
     const db = seeded();
     db.failing[table] = { message: "down" };
-    expect(await loadCustomerProgress(client(db), "e1")).toMatchObject({ ok: false });
+    expect(await loadCustomerProgress(client(db), ENG)).toMatchObject({ ok: false });
   });
 
   it("gives the analyst everything", async () => {

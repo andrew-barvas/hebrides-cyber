@@ -155,6 +155,29 @@ describe("GET and PATCH /api/threats/exposures/[id]", () => {
   });
 });
 
+describe("what a security test found", () => {
+  beforeEach(() => {
+    (db.rows("threat_versions")[0].snapshot as { cves: string[] }).cves = ["CVE-2026-1111"];
+    db.rows("engagements").push({ id: "e1", owner: OWNER, reference: "REF-1" });
+    db.rows("engagement_findings").push({ id: "f1", engagement_id: "e1", owner: OWNER, host: "www.example.test", check_id: "manual:1", title: "Old Widget", status: "confirmed", confirmed_at: "2026-12-12T00:00:00Z", cve_ids: ["CVE-2026-1111"] });
+  });
+
+  it("is for the account owner, never their team, who can't open the test either", async () => {
+    expect((await call(trackerHandler, "GET")).body.tracker.tests).toMatchObject([{ reference: "REF-1", title: "Old Widget" }]);
+    for (const as of [ADMIN, DEV, AUDITOR]) {
+      const got = await call(trackerHandler, "GET", { as });
+      expect(got.status).toBe(200);
+      expect(got.body.tracker.tests).toEqual([]);
+      expect(JSON.stringify(got.body)).not.toMatch(/REF-1|Old Widget/);
+    }
+  });
+
+  it("never moves the status", async () => {
+    await call(trackerHandler, "GET");
+    expect(row()).toMatchObject({ status: "open", verdict: "exposed" });
+  });
+});
+
 describe("POST /risk", () => {
   it("a developer asks and an admin approves; a developer can't approve", async () => {
     expect(await call(riskHandler, "POST", { as: DEV, body: ASK })).toMatchObject({ status: 200, body: { status: "risk_requested" } });

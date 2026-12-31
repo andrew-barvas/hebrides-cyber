@@ -61,6 +61,8 @@ export function engagementReportJson(input: EngagementPdfInput) {
           severity: i.severity,
           cvss: cvss ? { version: cvss.version, score: cvss.score, vector: cvss.vector } : null,
           title: i.title,
+          // Left out when there are none, so a copy kept before this field existed still matches.
+          ...(i.cve_ids?.length ? { cves: i.cve_ids } : {}),
           outcome: i.outcome,
           exploitability: i.exploitability_band,
           evidence: i.evidence,

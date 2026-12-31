@@ -8,6 +8,7 @@
 //                      One loader, so they can't disagree.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
+import { loadTestResults, type TestResult } from "../engagementThreats";
 import { loadAssignees, type Assignee } from "../findingAssignments";
 import { readSnapshot, type ThreatSeverity, type ThreatSnapshot } from "./catalogue";
 import { buildChecklist, everExposed, type ChecklistItem, type ChecklistTick } from "./checklist";
@@ -85,6 +86,11 @@ export type TrackerView = {
     active: Array<{ id: string; description: string; by: string | null; at: string }>;
     canEdit: boolean;
   };
+  /**
+   * What a security test found about this threat on this asset. For the account
+   * owner only, like the test itself: empty for anyone else. Null: couldn't be read.
+   */
+  tests: TestResult[] | null;
   people: Assignee[];
   canAct: boolean;
 };
@@ -192,6 +198,9 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
   }
 
   const open = row.status !== null && !SETTLED_STATUSES.has(row.status);
+  // An engagement's findings are the owner's. Their team sees Threat Watch, not those.
+  const ownTests = args.callerId === args.ownerId && a && threat ? await loadTestResults(supabase, { owner: args.ownerId, assetKey: a.asset_key, cves: threat.snapshot.cves, status: row.status }) : null;
+  if (ownTests && !ownTests.ok) console.error("[threat-watch] test results couldn't be read:", ownTests.error.message);
   const nextStatuses = args.canAct ? (["open", "in_progress", "patched_unverified"] as const).filter((to) => to !== row.status && transitionExposure(row.status, { type: "set_status", to, actor: args.callerId }).ok) : [];
   return {
     ok: true,
@@ -248,6 +257,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
         active: ((controls.data ?? []) as MitigationRow[]).map((m) => ({ id: m.id, description: m.description, by: m.recorded_by, at: m.recorded_at })),
         canEdit: !controls.error && open && args.canAct,
       },
+      tests: ownTests === null ? [] : ownTests.ok ? ownTests.data : null,
       people: people.assignees,
       canAct: args.canAct,
     },

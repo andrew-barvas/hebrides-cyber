@@ -28,6 +28,7 @@ const base: TrackerView = {
   recheck: { kind: "scan", available: true, description: "Reads the server version.", nextReportAt: null, latest: null },
   people: [{ id: ME, email: "me@example.test", role: "owner" }, { id: OTHER, email: "other@example.test", role: "admin" }],
   mitigations: { available: true, active: [], canEdit: true },
+  tests: [],
   canAct: true,
 };
 const view = (over: Partial<TrackerView> = {}): TrackerView => ({ ...base, ...over });

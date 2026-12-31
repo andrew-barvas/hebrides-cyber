@@ -18,6 +18,7 @@ import type { TrackerEvent, TrackerView } from "@/lib/threatWatch/tracker";
 import { MAX_ACCEPTANCE_DAYS, SELF_APPROVE_PHRASE, STATUS_LABELS, type ExposureStatus } from "@/lib/threatWatch/transitions";
 import { JUSTIFICATION_LABELS, NOT_AFFECTED_JUSTIFICATIONS, VEX_DETAIL_MAX, VEX_DETAIL_MIN, type NotAffectedJustification } from "@/lib/threatWatch/vexJustifications";
 import { cn } from "@/lib/utils";
+import { SecurityTests } from "./SecurityTests";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const RECHECK_POLL_MS = 15_000;
@@ -277,6 +278,8 @@ export function FixTracker({ token, slug, exposureId, assetLabel, onStatus, onCh
           {problem}
         </Alert>
       )}
+
+      <SecurityTests tests={tracker.tests} />
 
       <Risk tracker={tracker} slug={slug} ids={ids} busy={busy} name={name} open={form === "risk"} onOpen={(o) => setForm(o ? "risk" : null)} act={act} />
 

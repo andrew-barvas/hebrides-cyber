@@ -20,6 +20,7 @@ import { RESPONSE_LABEL, describeMinutes, summariseDefence } from "./engagementD
 import { loadActivity, loadCoverageWithTests, type ActivityEntry } from "./engagementProgress";
 import { loadRetests } from "./engagementRetests";
 import { withControls, type ControlRef } from "./engagementControls";
+import { withCves } from "./engagementThreats";
 import { BAND_LABEL, OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, controlsByFramework } from "./engagementReportRules";
 import { SCOPE_CHANGE_LABEL, loadScopeChanges, type ScopeChange } from "./engagementScopeChanges";
 import { openScreenshot, reportScreenshots, type Screenshot } from "./engagementScreenshots";
@@ -50,6 +51,7 @@ export type EngagementPdfItem = {
   cvss_vector?: string | null;
   /** Related controls (engagementControls.ts). Empty unless confirmed. */
   control_refs?: ControlRef[];
+  cve_ids?: string[];
   /** `src` is filled in only for the PDF (withPictures); null there means it couldn't be loaded. */
   screenshots?: Array<Screenshot & { src?: string | null }>;
 };
@@ -284,6 +286,7 @@ export function renderEngagementReportHtml(input: EngagementPdfInput): string {
       (it, n) => `<div class="item">
       <h3>${n + 1}. <span class="sev" style="background:${SEVERITY_COLOUR[it.severity] ?? SEVERITY_COLOUR.info}">${e(it.severity)}</span> ${e(it.title)}</h3>
       <div class="muted">${e(it.host)} · Outcome: ${e(OUTCOME_LABEL[it.outcome] ?? it.outcome)}${it.exploitability_band ? ` · ${e(BAND_LABEL[it.exploitability_band] ?? it.exploitability_band)}` : ""} · Retest: ${e(RETEST_LABEL[it.retest_status] ?? it.retest_status)}${it.retested_at ? ` (${e(day(it.retested_at))})` : ""}${cvssText(it.cvss_vector)}</div>
+      ${it.cve_ids?.length ? `<p><b>Known as:</b> ${it.cve_ids.map(e).join(", ")}</p>` : ""}
       ${it.evidence.trim() ? `<p><b>Evidence:</b> ${lines(it.evidence)}</p>` : ""}
       ${screenshotSection(it.screenshots)}
       ${it.retest_note?.trim() ? `<p><b>When tested again:</b> ${lines(it.retest_note)}</p>` : ""}
@@ -375,7 +378,9 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   // Oldest first, so the newest retest of a finding is the one that stands.
   const notes = new Map([...retests.data].reverse().filter((t) => t.status === "done").flatMap((t) => t.items.map((i) => [i.item_id, i.note] as const)));
   if (!engagement.data) return null;
-  const listed = await withControls(admin, r.engagement_id, (items.data ?? []) as Array<EngagementPdfItem & { id: string }>);
+  const controlled = await withControls(admin, r.engagement_id, (items.data ?? []) as Array<EngagementPdfItem & { id: string }>);
+  if (!controlled.ok) throw new Error(controlled.error.message);
+  const listed = await withCves(admin, r.engagement_id, controlled.data);
   if (!listed.ok) throw new Error(listed.error.message);
   const hosts = (scope.data ?? []) as Array<{ host: string; included: boolean; taken_out_at?: string | null }>;
   return {

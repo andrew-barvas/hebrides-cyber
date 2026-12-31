@@ -51,7 +51,7 @@ beforeEach(() => {
     {
       users: [{ id: TESTER, email: "tess@example.test", is_admin: false }, { id: ADMIN, email: "ada@example.test", is_admin: true }, { id: OWNER, email: "cara@customer.test", is_admin: false }],
       engagements: [engagement(MINE), engagement(OTHER)],
-      engagement_scope_hosts: [MINE, OTHER].map((e) => ({ engagement_id: e, host: "a.example", included: true, removed_at: null })),
+      engagement_scope_hosts: [MINE, OTHER].map((e) => ({ id: `scope-${e}`, engagement_id: e, host: "a.example", included: true, removed_at: null })),
       engagement_contacts: [{ id: "k1", engagement_id: MINE, kind: "authoriser", name: "Cara Signer" }, { id: "k2", engagement_id: MINE, kind: "emergency", name: "Night Desk", phone: "01851 000000" }],
       engagement_testing_windows: [],
       engagement_findings: [finding(DRAFT, MINE, "draft"), finding(CONFIRMED, MINE, "confirmed"), finding(THEIRS, OTHER, "draft")],
@@ -134,6 +134,34 @@ describe("everything not listed is refused", () => {
     expect((await call(TESTER, "POST", "admin/finding-library", { action: "delete", id: id(1, "7") })).status).toBe(403);
     live().removed_at = soon(0);
     expect((await call(TESTER, "GET", "admin/finding-library")).status).toBe(403);
+  });
+});
+
+describe("what Threat Watch knows", () => {
+  const leads = (engagementId = MINE) => call(TESTER, "GET", "admin/engagement-threats", undefined, { engagementId });
+  beforeEach(() => {
+    vi.stubEnv("THREAT_WATCH_ENABLED", "true");
+    Object.assign(db.tables, { threat_assets: [], threat_exposures: [] });
+  });
+
+  it("is for their own engagement, and the reading goes on the record", async () => {
+    expect(await leads()).toMatchObject({ status: 200, json: { leads: [] } });
+    expect(db.tables.audit_logs).toHaveLength(1);
+    expect((await leads(OTHER)).status).toBe(403);
+    live().removed_at = soon(0);
+    expect((await leads()).status).toBe(403);
+  });
+
+  it("isn't an empty list when it can't be read, and never the database's own words", async () => {
+    db.failing.threat_assets = { message: "secret detail" };
+    const got = await leads();
+    expect(got.status).toBe(500);
+    expect(got.raw).not.toContain("secret detail");
+  });
+
+  it("is closed while Threat Watch is off", async () => {
+    vi.stubEnv("THREAT_WATCH_ENABLED", "false");
+    expect((await leads()).status).toBe(503);
   });
 });
 

@@ -36,14 +36,18 @@ function respond(c: Call): { data: unknown; error: unknown } {
     return { data: reportRow, error: reportError };
   }
   if (c.table === "engagement_report_items") return { data: [{ id: "i1", host: "a.example", priority: 1, ...itemOver }], error: null };
-  if (c.table === "engagement_findings") return { data: [{ host: "a.example", check_id: "manual:1", area: "ATHZ" }], error: findingsError };
+  if (c.table === "engagement_findings") return { data: [{ id: "f1", host: "a.example", check_id: "manual:1", area: "ATHZ", cve_ids: ["CVE-2026-12345"] }], error: findingsError };
   return { data: null, error: null };
 }
 
 function builder(table: string) {
   const call: Call = { table, op: "select", filters: [] };
   calls.push(call);
+  let after = false;
   const b: Record<string, unknown> = {
+    // The next page of a list read in full (pagedRead.ts): nothing more.
+    gt: () => ((after = true), b),
+    in: () => b,
     select: (cols: string) => ((call.columns ??= cols), b),
     order: () => b,
     limit: () => b,
@@ -51,7 +55,7 @@ function builder(table: string) {
     is: (col: string, val: unknown) => (call.filters.push(["is", col, val]), b),
     update: (p: unknown) => ((call.op = "update"), (call.payload = p), b),
     maybeSingle: async () => respond(call),
-    then: (r: (v: unknown) => void) => r(respond(call)),
+    then: (r: (v: unknown) => void) => r(after ? { data: [], error: null } : respond(call)),
   };
   return b;
 }
