@@ -1,5 +1,5 @@
-// /api/threats/software/<id>/flaws: say a flaw in one of the caller's parts
-// lists doesn't affect them (src/lib/softwareFlawStatements.ts).
+// /api/threats/software/<id>/flaws: say a flaw in one of the account's
+// parts lists doesn't affect it (src/lib/softwareFlawStatements.ts).
 //   PUT    { e, n, v, flaw, justification, detail, reviewOn } → { statement }
 //   DELETE { statementId } → 204, and the flaw counts again
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -12,7 +12,7 @@ import { MAX_REVIEW_DAYS, dayFrom } from "@/lib/softwareFlawStatements";
 import { saveFlawStatement } from "@/lib/softwareFlawStatementStore";
 import { MAX_PART_NAME, MAX_PART_VERSION, SOFTWARE_ECOSYSTEMS, type SoftwarePart } from "@/lib/softwareListParse";
 import type { SoftwareListResult } from "@/lib/softwareLists";
-import { threatBoardGate, threatBoardOpen, threatExposuresGate } from "@/lib/threatWatch/http";
+import { threatAccountAccess, threatBoardOpen } from "@/lib/threatWatch/http";
 import { NOT_AFFECTED_JUSTIFICATIONS, VEX_DETAIL_MAX, VEX_DETAIL_MIN } from "@/lib/threatWatch/vexJustifications";
 import { parseBody } from "@/lib/validate";
 
@@ -33,20 +33,19 @@ const withdrawSchema = z.object({ statementId: z.string().regex(UUID_RE) });
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!threatBoardOpen(req, res, ["PUT", "DELETE"])) return;
-  const caller = await authenticateApiRequest(req);
-  if (!(await threatBoardGate(res, ROUTE, caller)) || !caller) return;
-  const { ownerId } = caller;
-  if (!(await threatExposuresGate(res, ROUTE, ownerId))) return;
+  const access = await threatAccountAccess(req, res, ROUTE, await authenticateApiRequest(req), "act");
+  if (!access) return;
+  const { callerId, ownerId } = access;
   const id = typeof req.query.id === "string" ? req.query.id : "";
   if (!UUID_RE.test(id)) return res.status(404).json({ error: "That list wasn't found." });
-  const limit = await checkRateLimit(ownerId, "software-flaw-edit", EDITS);
+  const limit = await checkRateLimit(callerId, "software-flaw-edit", EDITS);
   if (!limit.allowed) {
     res.setHeader("Retry-After", String(limit.retryAfterSeconds));
     return res.status(429).json({ error: "Too many changes. Try again later.", retryAfterSeconds: limit.retryAfterSeconds });
   }
   const audit = (action: string, s: { part: string; version: string; flaw_id: string; justification?: string; review_on?: string }) =>
     logAuditEvent(supabaseAdmin, {
-      actorId: ownerId, ownerId, action, resourceType: "software_list", resourceId: id,
+      actorId: callerId, ownerId, action, resourceType: "software_list", resourceId: id,
       metadata: { part: `${s.part} ${s.version}`, flaw: s.flaw_id, ...(s.justification && { justification: s.justification, review_on: s.review_on }) },
     });
 

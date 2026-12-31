@@ -236,7 +236,8 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
       const { rows } = await q(
         `select c.conrelid::regclass::text || '.' || a.attname as col
            from pg_constraint c
-           join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
+           -- "set null (column)" clears only the columns it names.
+           join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (coalesce(c.confdelsetcols, c.conkey))
           where c.contype = 'f' and c.confdeltype = 'n' and a.attnotnull`,
       );
       expect(rows.map((r) => r.col)).toEqual([]);
