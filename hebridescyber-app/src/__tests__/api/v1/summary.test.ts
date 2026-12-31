@@ -36,10 +36,11 @@ const pulse: Pulse = {
   threats: null,
   tests: { active: 1 },
   change: { since: "2026-12-19T18:00:00.000Z", found: 2, fixed: 1, events: [{ kind: "found", host: "secret.example.com", title: "A named finding" }] as never },
+  cameBack: { count: 1, items: [{ host: "secret.example.com", title: "A named finding" }] as never },
   timeToFix: { days: 90, cases: 4, medianDays: 6.5, bySeverity: { critical: none, high: none, medium: none, low: none } },
   assets: { known: 5, byKind: [{ kind: "web_host", known: 3, seenRecently: 2 }, { kind: "kit_item", known: 2, seenRecently: null }] },
   attention: [{ key: "critical", count: 1, text: "critical finding is open", href: "/dashboard/findings" }],
-  couldNotCheck: ["threats", "timeToFix"],
+  couldNotCheck: ["threats", "cameBack", "timeToFix"],
 };
 
 async function call(key: string | null, method: RequestMethod = "GET", query: Record<string, string> = {}) {
