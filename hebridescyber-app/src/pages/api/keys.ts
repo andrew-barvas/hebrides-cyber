@@ -26,7 +26,7 @@ const scopesSchema = z.array(z.enum(API_SCOPES, { error: () => notOneOf(offeredS
 
 /** Days from today, or null for no end date. */
 const lifetimeSchema = z.literal(KEY_LIFETIMES, { error: `expires_in_days must be ${KEY_LIFETIMES.join(", ")} or null` }).nullable();
-const NO_END_DATES = "End dates aren't enabled on this server yet (database migration 194 pending).";
+const NO_END_DATES = "End dates aren't enabled on this server yet (database migration 202 pending).";
 
 const createSchema = z.object({
   name: z.string().min(1, "name is required").max(60, "name must be 60 characters or fewer"),
@@ -212,7 +212,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!keyName) return res.status(400).json({ error: "name is required" });
     if (!(await choicesOffered(res, "keys", supabaseAdmin, caller.ownerId, "scopes", parsed.scopes ?? [], offeredScopes(false)))) return;
 
-    // "*" so this works before migration 194; a key that has ended doesn't count.
+    // "*" so this works before migration 202; a key that has ended doesn't count.
     const { data: existing, error: countError } = await supabaseAdmin
       .from("api_keys")
       .select("*")

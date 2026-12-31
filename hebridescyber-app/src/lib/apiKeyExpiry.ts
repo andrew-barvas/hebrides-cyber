@@ -1,4 +1,4 @@
-// When an API key stops working (migration 194). No end date means it works
+// When an API key stops working (migration 202). No end date means it works
 // until it's revoked. Safe for the browser: it reads no data.
 
 /** What a customer can choose, in days. */

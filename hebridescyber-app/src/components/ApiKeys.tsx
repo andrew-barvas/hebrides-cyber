@@ -21,7 +21,7 @@ type ApiKey = {
   last_blocked_at: string | null;
   /** What the key may do (migration 094). */
   scopes?: ApiScope[];
-  /** When it stops working (migration 194). Null = never. */
+  /** When it stops working (migration 202). Null = never. */
   expires_at?: string | null;
 };
 

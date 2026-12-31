@@ -1,11 +1,11 @@
 // @vitest-environment node
-// Migration 194: keys that already exist keep working with no end date, and the
+// Migration 202: keys that already exist keep working with no end date, and the
 // record of what we've written about holds only what the job writes.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, createTestDb, listMigrations, readMigration, type TestDb } from "./harness";
 
 const A = "aaaaaaaa-0000-4000-8000-0000000001d1";
-const THIS = "194_api_key_end_dates.sql";
+const THIS = "202_api_key_end_dates.sql";
 
 describe.skipIf(!DB_TESTS_ENABLED)("end dates on API keys (real Postgres)", () => {
   let db: TestDb;

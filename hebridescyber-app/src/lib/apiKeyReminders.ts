@@ -1,6 +1,6 @@
 // Tells an account's owner that an API key stops working in 14 days, and again
 // when it has. A build or a report that fails without warning looks like our
-// fault. Migration 194 keeps which of the two we've sent. Run daily by
+// fault. Migration 202 keeps which of the two we've sent. Run daily by
 // src/scripts/send-due-reminders.ts.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DAY_MS, ENDING_SOON_DAYS, keyEndState } from "./apiKeyExpiry";
@@ -42,7 +42,7 @@ export async function sendApiKeyReminders(db: SupabaseClient, { now = new Date()
   const at = (days: number) => new Date(now.getTime() + days * DAY_MS).toISOString();
   const read = await readAllRows<KeyRow>(() => db.from("api_keys").select("id, owner, name, expires_at, expiry_notice").is("revoked_at", null).gte("expires_at", at(-LOOK_BACK_DAYS)).lte("expires_at", at(ENDING_SOON_DAYS)));
   if (!read.ok) {
-    if (isMissingSchemaError(read.error)) return out; // before migration 194
+    if (isMissingSchemaError(read.error)) return out; // before migration 202
     throw new Error(`Could not read the API keys: ${read.error.message}`);
   }
 
