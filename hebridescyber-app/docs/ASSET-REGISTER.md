@@ -514,8 +514,8 @@ exposures page. The register's own page doesn't show them yet, and
 | `asset_tags` | Which assets carry which tags | `asset_id` (cascade), `tag_id` (cascade), `owner`, `tagged_by` (set null), `tagged_at`. Primary key `(asset_id, tag_id)` |
 | `asset_relations` | `serves` and `replaces` | `id`, `owner`, `from_asset_id`, `to_asset_id` (both cascade), `relation`, `state` (`suggested`, `confirmed`, `dismissed`), `suggested_reason` (≤ 200), `decided_by` (set null), `decided_at`. Unique `(from_asset_id, to_asset_id, relation)`; check `from_asset_id <> to_asset_id` |
 
-Saved views are not a register table. They are Threat Watch phase 7's
-`threat_saved_views`, generalised (§6.5).
+Saved views are not a register table. They are rows of `saved_views` with
+scope `assets` (§6.5).
 
 ## 6. How it feeds existing logic
 
@@ -1237,6 +1237,9 @@ owner step, raised as its own OT item when phase 1 is built.
   `ensureAsset()` if §17 question 2 is answered "register first".
 
 ### Phase 4: saved views, portfolio and API (M)
+
+Saved and starter views are built (`src/lib/assetRegister/views.ts`), on every
+plan that has the register. The portfolio and the API are not.
 
 - **Scope:** `saved_views` with scopes (§6.5), built with or after Threat
   Watch phase 7a; starter register views ("Mine", "Unassigned", "High

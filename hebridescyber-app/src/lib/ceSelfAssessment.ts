@@ -12,6 +12,7 @@
 // Pure throughout (model: scanCadence.ts's isScanDue, assessCeReadiness) — fed
 // the scan report and the saved answers, returns the combined report. No I/O,
 // so every branch is unit-testable without Supabase.
+import { deviceConflict, type DeviceCeEvidence } from "./deviceAgent/ceEvidence";
 import type { CeControl, CeControlAssessment, CeReadinessReport } from "./cyberEssentialsReadiness";
 
 export const CE_CONTROLS: readonly CeControl[] = [
@@ -133,6 +134,8 @@ export type CeAnswerStatus = "satisfied" | "gap" | "partial" | "unanswered";
 export type CeQuestionResult = CeQuestion & {
   answer: CeAnswerValue | null;
   note: string | null;
+  /** What a device reports that a "Yes" or "Not applicable" here can't stand beside. */
+  conflict: string | null;
   status: CeAnswerStatus;
 };
 
@@ -187,8 +190,11 @@ function worse(a: CombinedControl["status"], b: CombinedControl["status"]): Comb
  * fail, any "partial" or unanswered question is a partial, all satisfied is a
  * pass. The combined control status is the worse of that and the scan status,
  * so a clean scan can't paper over an admitted gap and vice versa.
+ *
+ * A device's report never answers a question. One that contradicts a "Yes" or
+ * "Not applicable" makes that answer partial until it's fixed or changed.
  */
-export function combineReadiness(scanReport: CeReadinessReport | null, answers: CeAnswer[]): CombinedCeReport {
+export function combineReadiness(scanReport: CeReadinessReport | null, answers: CeAnswer[], devices: DeviceCeEvidence | null = null): CombinedCeReport {
   const byKey = new Map<string, CeAnswer>();
   for (const a of answers) {
     // Ignore answers whose key isn't in the catalogue (a renamed/removed question).
@@ -202,7 +208,9 @@ export function combineReadiness(scanReport: CeReadinessReport | null, answers: 
     const questions: CeQuestionResult[] = CE_QUESTIONS.filter((q) => q.control === control).map((q) => {
       const saved = byKey.get(q.key);
       const answer = saved?.answer ?? null;
-      return { ...q, answer, note: saved?.note ?? null, status: answerStatus(answer) };
+      const said = answerStatus(answer);
+      const conflict = said === "satisfied" ? deviceConflict(devices, q.key) : null;
+      return { ...q, answer, note: saved?.note ?? null, conflict, status: conflict ? "partial" : said };
     });
 
     // Questionnaire status for this control.
@@ -223,6 +231,7 @@ export function combineReadiness(scanReport: CeReadinessReport | null, answers: 
     for (const g of scan?.gaps ?? []) gaps.push(`Scan: ${g}`);
     for (const q of questions) {
       if (q.status === "gap") gaps.push(`You answered "No": ${q.prompt}`);
+      else if (q.conflict) gaps.push(`You answered "${q.answer === "na" ? "Not applicable" : "Yes"}", but ${q.conflict}: ${q.prompt}`);
       else if (q.status === "partial") gaps.push(`Partially in place: ${q.prompt}`);
       else if (q.status === "unanswered") gaps.push(`Not yet answered: ${q.prompt}`);
     }

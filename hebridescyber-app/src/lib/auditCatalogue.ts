@@ -139,6 +139,8 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "finding.reopened": show("findings", "Fixed finding found again", ["count", "items"], "system"),
   "finding.comment_added": show("findings", "Comment added to a finding", ["via", "host", "check_id"]),
   "finding.comment_deleted": show("findings", "Comment deleted from a finding", ["via", "host", "check_id"]),
+  "finding.file_added": show("findings", "File attached to a finding", ["via", "host", "check_id", "bytes"]),
+  "finding.file_deleted": show("findings", "File deleted from a finding", ["via", "host", "check_id"]),
   "sla_policy.updated": show("findings", "Fix deadlines changed", ["days", "warn_days", "alerts_enabled"]),
   // A view's name is its owner's until they share it, so it stays out.
   "finding_view.created": show("findings", "Saved view created", ["shared"]),
@@ -159,6 +161,10 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "asset.tagged": show("assets", "Tag added to an asset", ["tag"]),
   "asset.untagged": show("assets", "Tag removed from an asset", ["tag"]),
   "asset.exported": show("assets", "Asset register downloaded", ["count", "filters"]),
+  // Its name stays out, as a finding view's does.
+  "asset_view.created": show("assets", "Saved view created", ["shared"]),
+  "asset_view.updated": show("assets", "Saved view changed", ["shared"]),
+  "asset_view.deleted": show("assets", "Saved view deleted", ["shared"]),
   "asset_tag.created": show("assets", "Asset tag created", ["name"]),
   "asset_tag.deleted": show("assets", "Asset tag deleted", ["name"]),
   "agent_device.created": show("assets", "Device added", ["name"]),

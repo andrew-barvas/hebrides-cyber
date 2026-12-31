@@ -90,6 +90,7 @@ describe("encryptExistingSecrets", () => {
       { table: "workspace_connections", scanned: 1, rewritten: 1, alreadySecure: 0, failed: 0 },
       { table: "engagement_secrets", scanned: 0, rewritten: 0, alreadySecure: 0, failed: 0 },
       { table: "engagement_screenshots", scanned: 0, rewritten: 0, alreadySecure: 0, failed: 0 },
+      { table: "finding_files", scanned: 0, rewritten: 0, alreadySecure: 0, failed: 0 },
       { table: "cloud_credentials", scanned: 2, rewritten: 1, alreadySecure: 1, failed: 0 },
     ]);
     expect(decryptSecret(tables.uptime_integrations[0].api_key as string)).toBe("ur-plain");
@@ -128,7 +129,7 @@ describe("encryptExistingSecrets", () => {
     const report = await encryptExistingSecrets(db, { dryRun: true });
     expect(updates).toHaveLength(0);
     expect(JSON.stringify(tables)).toBe(before);
-    expect(report.map((r) => r.rewritten)).toEqual([2, 2, 1, 1, 0, 0, 1]);
+    expect(report.map((r) => r.rewritten)).toEqual([2, 2, 1, 1, 0, 0, 0, 1]);
   });
 
   it("keeps going past a row it cannot update and counts it as failed", async () => {

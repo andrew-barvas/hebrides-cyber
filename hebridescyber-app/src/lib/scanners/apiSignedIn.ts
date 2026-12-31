@@ -24,6 +24,7 @@ import {
   MAX_ENDPOINTS_PER_CHECK,
   parseOpenApiSpec,
   REQUEST_TIMEOUT_MS,
+  specBaseUrl,
   WRITES_REASON,
   type ApiEndpoint,
   type EndpointCoverage,
@@ -53,17 +54,6 @@ const NOT_ALLOWED = "This sign-in isn't allowed to open it.";
 const SENT_AWAY = "It sent us to another address.";
 const NOT_THERE = "The site says it isn't there.";
 const REFUSED = "It didn't accept this sign-in.";
-
-const trimmed = (url: string) => url.replace(/\/+$/, "");
-
-/** Where the API starts: the description's own address when that is on this site, else the site. */
-export function specBaseUrl(spec: Record<string, unknown>, targetUrl: string): string {
-  const site = trimmed(targetUrl);
-  const server = Array.isArray(spec.servers) ? (spec.servers[0] as { url?: unknown } | undefined)?.url : spec.basePath;
-  if (typeof server !== "string" || server.includes("{") || !URL.canParse(server, targetUrl)) return site;
-  const url = new URL(server, targetUrl);
-  return url.origin === new URL(targetUrl).origin && !url.username ? trimmed(url.origin + url.pathname) : site;
-}
 
 /** May a shared cache (a CDN, an office proxy) keep this answer to a signed-in request? RFC 9111, 3.5. */
 function sharedCacheMayKeep(cacheControl: string | null): boolean {
