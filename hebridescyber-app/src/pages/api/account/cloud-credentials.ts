@@ -87,11 +87,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const parsed = parseBody(deleteBodySchema, req.body, res);
     if (!parsed) return;
 
-    const { data: existing } = await supabaseAdmin
+    const { data: existing, error: readError } = await supabaseAdmin
       .from("cloud_credentials")
       .select("id, owner")
       .eq("id", parsed.id)
       .maybeSingle();
+    if (readError) return respondInternalError(res, "account/cloud-credentials", readError);
 
     if (!existing) return res.status(404).json({ error: "Credential not found" });
     if (existing.owner !== caller.ownerId) return res.status(403).json({ error: "Forbidden" });

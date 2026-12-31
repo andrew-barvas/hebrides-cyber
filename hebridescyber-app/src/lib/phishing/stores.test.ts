@@ -399,6 +399,7 @@ describe("campaignStore", () => {
     expect(retained.summary.reportRate).toBe(77);
     expect(retained.previous).toBeNull();
     expect(retained.people).toEqual([]);
+    await expect(loadCampaignResults(fakeSupabase((c) => (c.table === "phishing_campaigns" ? { error: { message: "prev" } } : { data: [] })).client, CAMPAIGN, { includePeople: false })).rejects.toMatchObject({ message: "prev" });
     await expect(loadCampaignResults(fakeSupabase((c) => (c.table === "phishing_events" ? { error: { message: "ev" } } : {})).client, CAMPAIGN, { includePeople: false })).rejects.toMatchObject({ message: "ev" });
     await expect(loadCampaignResults(fakeSupabase((c) => (c.table === "phishing_recipients" ? { error: { message: "rc" } } : {})).client, CAMPAIGN, { includePeople: false })).rejects.toMatchObject({ message: "rc" });
   });

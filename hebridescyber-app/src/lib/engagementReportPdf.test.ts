@@ -413,6 +413,11 @@ describe("loadReportBranding", () => {
     expect(await loadReportBranding(db({ plan: "agency", status: "active", brand_logo_url: null, brand_name: "Island IT" }), "o")).toEqual({ logoUrl: undefined, name: "Island IT" });
   });
 
+  it("throws when it can't be read, rather than hand over an unbranded report", async () => {
+    const b: Record<string, unknown> = { select: () => b, eq: () => b, maybeSingle: async () => ({ data: null, error: { message: "down" } }) };
+    await expect(loadReportBranding({ from: () => b } as unknown as SupabaseClient, "o")).rejects.toThrow("down");
+  });
+
   it("doesn't brand a lapsed Agency account, a Pro account, or one with nothing set", async () => {
     expect(await loadReportBranding(db({ plan: "agency", status: "past_due", brand_logo_url: null, brand_name: "Island IT" }), "o")).toBeUndefined();
     expect(await loadReportBranding(db({ plan: "pro", status: "active", brand_logo_url: null, brand_name: "Island IT" }), "o")).toBeUndefined();

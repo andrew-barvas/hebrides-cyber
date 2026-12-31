@@ -167,11 +167,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!keyName) return res.status(400).json({ error: "name is required" });
     if (!(await choicesOffered(res, "keys", supabaseAdmin, caller.ownerId, "scopes", parsed.scopes ?? [], offeredScopes(false)))) return;
 
-    const { data: existing } = await supabaseAdmin
+    const { data: existing, error: countError } = await supabaseAdmin
       .from("api_keys")
       .select("id")
       .eq("owner", caller.ownerId)
       .is("revoked_at", null);
+    if (countError) return respondInternalError(res, "keys", countError);
 
     if ((existing?.length ?? 0) >= 20) {
       return res.status(400).json({ error: "Key limit reached (20 active). Revoke an unused key first." });

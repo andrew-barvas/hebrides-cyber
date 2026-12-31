@@ -1,7 +1,8 @@
 name: Weekly totals
 
 # Emails us every Monday how many people ran a free check, signed up, proved a
-# first site and started paying last week (hebridescyber-app/src/lib/weeklyFunnel.ts).
+# first site and started paying last week (hebridescyber-app/src/lib/weeklyFunnel.ts),
+# and how many used the dashboard on a phone (src/lib/phoneUse.ts).
 # Totals only, and the figures are never in this log, which is public. An email
 # that can't be sent fails the run, so it's visible.
 #

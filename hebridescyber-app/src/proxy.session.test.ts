@@ -15,8 +15,8 @@ function session(name: string, exp: number) {
   return { access_token, refresh_token: `refresh-${name}`, token_type: "bearer", expires_in: 3600, expires_at: exp, user: USER };
 }
 
-function request(path: string, held: object) {
-  return new NextRequest(`https://www.hebridescyber.co.uk${path}`, { headers: { cookie: `${COOKIE}=base64-${b64(held)}` } });
+function request(path: string, held: object, browser?: string) {
+  return new NextRequest(`https://www.hebridescyber.co.uk${path}`, { headers: { cookie: `${COOKIE}=base64-${b64(held)}`, ...(browser ? { "user-agent": browser } : {}) } });
 }
 
 function supabaseAnswers(answer: (url: string) => Response) {
@@ -43,6 +43,18 @@ describe("the sign-in's cookie", () => {
     expect(res.headers.get("cache-control")).toContain("no-store");
     // The page being rendered reads the renewed sign-in too, not the one that ran out.
     expect(res.headers.get("x-middleware-request-cookie")).toBe(`${COOKIE}=${held}`);
+  });
+
+  it("is renewed in the browser's name, so the list of signed-in devices doesn't show our server", async () => {
+    const renewedBy: Array<string | null> = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).includes("/token")) return Response.json(USER);
+      renewedBy.push(new Headers(init?.headers).get("user-agent"));
+      return Response.json(session("new", now() + 3600));
+    }));
+    await proxy(request("/dashboard", session("old", now() - 60), "Mozilla/5.0 (iPhone)"));
+    await proxy(request("/dashboard", session("old", now() - 60)));
+    expect(renewedBy).toEqual(["Mozilla/5.0 (iPhone)", null]);
   });
 
   it("is left alone when Supabase can't be reached", async () => {

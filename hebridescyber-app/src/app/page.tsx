@@ -1,7 +1,11 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import SiteCheckForm from "@/components/SiteCheckForm";
 import { SOLUTION_LINKS } from "@/lib/siteNav";
 import { CtaLink, FaqList, FeatureCard, MockWindow, SectionHeading } from "@/components/product-site/ProductSite";
+
+// `alternates` replaces the layout's rather than adding to it, so the feed is named again.
+export const metadata: Metadata = { alternates: { canonical: "/", types: { "application/rss+xml": "/feed.xml" } } };
 
 // Claims rule (OT-14): every line here maps to built code or a live price on the
 // day it ships. No customer quotes, logos, counts or "trusted by" until they are

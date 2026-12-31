@@ -5,6 +5,7 @@ import { ENTITLEMENTS } from "@/lib/entitlements";
 import { useEffect, useState } from "react";
 import { Metrics, statusBadge, reltime, apiFetch, StatCard } from "../_shared";
 import SentryTestCard from "./SentryTestCard";
+import PhoneUse from "./PhoneUse";
 import WeeklyFunnel from "./WeeklyFunnel";
 
 export default function OverviewTab({ token }: { token: string }) {
@@ -37,6 +38,7 @@ export default function OverviewTab({ token }: { token: string }) {
       </div>
 
       <WeeklyFunnel funnel={metrics.funnel} />
+      <PhoneUse weeks={metrics.phoneUse} />
 
       <div className="rounded-xl border border-cyberborder bg-cyberpanel p-5">
         <h3 className="mb-3 font-mono text-xs text-cybermuted uppercase tracking-wide">// revenue &amp; churn</h3>
