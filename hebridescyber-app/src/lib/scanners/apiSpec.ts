@@ -245,6 +245,7 @@ async function ask(url: string, method: SafeMethod): Promise<Response | null> {
 export const FAILED_REASON = "It didn't answer, or answered with a server error.";
 export const LIMIT_REASON = `We check up to ${MAX_ENDPOINTS_PER_CHECK} endpoints of this kind in one scan.`;
 export const WRITES_REASON = "It changes data, so we can't check it without sending it something.";
+const OFF_SITE_REASON = "Its address isn't on this site, so we didn't ask.";
 const NO_HARMLESS_ANSWER_REASON = "It doesn't answer a harmless request, so we can't tell whether it asks for sign-in.";
 const SHARED_PATH_REASON = "Reading and writing share this address, so a harmless request only shows whether reading asks for sign-in.";
 
@@ -358,6 +359,10 @@ export async function checkApiSpecPassive(
         continue;
       }
       const url = resolveUrl(baseUrl, ep.path);
+      if (!url) {
+        notChecked(ep, "skipped", OFF_SITE_REASON);
+        continue;
+      }
       const res = await ask(url, ep.method as SafeMethod);
       if (!res) {
         notChecked(ep, "failed", FAILED_REASON);
@@ -405,7 +410,12 @@ export async function checkApiSpecPassive(
         notChecked(ep, "skipped", LIMIT_REASON);
         continue;
       }
-      const res = await ask(resolveUrl(baseUrl, ep.path), "HEAD");
+      const url = resolveUrl(baseUrl, ep.path);
+      if (!url) {
+        notChecked(ep, "skipped", OFF_SITE_REASON);
+        continue;
+      }
+      const res = await ask(url, "HEAD");
       if (!res) {
         notChecked(ep, "failed", FAILED_REASON);
         continue;
@@ -484,8 +494,8 @@ export async function checkApiSpecInjection(
     };
 
     const withParams = endpoints.filter((e) => e.parameters.some((p) => p.in === "query" || p.in === "path"));
-    const queryEndpoints = withParams.slice(0, MAX_ENDPOINTS_PER_CHECK);
-    for (const ep of withParams.slice(MAX_ENDPOINTS_PER_CHECK)) for (const kind of ["sqli", "xss", "sqli-path"]) incomplete.add(`api-spec.${kind}:${ep.method}:${ep.path}`);
+    const queryEndpoints = withParams.filter((e) => resolveUrl(baseUrl, e.path)).slice(0, MAX_ENDPOINTS_PER_CHECK);
+    for (const ep of withParams.filter((e) => !queryEndpoints.includes(e))) for (const kind of ["sqli", "xss", "sqli-path"]) incomplete.add(`api-spec.${kind}:${ep.method}:${ep.path}`);
 
     for (const ep of queryEndpoints) {
       const queryParams = ep.parameters.filter((p) => p.in === "query");
@@ -529,7 +539,8 @@ export async function checkApiSpecInjection(
       for (const param of pathParams.slice(0, 2)) {
         const checkId = id("sqli-path", param.name);
         const url = resolveUrl(baseUrl, ep.path.replace(`{${param.name}}`, encodeURIComponent(sqliPayloads[0])));
-        if (await drawsSqlError(checkId, [url])) {
+        if (!url) incomplete.add(checkId);
+        else if (await drawsSqlError(checkId, [url])) {
           findings.push({
             severity: "critical",
             title: `Possible SQL injection in path: ${ep.method} ${ep.path} (param: ${param.name})`,
@@ -546,7 +557,8 @@ export async function checkApiSpecInjection(
       !!e.requestBodyRequired && !!e.requestBodyProperties && e.requestBodyProperties.length > 0 && ["POST", "PUT", "PATCH"].includes(e.method));
     for (const [n, ep] of bodyEndpoints.entries()) {
       const checkId = `api-spec.schema-violation:${ep.method}:${ep.path}`;
-      const r = n < MAX_ENDPOINTS_PER_CHECK ? await send(resolveUrl(baseUrl, ep.path), { method: ep.method, headers: { "Content-Type": "application/json" }, body: "{}" }) : null;
+      const url = resolveUrl(baseUrl, ep.path);
+      const r = url && n < MAX_ENDPOINTS_PER_CHECK ? await send(url, { method: ep.method, headers: { "Content-Type": "application/json" }, body: "{}" }) : null;
       // A 200/201 for an empty body when required fields exist = no validation
       if (r && r.status >= 200 && r.status < 300) {
         findings.push({
@@ -578,11 +590,17 @@ export function specBaseUrl(spec: Record<string, unknown>, targetUrl: string): s
   return url.origin === new URL(targetUrl).origin && !url.username ? trimmed(url.origin + url.pathname) : site;
 }
 
-/** Resolve an OpenAPI path template against a base URL, replacing path params with safe defaults. */
-function resolveUrl(baseUrl: string, path: string): string {
+/**
+ * Resolve an OpenAPI path template against a base URL, replacing path params with safe defaults.
+ * Null when that isn't on the site itself: a description is only text, and we send nothing to a server nobody proved is theirs.
+ */
+function resolveUrl(baseUrl: string, path: string): string | null {
   // Replace {param} placeholders with a safe default value
   const resolved = path.replace(/\{[^}]+\}/g, "1");
-  return `${baseUrl}${resolved}`;
+  const address = `${baseUrl}${resolved}`;
+  if (!URL.canParse(address)) return null;
+  const url = new URL(address);
+  return url.origin === new URL(baseUrl).origin && !url.username && !url.password ? address : null;
 }
 
 // ---- Legacy compat: keep the old export for the existing test file -------

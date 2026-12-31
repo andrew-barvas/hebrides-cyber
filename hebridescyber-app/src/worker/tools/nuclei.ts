@@ -1,7 +1,8 @@
 // Nuclei scanner integration.
 //
-// Uses the nuclei binary (pinned to v3.3.9, by version and SHA-256, in
-// .github/workflows/scheduled-scans.yml — there is no worker.Dockerfile).
+// Uses the nuclei binary and templates pinned in docker/scan-tools.sh (by
+// version and SHA-256). `-duc` keeps nuclei on those: without it nuclei looks
+// for newer templates as it starts and replaces the pinned set.
 // When the binary is absent, returns { status: "not_configured" } so the
 // worker continues gracefully instead of failing the whole scan job.
 //
@@ -55,9 +56,17 @@ const execFileAsync = execTool;
 // Raised from 120s on 2026-11-14. The integration run against the local test
 // app took 98s with out-of-band (interactsh) checks off and was killed at 120s
 // with them on, so every scheduled scan's nuclei run was likely ending in a
-// timeout error. 300s gives the default configuration room; the worker's job
-// limit (scheduled-scans.yml, 120 minutes) is far above it.
-export const NUCLEI_TIMEOUT_MS = 300_000;
+// timeout error. Raised from 300s on 2026-12-31 with the speed cap below; the
+// worker's job limit (scheduled-scans.yml, 120 minutes) is far above it.
+export const NUCLEI_TIMEOUT_MS = 600_000;
+
+/**
+ * The most requests nuclei may send to the site each second. Its own default
+ * is 150; measured on 2026-12-31 against a local server it sent 7,241 requests
+ * in 49s and peaked at 258 a second, which is a lot for a small site. At 50 the
+ * same run found the same results in 148s.
+ */
+export const NUCLEI_REQUESTS_PER_SECOND = 50;
 
 // Deliberately excludes pure analytics/marketing/CDN/WAF detections
 // (Google Analytics, Hotjar, Cloudflare, Akamai, Vercel, Squarespace, …) —
@@ -145,6 +154,10 @@ export type NucleiFinding = {
   templateId: string;
   /** From the template's own classification — feeds KEV/EPSS enrichment. */
   cveIds?: string[];
+  /** Where it matched: addresses without their query string, at most MAX_MATCHES. */
+  matchedAt?: string[];
+  /** Which of the template's matchers fired, e.g. each missing header. */
+  matchers?: string[];
 };
 
 export type NucleiResult =
@@ -161,16 +174,45 @@ type NucleiJsonEntry = {
     classification?: { "cve-id"?: string[] | string | null };
   };
   "matched-at"?: string;
+  "matcher-name"?: string;
   description?: string;
 };
 
 const SEVERITIES = new Set(["critical", "high", "medium", "low", "info"]);
+const SEVERITY_ORDER: NucleiFinding["severity"][] = ["critical", "high", "medium", "low", "info"];
+
+/** Addresses and matcher names kept per finding; the rest are only counted. */
+const MAX_MATCHES = 10;
+
+/**
+ * The address a template matched, safe to store in a report. The query string
+ * (which can carry a test payload), any sign-in details and the fragment are
+ * dropped. TLS and network templates report a bare host:port.
+ */
+function matchedAddress(raw: string | undefined): string | null {
+  if (!raw) return null;
+  if (/^https?:\/\//i.test(raw) && URL.canParse(raw)) {
+    const url = new URL(raw);
+    return `${url.origin}${url.pathname}`.slice(0, 300);
+  }
+  return /^[\w.\-[\]:]{1,260}$/.test(raw) ? raw : null;
+}
+
+function listed(items: Set<string>): string {
+  const more = items.size - MAX_MATCHES;
+  return [...items].slice(0, MAX_MATCHES).join(", ") + (more > 0 ? ` and ${more} more` : "");
+}
 
 /**
  * nuclei's -json-export writes ONE JSON array (every result, marshalled on
  * exit); -jsonl output is one object per line. This used to split the array
  * file on newlines, so every real result collapsed into a single "Unknown
  * finding" at info severity. Accepts both shapes.
+ *
+ * nuclei writes one result per matcher and per address. They all get the
+ * template's checkId, so they become one finding here that lists each of them:
+ * left apart, the report repeated itself and the score charged every copy.
+ * `extracted-results` is never copied: it can be the secret itself.
  */
 export function parseNucleiOutput(raw: string, targetUrl: string): NucleiFinding[] {
   const text = raw.trim();
@@ -194,8 +236,9 @@ export function parseNucleiOutput(raw: string, targetUrl: string): NucleiFinding
     }
   }
 
-  const findings: NucleiFinding[] = [];
-  for (const item of entries) {
+  type Group = { finding: NucleiFinding; description: string; matchedAt: Set<string>; matchers: Set<string> };
+  const groups = new Map<string, Group>();
+  for (const [index, item] of entries.entries()) {
     if (!item || typeof item !== "object") continue;
     const entry = item as NucleiJsonEntry;
     const severity = (entry.info?.severity ?? "").toLowerCase();
@@ -203,16 +246,42 @@ export function parseNucleiOutput(raw: string, targetUrl: string): NucleiFinding
     const cveIds = [
       ...new Set((Array.isArray(cve) ? cve : cve ? [cve] : []).map((c) => c.toUpperCase()).filter((c) => /^CVE-\d{4}-\d+$/.test(c))),
     ];
-    findings.push({
-      // nuclei also emits "unknown"; it must never escape as a severity.
-      severity: SEVERITIES.has(severity) ? (severity as NucleiFinding["severity"]) : "info",
-      title: entry.info?.name ?? entry["template-id"] ?? "Unknown finding",
-      detail: entry.description ?? entry.info?.description ?? `Matched at: ${entry["matched-at"] ?? targetUrl}`,
-      templateId: entry["template-id"] ?? "",
-      ...(cveIds.length > 0 ? { cveIds } : {}),
-    });
+    const templateId = entry["template-id"] ?? "";
+    // nuclei also emits "unknown"; it must never escape as a severity.
+    const known: NucleiFinding["severity"] = SEVERITIES.has(severity) ? (severity as NucleiFinding["severity"]) : "info";
+    // Without a template id there is nothing to say two results are the same issue.
+    const key = templateId || `#${index}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        finding: { severity: known, title: entry.info?.name ?? (templateId || "Unknown finding"), detail: "", templateId },
+        description: (entry.description ?? entry.info?.description ?? "").trim(),
+        matchedAt: new Set(),
+        matchers: new Set(),
+      };
+      groups.set(key, group);
+    }
+    const { finding } = group;
+    if (SEVERITY_ORDER.indexOf(known) < SEVERITY_ORDER.indexOf(finding.severity)) finding.severity = known;
+    if (cveIds.length > 0) finding.cveIds = [...new Set([...(finding.cveIds ?? []), ...cveIds])];
+    const address = matchedAddress(entry["matched-at"]);
+    if (address) group.matchedAt.add(address);
+    const matcher = entry["matcher-name"]?.trim().slice(0, 80);
+    if (matcher) group.matchers.add(matcher);
   }
-  return findings;
+
+  return [...groups.values()].map(({ finding, description, matchedAt, matchers }) => ({
+    ...finding,
+    detail: [
+      description,
+      matchers.size > 0 ? `Matched on: ${listed(matchers)}.` : "",
+      `Matched at: ${matchedAt.size > 0 ? listed(matchedAt) : targetUrl}`,
+    ]
+      .filter(Boolean)
+      .join(" "),
+    ...(matchedAt.size > 0 ? { matchedAt: [...matchedAt].slice(0, MAX_MATCHES) } : {}),
+    ...(matchers.size > 0 ? { matchers: [...matchers].slice(0, MAX_MATCHES) } : {}),
+  }));
 }
 
 /** A bare hostname (optionally with a port): what nuclei's -iserver takes. */
@@ -238,6 +307,17 @@ export function buildInteractshArgs(env: Record<string, string | undefined> = pr
   return ["-iserver", server, ...(token ? ["-itoken", token] : [])];
 }
 
+/**
+ * The target without the "/" that ends a bare address. Many templates write
+ * {{BaseURL}}{{paths}}, which turned "https://site/" into requests for "//.env"
+ * and missed files that were there.
+ */
+export function nucleiTarget(targetUrl: string): string {
+  if (!URL.canParse(targetUrl)) return targetUrl;
+  const { pathname, search, hash } = new URL(targetUrl);
+  return pathname === "/" && !search && !hash ? targetUrl.replace(/\/$/, "") : targetUrl;
+}
+
 export function buildNucleiArgs(
   targetUrl: string,
   tags: string,
@@ -246,10 +326,13 @@ export function buildNucleiArgs(
   options: NucleiOptions = {}
 ): string[] {
   return [
-    "-target", targetUrl,
+    "-target", nucleiTarget(targetUrl),
     "-tags", tags,
     "-json-export", outFile,
     "-silent",
+    // Stay on the pinned binary and templates (see the header).
+    "-duc",
+    "-rl", String(NUCLEI_REQUESTS_PER_SECOND),
     // Per-request timeout in seconds, not the scan's. It used to be 120,
     // so one unresponsive request could outlast the process timeout
     // below, which kills nuclei before it has written any results.

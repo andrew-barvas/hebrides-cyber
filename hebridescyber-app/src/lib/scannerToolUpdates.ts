@@ -60,6 +60,9 @@ export const SCANNER_TOOLS: readonly ScannerTool[] = [
   { id: "httpx", kind: "release-asset", env: "HTTPX", repo: "projectdiscovery/httpx", licence: "MIT", keepV: true, asset: pd("httpx") },
   { id: "katana", kind: "release-asset", env: "KATANA", repo: "projectdiscovery/katana", licence: "MIT", keepV: true, asset: pd("katana") },
   { id: "naabu", kind: "release-asset", env: "NAABU", repo: "projectdiscovery/naabu", licence: "MIT", keepV: true, asset: pd("naabu") },
+  { id: "cdncheck", kind: "release-asset", env: "CDNCHECK", repo: "projectdiscovery/cdncheck", licence: "MIT", keepV: true, asset: pd("cdncheck") },
+  { id: "dnsx", kind: "release-asset", env: "DNSX", repo: "projectdiscovery/dnsx", licence: "MIT", keepV: true, asset: pd("dnsx") },
+  { id: "tlsx", kind: "release-asset", env: "TLSX", repo: "projectdiscovery/tlsx", licence: "MIT", keepV: true, asset: pd("tlsx") },
   { id: "ffuf", kind: "release-asset", env: "FFUF", repo: "ffuf/ffuf", licence: "MIT", keepV: false, asset: (v) => `ffuf_${v}_linux_amd64.tar.gz` },
   { id: "gitleaks", kind: "release-asset", env: "GITLEAKS", repo: "gitleaks/gitleaks", licence: "MIT", keepV: false, asset: (v) => `gitleaks_${v}_linux_x64.tar.gz` },
   { id: "trivy", kind: "release-asset", env: "TRIVY", repo: "aquasecurity/trivy", licence: "Apache-2.0", keepV: false, asset: (v) => `trivy_${v}_Linux-64bit.tar.gz` },
@@ -84,16 +87,70 @@ export const SCANNER_TOOLS: readonly ScannerTool[] = [
   { id: "zizmor", kind: "pypi", package: "zizmor", repo: "zizmorcore/zizmor", licence: "MIT" },
   { id: "badsecrets", kind: "pypi", package: "badsecrets", repo: "blacklanternsecurity/badsecrets", licence: "AGPL-3.0" },
   { id: "arjun", kind: "pypi", package: "arjun", repo: "s0md3v/Arjun", licence: "AGPL-3.0" },
+  { id: "ssh-audit", kind: "pypi", package: "ssh-audit", repo: "jtesta/ssh-audit", licence: "MIT" },
   { id: "sqlmap", kind: "pypi", package: "sqlmap", repo: "sqlmapproject/sqlmap", licence: "NOASSERTION" },
   { id: "prowler", kind: "pypi-wheel", package: "prowler", env: "PROWLER", repo: "prowler-cloud/prowler", licence: "Apache-2.0" },
 ];
 
 /**
- * Pinned elsewhere and deliberately not automated, with the reason. Reported
- * by the script so nobody assumes they are covered.
+ * Detection data a scan downloads, pinned to a commit in our own source. It
+ * finds nothing newer than its pin, and a stale pin looks just like a clean
+ * site, so it moves every week under the same age and licence rules. `subset` is
+ * the benchmark's offline copy of a few entries, moved with it.
  */
-export const NOT_AUTOMATED: ReadonlyArray<{ tool: string; reason: string }> = [
-  { tool: "wpscan", reason: "gem pin that moves with the Ruby pin (RUBY_VERSION in docker/scan-tools.sh, the Dockerfile's ruby stage and setup-ruby in both workflows); bump them together by hand" },
+export type DetectionData = Base & { path: string; constant: string; file: string; subset: string };
+
+export const DETECTION_DATA: readonly DetectionData[] = [
+  { id: "retire-data", repo: "RetireJS/retire.js", licence: "Apache-2.0", path: "repository/jsrepository.json", constant: "RETIRE_DATA_COMMIT", file: "src/lib/scanners/retireJs.ts", subset: "bench/fixtures/retire-subset.json" },
+];
+
+export type DataCommit = { sha: string; date: string };
+
+const COMMIT = /^[0-9a-f]{40}$/;
+const dataPinRe = (d: DetectionData) => new RegExp(`(\\b${d.constant} = ")([0-9a-f]{40})(")`);
+
+export function readDataPin(d: DetectionData, text: string): string | null {
+  return dataPinRe(d).exec(text)?.[2] ?? null;
+}
+
+export function applyDataPin(d: DetectionData, text: string, sha: string): string {
+  if (!COMMIT.test(sha)) throw new Error(`${d.id}: a full commit id is required`);
+  return text.replace(dataPinRe(d), `$1${sha}$3`);
+}
+
+/** The newest commit of the data file that is old enough and newer than the pin, or null. */
+export function pickDataUpdate(commits: readonly DataCommit[], pinned: DataCommit, now: Date, minAgeDays = MIN_RELEASE_AGE_DAYS): DataCommit | null {
+  const cutoff = now.getTime() - minAgeDays * 86_400_000;
+  const eligible = commits.filter((c) => COMMIT.test(c.sha) && c.sha !== pinned.sha && Date.parse(c.date) <= cutoff && Date.parse(c.date) > Date.parse(pinned.date));
+  return eligible.length === 0 ? null : eligible.reduce((best, c) => (Date.parse(c.date) > Date.parse(best.date) ? c : best));
+}
+
+/** The benchmark's copy brought up to date: the same libraries and fields, nothing added. */
+export function refreshSubset(subsetText: string, data: Record<string, unknown>): string {
+  const same = (old: unknown, next: unknown, depth: number): unknown => {
+    if (depth === 0 || !old || typeof old !== "object" || Array.isArray(old)) return next;
+    const from = (next ?? {}) as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(old).filter(([k]) => k in from).map(([k, v]) => [k, k === "extractors" ? same(v, from[k], 1) : from[k]]));
+  };
+  const old = JSON.parse(subsetText) as Record<string, unknown>;
+  const out = Object.fromEntries(
+    Object.entries(old).map(([library, entry]) => {
+      if (!data[library]) throw new Error(`${library} is no longer in the data`);
+      return [library, same(entry, data[library], 1)];
+    }),
+  );
+  return `${JSON.stringify(out, null, 1)}\n`;
+}
+
+/**
+ * Pinned elsewhere and deliberately not automated, with the reason. Reported
+ * by the script so nobody assumes they are covered. `pins` are the variables
+ * in docker/scan-tools.sh they are held in: the tests fail for a pin that is in
+ * neither list.
+ */
+export const NOT_AUTOMATED: ReadonlyArray<{ tool: string; reason: string; pins?: readonly string[] }> = [
+  { tool: "cmsmap", pins: ["CMSMAP_COMMIT"], reason: "pinned to a commit; upstream has no releases and its last commit was in 2021" },
+  { tool: "wpscan", pins: ["RUBY_VERSION", "WPSCAN_VERSION"], reason: "gem pin that moves with the Ruby pin (RUBY_VERSION in docker/scan-tools.sh, the Dockerfile's ruby stage and setup-ruby in both workflows); bump them together by hand" },
   { tool: "zaproxy", reason: "Docker image pinned by digest; bump by hand from the release notes" },
   { tool: "nmap, hydra", reason: "installed from the runner's signed apt repository, not pinned" },
 ];
@@ -128,7 +185,7 @@ export function pickUpdate(releases: readonly Release[], current: string, now: D
 }
 
 /** null when the licence matches what was reviewed, else why the update is held. */
-export function checkLicence(tool: ScannerTool, upstreamSpdx: string | null): string | null {
+export function checkLicence(tool: Pick<Base, "repo" | "licence">, upstreamSpdx: string | null): string | null {
   if (!upstreamSpdx) return `could not read the upstream licence of ${tool.repo}`;
   return upstreamSpdx === tool.licence ? null : `licence changed from ${tool.licence} to ${upstreamSpdx}; review before updating`;
 }
@@ -227,6 +284,15 @@ function applyToYaml(tool: ScannerTool, text: string, update: PinUpdate): string
     out = out.replace(new RegExp(`https://files\\.pythonhosted\\.org/packages/[^"\\s]*/${esc(placeholder)}[^"\\s]*\\.whl`, "g"), newUrl);
   }
   return out;
+}
+
+/** Markdown for the pull request a data update opens. */
+export function dataPrBody(d: DetectionData, from: DataCommit, to: DataCommit): string {
+  return [
+    `Updates **${d.id}** from ${from.date.slice(0, 10)} to ${to.date.slice(0, 10)} (upstream licence ${d.licence} unchanged). Newer entries wait until they are ${MIN_RELEASE_AGE_DAYS} days old.`,
+    `What changed: https://github.com/${d.repo}/compare/${from.sha}...${to.sha}`,
+    "Opened by `.github/workflows/scanner-tool-updates.yml`. The unit tests and the accuracy benchmark run on this PR; the benchmark's own copy moved with the pin. Never merged automatically.",
+  ].join("\n\n");
 }
 
 /** Markdown for the pull request an update opens. */
