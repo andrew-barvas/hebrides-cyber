@@ -56,6 +56,7 @@ import {
   type ThreatEventBody,
   type ThreatEventType,
 } from "./alertRouting";
+import { personKey, responsibleFor } from "./alertResponsible";
 import { readThreatSwitches, threatWatchEnabled } from "./config";
 import { toExposureView, type ExposureDbRow, type ExposureView } from "./exposures";
 import type { AssetKind } from "./reasons";
@@ -184,21 +185,21 @@ export async function loadThreatMeta(supabase: SupabaseClient, ids: string[]): P
   return out;
 }
 
-export type OwnerSettings = { routing: RoutingTable; extraRecipients: string[]; firstHours: number; secondHours: number; changeAlerts: boolean };
+export type OwnerSettings = { routing: RoutingTable; extraRecipients: string[]; firstHours: number; secondHours: number; changeAlerts: boolean; emailResponsible: boolean };
 
 export async function loadOwnerSettings(supabase: SupabaseClient, owners: string[]): Promise<Map<string, OwnerSettings>> {
-  const rows = await selectIn<{ owner: string; channels: unknown; extra_recipients: string[] | null; escalate_first_hours: number; escalate_second_hours: number; change_alerts?: boolean }>(
+  const rows = await selectIn<{ owner: string; channels: unknown; extra_recipients: string[] | null; escalate_first_hours: number; escalate_second_hours: number; change_alerts?: boolean; email_responsible?: boolean }>(
     supabase, "threat_alert_routes", "*", "owner", owners
   );
   const out = new Map<string, OwnerSettings>();
   for (const r of rows) {
-    out.set(r.owner, { routing: resolveRouting(r.channels), extraRecipients: r.extra_recipients ?? [], firstHours: r.escalate_first_hours, secondHours: r.escalate_second_hours, changeAlerts: r.change_alerts !== false });
+    out.set(r.owner, { routing: resolveRouting(r.channels), extraRecipients: r.extra_recipients ?? [], firstHours: r.escalate_first_hours, secondHours: r.escalate_second_hours, changeAlerts: r.change_alerts !== false, emailResponsible: r.email_responsible === true });
   }
   return out;
 }
 
 export function settingsFor(settings: Map<string, OwnerSettings>, owner: string): OwnerSettings {
-  return settings.get(owner) ?? { routing: resolveRouting(null), extraRecipients: [], firstHours: DEFAULT_ESCALATE_FIRST_HOURS, secondHours: DEFAULT_ESCALATE_SECOND_HOURS, changeAlerts: true };
+  return settings.get(owner) ?? { routing: resolveRouting(null), extraRecipients: [], firstHours: DEFAULT_ESCALATE_FIRST_HOURS, secondHours: DEFAULT_ESCALATE_SECOND_HOURS, changeAlerts: true, emailResponsible: false };
 }
 
 export function accessFor(owner: OwnerContext): PlanChannels {
@@ -253,7 +254,10 @@ export function alertLines(views: ExposureView[]): string[] {
   return lines;
 }
 
-export function alertEmail(route: AlertRoute, threat: ThreatMeta, views: ExposureView[], siteUrl: string, agentAvailable = AGENT_AVAILABLE): { subject: string; html: string } {
+const ACCOUNT_FOOTER = "You get this because Threat Watch alerts are on for your account. Change where they go under Integrations, Threat Watch alerts.";
+const RESPONSIBLE_FOOTER = "You get this because you're down as responsible for these assets. The account owner can change that in the asset register, or turn these emails off.";
+
+export function alertEmail(route: AlertRoute, threat: ThreatMeta, views: ExposureView[], siteUrl: string, agentAvailable = AGENT_AVAILABLE, footer = ACCOUNT_FOOTER): { subject: string; html: string } {
   const subject = alertTitle(route, threat, views.length);
   const intro = route === "possibly"
     ? `We can see software affected by this threat, but not whether it has the fix. Check the version on each of these${agentAvailable ? ", or install the device agent so we can tell you" : ""}.`
@@ -261,7 +265,7 @@ export function alertEmail(route: AlertRoute, threat: ThreatMeta, views: Exposur
   const why = threat.kev ? "<p>This flaw is on CISA's list of vulnerabilities that are being exploited now.</p>" : "";
   const items = alertLines(views).map((l) => `<li>${escapeHtml(l)}</li>`).join("");
   const link = threatLink(siteUrl, threat.slug);
-  const html = `<p>${escapeHtml(intro)}</p>${why}<ul>${items}</ul><p><a href="${escapeHtml(link)}">See the fix and every affected asset</a></p><p style="color:#666;font-size:12px">You get this because Threat Watch alerts are on for your account. Change where they go under Integrations, Threat Watch alerts.</p>`;
+  const html = `<p>${escapeHtml(intro)}</p>${why}<ul>${items}</ul><p><a href="${escapeHtml(link)}">See the fix and every affected asset</a></p><p style="color:#666;font-size:12px">${escapeHtml(footer)}</p>`;
   return { subject, html };
 }
 
@@ -632,9 +636,20 @@ async function sendUnsent(
     const access = accessFor(owner);
     let people: string[];
     let emails: string[];
+    /** Alert row id → the team member responsible for its asset, when they aren't told already. */
+    const responsible = new Map<string, string>();
     try {
       people = await recipientIds(supabase, g.owner, g.route === "urgent" && access.escalation, access.chat ? s.extraRecipients : []);
       emails = await emailsOf(supabase, people);
+      if (s.emailResponsible && access.chat && s.routing[g.route].email) {
+        const named = await responsibleFor(supabase, g.owner, g.rows.map((r) => r.asset_id));
+        // The same check as the extra recipients: still on the team, and not turned away.
+        const current = named.size > 0 ? await recipientIds(supabase, g.owner, false, [...new Set(named.values())]) : [];
+        for (const r of g.rows) {
+          const who = named.get(r.asset_id);
+          if (who && current.includes(who) && !people.includes(who)) responsible.set(r.id, who);
+        }
+      }
     } catch (err) {
       // Left as they are: the next run tries again.
       out.errors.push(`${g.owner} ${threat.slug}: ${(err as Error).message}`);
@@ -684,10 +699,32 @@ async function sendUnsent(
       }
     }
 
+    // One email each, about their own assets only.
+    for (const who of new Set(responsible.values())) {
+      const key = personKey(who);
+      const theirs = g.rows.filter((r) => responsible.get(r.id) === who && !sentNow.get(r.id)!.has(key));
+      const theirViews = theirs.map((r) => views.get(r.exposure_id)).filter((v): v is ExposureView => Boolean(v));
+      if (theirViews.length === 0) continue;
+      try {
+        const to = await emailsOf(supabase, [who]);
+        if (to.length > 0) {
+          const { subject, html } = alertEmail(g.route, threat, theirViews, siteUrl, AGENT_AVAILABLE, RESPONSIBLE_FOOTER);
+          const r = await deps.sendEmail({ to, subject, html });
+          if (!r.ok) throw new Error(r.error ?? "the email provider refused it");
+          out.messages++;
+          await recordNotice(supabase, { owner: g.owner, people: [who], kind: "threat-exposure", title: subject, path: threatPath(threat.slug) });
+        }
+        for (const r of theirs) sentNow.get(r.id)!.add(key);
+      } catch (err) {
+        failures.push(`email to the person responsible: ${(err as Error).message}`.slice(0, 300));
+      }
+    }
+
     const done: LedgerRow[] = [];
     for (const r of g.rows) {
       const channels = [...sentNow.get(r.id)!];
-      const complete = needed.every((c) => channels.includes(c));
+      const who = responsible.get(r.id);
+      const complete = needed.every((c) => channels.includes(c)) && (!who || channels.includes(personKey(who)));
       const attempts = r.attempts + 1;
       const patch: Record<string, unknown> = { channels_sent: channels, attempts };
       if (complete) patch.notified_at = nowIso;
