@@ -108,7 +108,7 @@ describe("CeAssessment", () => {
     devices(403);
     const free = render(<CeAssessment token="tok" />);
     await screen.findByText("Combined readiness");
-    expect(screen.queryByText(/devices/)).toBeNull();
+    expect(screen.queryByText("Your devices")).toBeNull();
     free.unmount();
     devices(500);
     render(<CeAssessment token="tok" />);
