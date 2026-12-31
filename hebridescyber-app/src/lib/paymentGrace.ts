@@ -9,6 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isSubscriptionPlan, PLAN_LABELS } from "./planAccess";
 import { sendPlainEmail } from "./plainEmail";
+import { recordNotice } from "./notices";
 
 /** The owner's decision (OT-107). */
 export const GRACE_DAYS = 7;
@@ -34,7 +35,9 @@ export async function startGrace(db: SupabaseClient, stripeSubscriptionId: strin
     .select("owner, plan");
   if (error) throw new Error(`could not start the grace period: ${error.message}`);
   const row = ((data ?? []) as Row[])[0];
-  return row ? { ...row, until } : null;
+  if (!row) return null;
+  await recordNotice(db, { owner: row.owner, kind: "billing", title: `Your payment didn't go through. Your plan carries on until ${graceDate(until)}`, path: "/account" });
+  return { ...row, until };
 }
 
 /** Ends every grace period that has run out, and tells each customer once. How many it ended. */
@@ -49,6 +52,7 @@ export async function lapseExpiredGrace(db: SupabaseClient, now: Date = new Date
   const lapsed = (data ?? []) as Row[];
   const untold: string[] = [];
   for (const row of lapsed) {
+    await recordNotice(db, { owner: row.owner, kind: "billing", title: "Your payment didn't go through, so your scans have paused", path: "/account" });
     const { data: user, error: userError } = await db.from("users").select("email").eq("id", row.owner).maybeSingle();
     if (userError) untold.push(`no email to ${row.owner}: ${userError.message}`);
     const email = (user as { email?: string | null } | null)?.email;

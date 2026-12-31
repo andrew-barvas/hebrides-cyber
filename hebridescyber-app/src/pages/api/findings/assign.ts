@@ -22,6 +22,7 @@ import { normaliseTriageHost } from "@/lib/findingTriage";
 import { ASSIGN_BULK_MAX, loadAssignees } from "@/lib/findingAssignments";
 import { parseBody } from "@/lib/validate";
 import { callerCanView } from "@/lib/teamAccess";
+import { recordNotice } from "@/lib/notices";
 
 const MIGRATION_PENDING = "Assigning findings isn't enabled on this server yet.";
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
@@ -106,6 +107,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     metadata: { via: caller.via, count: unique.length, assignee: assignee.id, assignee_email: assignee.email, items: about },
   });
 
+  if (assignee.id !== ownerId) {
+    await recordNotice(supabaseAdmin, { owner: ownerId, people: [assignee.id], kind: "assigned", title: `${unique.length} security finding${unique.length === 1 ? "" : "s"} assigned to you`, path: `/dashboard/findings?account=${ownerId}&assignee=me` });
+  }
   if (assignee.id !== ownerId && assignee.email) {
     const lines = unique.slice(0, 20).map((i) => `<li>${escapeHtml(i.title ?? i.checkId)} <span style="color:#64748b">(${escapeHtml(i.host)})</span></li>`);
     const more = unique.length > 20 ? `<p>…and ${unique.length - 20} more.</p>` : "";

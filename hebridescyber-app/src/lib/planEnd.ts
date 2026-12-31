@@ -10,6 +10,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isSubscriptionPlan, PLAN_LABELS } from "./planAccess";
 import { sendPlainEmail } from "./plainEmail";
 import { ukToday } from "./planEndDate";
+import { recordNotice } from "./notices";
 
 /** Ends every given plan whose last day has passed, and tells each person once. How many it ended. */
 export async function endFinishedPlans(db: SupabaseClient, now: Date = new Date()): Promise<number> {
@@ -24,6 +25,7 @@ export async function endFinishedPlans(db: SupabaseClient, now: Date = new Date(
   const ended = (data ?? []) as Array<{ owner: string; plan: string | null; source: string | null }>;
   const untold: string[] = [];
   for (const row of ended) {
+    await recordNotice(db, { owner: row.owner, kind: "billing", title: row.source === "trial" ? "Your free trial has ended" : "Your free plan has ended", path: "/account" });
     const { data: user, error: userError } = await db.from("users").select("email").eq("id", row.owner).maybeSingle();
     if (userError) untold.push(`no email to ${row.owner}: ${userError.message}`);
     const email = (user as { email?: string | null } | null)?.email;

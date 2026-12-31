@@ -14,6 +14,7 @@ import { sendSlackNotice } from "./slack";
 import { sendTeamsNotice } from "./msTeams";
 import { hostnameFromUrl } from "./ownership";
 import type { UptimeAlertKind } from "./uptimeService";
+import { recordNotice } from "./notices";
 
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk").replace(/\/$/, "");
 
@@ -76,7 +77,10 @@ export async function sendUptimeAlert(db: SupabaseClient, ownerId: string, kind:
     }
     const sent = await Promise.all(sends);
     if (kind === "down") await sendPushAlert(db, ownerId, "/dashboard/integrations");
-    return sent.length === 0 || sent.includes(true);
+    // Listed when it goes: one no channel took is tried again.
+    const done = sent.length === 0 || sent.includes(true);
+    if (done) await recordNotice(db, { owner: ownerId, kind: "site-down", title: subject, path: "/dashboard/integrations" });
+    return done;
   } catch (err) {
     console.error("[uptimeAlerts] failed:", (err as Error).message);
     return false;

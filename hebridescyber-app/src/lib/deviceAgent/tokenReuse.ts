@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
 import { notifyOwner } from "../engagementNotify";
+import { recordNotice } from "../notices";
 
 const QUIET_MS = 24 * 60 * 60 * 1000;
 
@@ -21,6 +22,7 @@ export async function warnTokenReused(db: SupabaseClient, device: { id: string; 
     if (error) throw error;
     if (!data) return false;
     await logAuditEvent(db, { ownerId: device.owner, action: "agent_device.token_reused", resourceType: "agent_device", resourceId: device.id, metadata: { name: device.name } });
+    await recordNotice(db, { owner: device.owner, kind: "old-device-token", title: "An old device token was used", path: "/dashboard/cyber-essentials/devices" });
     await notifyOwner(
       db,
       device.owner,

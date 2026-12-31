@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { accountRole, callerCanActFor, callerCanView, readViewableAccounts } from "./teamAccess";
 import { resolveRegisterRole } from "./assetRegister/access";
-import { recipientsFor } from "./threatWatch/alerts";
+import { emailsOf, recipientIds } from "./threatWatch/alerts";
+
+const recipientsFor = async (...args: Parameters<typeof recipientIds>) => emailsOf(args[0], await recipientIds(...args));
 
 const OWNER = "owner-1";
 const MEMBER = "member-1";
