@@ -3,10 +3,10 @@
 // only: nothing here sends traffic or starts a scan.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Loaded } from "./engagementProgress";
-import type { RetestStatus } from "./engagementReportRules";
+import type { RetestResultKind } from "./engagementReportRules";
 import { isDomainVerifiedByOwner } from "./ownership";
 
-export type RetestItem = { item_id: string; result: Exclude<RetestStatus, "not_retested"> | null; note: string; host: string; title: string; severity: string };
+export type RetestItem = { item_id: string; result: RetestResultKind | null; note: string; host: string; title: string; severity: string };
 export type Retest = {
   id: string;
   status: "requested" | "done" | "declined" | "cancelled";
@@ -17,13 +17,15 @@ export type Retest = {
   authorised_until: string;
   requested_at: string;
   tested_at: string | null;
+  /** When we plan to test again. Null until a date is set. */
+  planned_for: string | null;
   answer: string;
   answered_at: string | null;
   items: RetestItem[];
 };
-export type RetestResult = { itemId: string; result: "fixed" | "still_present"; note: string };
+export type RetestResult = { itemId: string; result: RetestResultKind; note: string };
 
-const COLUMNS = "id, status, customer_note, authorised_by_name, authorised_by_role, authorised_text, authorised_until, requested_at, tested_at, answer, answered_at";
+const COLUMNS = "id, status, customer_note, authorised_by_name, authorised_by_role, authorised_text, authorised_until, requested_at, tested_at, planned_for, answer, answered_at";
 
 /** Every retest of the engagement, newest first, with its findings named. */
 export async function loadRetests(admin: SupabaseClient, engagementId: string): Promise<Loaded<Retest[]>> {
@@ -97,6 +99,12 @@ export async function recordRetest(admin: SupabaseClient, retest: Pick<Retest, "
     p_answer: by.answer,
   });
   return error ? { ok: false, error } : { ok: true, data: data === true };
+}
+
+/** Sets or clears the date we plan to test again. False when the request isn't open any more. */
+export async function planRetest(admin: SupabaseClient, engagementId: string, retestId: string, plannedFor: string | null): Promise<Loaded<boolean>> {
+  const { data, error } = await admin.from("engagement_retests").update({ planned_for: plannedFor }).eq("id", retestId).eq("engagement_id", engagementId).eq("status", "requested").select("id").maybeSingle();
+  return error ? { ok: false, error } : { ok: true, data: Boolean(data) };
 }
 
 /** The systems whose owner can no longer be shown to control them: nobody should test these. */

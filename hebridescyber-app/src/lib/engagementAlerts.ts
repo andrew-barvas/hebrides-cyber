@@ -1,5 +1,5 @@
 // Tells the customer when something happens in their engagement (migration 114):
-// testing opened, testing stopped, a critical finding was confirmed, the report
+// testing opened, testing stopped, paused or restarted, a critical finding was confirmed, the report
 // is ready. Always by email to the account's owner, and to their Slack or Teams
 // only when they turned that on for this engagement. An alert says what happened
 // and where to read it, never a finding, a system's name or a credential.
@@ -9,17 +9,20 @@ import { sendTracked, type ChatChannel } from "./chatAlertHealth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { channelsFor, type OwnerContext } from "./emergingThreatAlerts";
 import { engagementUrl, notifyCustomer } from "./engagementNotify";
+import { PAUSE_EFFECT } from "./engagementPauseRules";
 import { STOP_EFFECT } from "./engagementStatus";
 import type { Loaded } from "./engagementProgress";
 import { sendTeamsNotice } from "./msTeams";
 import { sendSlackNotice } from "./slack";
 
-export type EngagementEvent = "testing_started" | "stopped" | "critical_finding" | "report_published";
+export type EngagementEvent = "testing_started" | "stopped" | "critical_finding" | "report_published" | "paused" | "restarted";
 export type AlertRecord = { event: EngagementEvent; sent_to: string[]; created_at: string };
 
 export const EVENT_TEXT: Record<EngagementEvent, { what: string; detail: string }> = {
   testing_started: { what: "testing has started", detail: "The testing window is open, so testing may now be running. You can follow it, or stop it at any time, on your engagement page." },
   stopped: { what: "testing has stopped", detail: `This engagement was stopped. ${STOP_EFFECT}` },
+  paused: { what: "testing is paused", detail: `${PAUSE_EFFECT} Who paused it, and why, is on your engagement page.` },
+  restarted: { what: "testing has restarted", detail: "The pause has been lifted, so testing may run again during the agreed times. You can pause it, or stop it for good, at any time on your engagement page." },
   critical_finding: { what: "a critical finding needs you now", detail: "We've confirmed a critical finding, and we're telling you now rather than waiting for the report. What it is, and what to do about it, is on your engagement page." },
   report_published: { what: "your report is ready", detail: "Your security testing report is ready to read and download on your engagement page." },
 };

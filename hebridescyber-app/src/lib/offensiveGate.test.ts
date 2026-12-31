@@ -28,6 +28,7 @@ const engagement = (over: Partial<NonNullable<EngagementScopeFacts["engagement"]
   windowEnd: "2026-11-07T00:00:00Z",
   expiresAt: "2026-11-08T00:00:00Z",
   testingWindows: [],
+  paused: false,
   scanProfile: "offensive",
   ...over,
 });
@@ -64,6 +65,22 @@ describe("evaluateOffensiveGate", () => {
     expect(await gate()).toEqual({ allowed: false, reason: "not_tier_a", engagementId: ENG });
     m.tier.mockRejectedValue(new Error("db down"));
     expect((await gate()).allowed).toBe(false);
+  });
+
+  it("refuses while the engagement is paused, saying so, and lets it through once restarted", async () => {
+    m.facts.mockResolvedValue(facts({ engagement: engagement({ paused: true }) }));
+    const refused = await gate();
+    expect(refused).toEqual({ allowed: false, reason: "engagement_paused", engagementId: ENG });
+    expect(isEngagementRefusal(refused as never)).toBe(true);
+    expect(describeRefusal(refused as never)).toBe("testing of this target is paused");
+    m.facts.mockResolvedValue(facts());
+    expect((await gate()).allowed).toBe(true);
+  });
+
+  it("refuses an authorisation with no engagement on a paused host, whatever the owner has set", async () => {
+    m.auth.mockResolvedValue({ engagementId: null });
+    m.hold.mockResolvedValue({ reason: "paused", engagementId: "eng-9", state: "in_window" });
+    expect(await gate({ requireEngagement: false })).toEqual({ allowed: false, reason: "engagement_paused", engagementId: "eng-9" });
   });
 
   it("refuses with no current authorisation", async () => {

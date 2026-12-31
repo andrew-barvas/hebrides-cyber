@@ -18,6 +18,7 @@ import { isUuid } from "./exploitabilityApi";
 /** Per route: "read" is GET, anything else is the body's `action`. Not listed, not allowed. */
 export const TESTER_MAY = {
   "engagement-progress": ["read", "coverage", "import_findings", "import_results", "add_finding", "edit_finding", "import_activity", "add_activity", "delete_activity"],
+  "engagement-threats": ["read"],
   "engagement-screenshots": ["read", "add", "remove"],
   "engagement-handling": ["read", "add", "open"],
 } as const satisfies Record<string, readonly string[]>;

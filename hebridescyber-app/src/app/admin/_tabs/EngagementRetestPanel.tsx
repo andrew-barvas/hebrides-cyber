@@ -10,7 +10,7 @@ import { CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { fromLocalInput } from "@/lib/engagementAdmin";
-import { RETEST_LABEL } from "@/lib/engagementReportRules";
+import { RETEST_LABEL, RETEST_RESULTS } from "@/lib/engagementReportRules";
 import { RETEST_REQUEST_LABEL } from "@/lib/engagementRetestRules";
 import type { Retest } from "@/lib/engagementRetests";
 import { formatWhen } from "@/lib/engagementStatus";
@@ -91,6 +91,28 @@ function TermsForm({ terms, busy, act }: { terms: Terms; busy: boolean; act: Act
   );
 }
 
+/** The date we plan to test again, which the customer sees. */
+function PlanForm({ retest, busy, act }: { retest: Retest; busy: boolean; act: Act }) {
+  const [on, setOn] = useState("");
+  const when = on ? fromLocalInput(on) : null;
+  return (
+    <div className="flex flex-wrap items-end gap-3">
+      <div className="space-y-1">
+        <Label htmlFor={`planned-${retest.id}`}>Planned for{retest.planned_for ? ` ${formatWhen(retest.planned_for)}. Change it to` : ""}</Label>
+        <Input id={`planned-${retest.id}`} type="datetime-local" value={on} disabled={busy} onChange={(e) => setOn(e.target.value)} />
+      </div>
+      <Button variant="secondary" disabled={busy || !when} onClick={() => void act({ action: "plan", retestId: retest.id, plannedFor: new Date(when!).toISOString() }, "Date set. The customer has been told.")}>
+        Set the date
+      </Button>
+      {retest.planned_for && (
+        <Button variant="ghost" disabled={busy} onClick={() => void act({ action: "plan", retestId: retest.id, plannedFor: null }, "Date removed. The customer has been told.")}>
+          Remove the date
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function RetestRow({ retest, latest, busy, act }: { retest: Retest; latest: boolean; busy: boolean; act: Act }) {
   const [results, setResults] = useState(() => Object.fromEntries(retest.items.map((i) => [i.item_id, { result: i.result ?? "", note: i.note }])));
   const [testedAt, setTestedAt] = useState("");
@@ -110,6 +132,7 @@ function RetestRow({ retest, latest, busy, act }: { retest: Retest; latest: bool
         {retest.authorised_by_name}, {retest.authorised_by_role}: &ldquo;{retest.authorised_text}&rdquo;
       </p>
       {retest.status === "requested" && <p className="text-warning">Test only until {formatWhen(retest.authorised_until)}, and only the systems named.</p>}
+      {retest.status === "requested" && <PlanForm retest={retest} busy={busy} act={act} />}
       {retest.customer_note && <p className="whitespace-pre-line">What they changed: {retest.customer_note}</p>}
       <ul className="space-y-2">
         {retest.items.map((i) => (
@@ -122,8 +145,11 @@ function RetestRow({ retest, latest, busy, act }: { retest: Retest; latest: bool
               <div className="flex flex-wrap gap-2">
                 <select className={SELECT} aria-label={`Result for ${i.title}`} value={results[i.item_id].result} disabled={busy} onChange={(e) => set(i.item_id, { result: e.target.value })}>
                   <option value="">Choose a result</option>
-                  <option value="fixed">{RETEST_LABEL.fixed}</option>
-                  <option value="still_present">{RETEST_LABEL.still_present}</option>
+                  {RETEST_RESULTS.map((r) => (
+                    <option key={r} value={r}>
+                      {RETEST_LABEL[r]}
+                    </option>
+                  ))}
                 </select>
                 <Textarea rows={2} maxLength={4000} aria-label={`What you saw for ${i.title}`} placeholder="What you checked and what you saw (the customer reads this)" value={results[i.item_id].note} disabled={busy} onChange={(e) => set(i.item_id, { note: e.target.value })} />
               </div>
@@ -135,6 +161,7 @@ function RetestRow({ retest, latest, busy, act }: { retest: Retest; latest: bool
       </ul>
       {editable ? (
         <>
+          <p className="text-cybermuted">Only &ldquo;{RETEST_LABEL.fixed}&rdquo; counts as fixed. If you couldn&apos;t test any of them, decline it instead: that doesn&apos;t use up a retest.</p>
           <div className="space-y-1">
             <Label htmlFor={`tested-${retest.id}`}>When you tested</Label>
             <Input id={`tested-${retest.id}`} type="datetime-local" value={testedAt} disabled={busy} onChange={(e) => setTestedAt(e.target.value)} />

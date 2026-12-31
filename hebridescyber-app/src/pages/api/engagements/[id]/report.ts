@@ -12,6 +12,7 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { withControls } from "@/lib/engagementControls";
+import { loadFindingThreats, withCves } from "@/lib/engagementThreats";
 import { resolveCustomerReport } from "@/lib/engagementReportAccess";
 import { reportScreenshots } from "@/lib/engagementScreenshots";
 import { findReturned, type Returned } from "@/lib/testFindingWatch";
@@ -38,6 +39,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) return respondInternalError(res, ROUTE, error, { publicMessage: "Could not load the report" });
     const listed = await withControls(supabaseAdmin, engagement.id, items ?? []);
     if (!listed.ok) return respondInternalError(res, ROUTE, listed.error, { publicMessage: "Could not load the report" });
+    const known = await withCves(supabaseAdmin, engagement.id, listed.data);
+    if (!known.ok) return respondInternalError(res, ROUTE, known.error, { publicMessage: "Could not load the report" });
+    const threats = await loadFindingThreats(supabaseAdmin, engagement.owner, known.data as Array<{ id: string; host: string; cve_ids: string[] }>);
+    // The report still opens. Null, so the page can say it doesn't know.
+    if (!threats.ok) console.error(`[${ROUTE}] Threat Watch could not be read:`, threats.error.message);
     const shots = await reportScreenshots(supabaseAdmin, engagement.id);
     if (!shots.ok) return respondInternalError(res, ROUTE, shots.error, { publicMessage: "Could not load the report" });
     // The same ones the work list can put back (workList.ts).
@@ -51,7 +57,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       returned = null;
     }
     res.setHeader("Cache-Control", "private, no-store");
-    return res.status(200).json({ report, items: listed.data.map((i) => ({ ...i, screenshots: shots.data(i.host as string, i.check_id as string) })), returned });
+    return res.status(200).json({ report, items: known.data.map((i) => ({ ...i, threats: threats.ok ? (threats.data.get(i.id as string) ?? []) : null, screenshots: shots.data(i.host as string, i.check_id as string) })), returned });
   }
 
   const body = parseBody(ackSchema, req.body, res);

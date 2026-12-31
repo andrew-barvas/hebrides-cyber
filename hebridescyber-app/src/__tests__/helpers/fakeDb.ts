@@ -110,6 +110,7 @@ export function fakeDb(tables: Record<string, Row[]> = {}, defaults: Record<stri
       neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), q),
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), q),
       contains: (c: string, v: unknown) => (filters.push((r) => holds(r[c], v)), q),
+      overlaps: (c: string, v: unknown[]) => (filters.push((r) => Array.isArray(r[c]) && (r[c] as unknown[]).some((x) => v.includes(x))), q),
       is: (c: string, v: null) => (filters.push((r) => (at(r, c) ?? null) === v), q),
       // Only "col.is.null" and "col.lt.value" terms.
       or: (terms: string) => {

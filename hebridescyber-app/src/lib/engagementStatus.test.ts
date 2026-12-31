@@ -34,6 +34,7 @@ describe("testingAllowedNow", () => {
     expect(testingAllowedNow({ ...open, state: "scoped" }, [], NOW)).toEqual({ allowed: false, why: "Scope agreed" });
     expect(testingAllowedNow({ ...open, window_end: "2026-11-06T06:00:00Z", expires_at: "2026-11-06T06:00:00Z" }, [], NOW)).toEqual({ allowed: false, why: "Outside the agreed window" });
     expect(testingAllowedNow({ ...open, expires_at: null }, [], NOW)).toEqual({ allowed: false, why: "The engagement has expired" });
+    for (const pause of [{ customer_paused_at: "2026-11-06T09:00:00Z" }, { team_paused_at: "2026-11-06T09:00:00Z" }]) expect(testingAllowedNow({ ...open, ...pause }, [], NOW)).toEqual({ allowed: false, why: "Testing is paused" });
     expect(testingAllowedNow(open, [{ starts_at: "2026-11-06T13:00:00Z", ends_at: "2026-11-06T17:00:00Z" }], NOW)).toEqual({ allowed: false, why: "Outside today's testing times" });
     expect(testingAllowedNow(open, [{ starts_at: "2026-11-06T09:00:00Z", ends_at: "2026-11-06T17:00:00Z" }], NOW)).toEqual({ allowed: true });
   });

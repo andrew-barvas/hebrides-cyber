@@ -71,8 +71,8 @@ export function testFixState(f: { retest: RetestStatus; retestedAt: string | nul
   // Saying it was fixed after deciding to live with it is the newer word.
   if (f.accepted && !(f.work?.status === "fixed" && Date.parse(f.work.status_at) > Date.parse(f.accepted.at))) return "risk_accepted";
   if (f.work?.status === "fixed") {
-    // A retest since then still found it, so the claim didn't hold.
-    const disproved = f.retest === "still_present" && f.retestedAt !== null && Date.parse(f.retestedAt) >= Date.parse(f.work.status_at);
+    // A retest since then still found it, all or part, so the claim didn't hold. One that couldn't look settles nothing.
+    const disproved = (f.retest === "still_present" || f.retest === "partly_fixed") && f.retestedAt !== null && Date.parse(f.retestedAt) >= Date.parse(f.work.status_at);
     return disproved ? "in_progress" : "fixed_unchecked";
   }
   return f.work?.status === "in_progress" ? "in_progress" : waiting(f.assigned);

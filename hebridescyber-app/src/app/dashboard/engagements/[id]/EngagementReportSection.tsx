@@ -6,17 +6,19 @@
 // Nothing shows before then. Acknowledging records that they've read it; it
 // isn't acceptance of any risk.
 import { useCallback, useEffect, useState } from "react";
+import FindingCves from "@/components/FindingCves";
 import Screenshots from "@/components/Screenshots";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { downloadFile } from "@/lib/downloadFile";
 import { OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, controlsByFramework } from "@/lib/engagementReportRules";
+import type { FindingThreat } from "@/lib/engagementThreats";
 import type { Screenshot } from "@/lib/screenshotRules";
 import type { Returned } from "@/lib/testFindingWatch";
 
 type Report = { id: string; status: "published" | "acknowledged"; summary: string; published_at: string | null; acknowledged_at: string | null; updated_at?: string };
 type Version = { version: number; sha256: string; published_at: string; content_deleted_at: string | null };
-type Item = { id: string; host: string; severity: string; title: string; priority: number; outcome: string; retest_status: string; business_impact: string; control_refs?: Array<{ framework: string; framework_name: string; control: string }>; screenshots?: Screenshot[] };
+type Item = { id: string; host: string; severity: string; title: string; priority: number; outcome: string; retest_status: string; business_impact: string; control_refs?: Array<{ framework: string; framework_name: string; control: string }>; screenshots?: Screenshot[]; cve_ids?: string[]; threats?: FindingThreat[] | null };
 /** Fixed findings a regular scan has seen since their retest. Null when that couldn't be read. */
 type Loaded = { report: Report; items: Item[]; returned?: Record<string, Returned> | null };
 
@@ -145,6 +147,7 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
               </p>
               <SinceRetest back={data.returned?.[it.id]} />
               {it.business_impact && <p className="mt-1 text-xs text-cybermuted">{it.business_impact}</p>}
+              <FindingCves cves={it.cve_ids} threats={it.threats} />
               <RelatedControls refs={it.control_refs ?? []} />
               <Screenshots shots={it.screenshots} accessToken={accessToken} url={(id) => `/api/engagements/${engagementId}/screenshots?screenshot=${id}`} />
             </li>
