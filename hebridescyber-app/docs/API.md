@@ -1715,8 +1715,9 @@ the internal report across clients is under "Every client together" below.
   { code: "view_broken" }`. `sections` is a comma-separated list of
   `board_summary`, `headline`, `by_threat`, `by_asset`, `overdue`,
   `approvals`, `mitigations`, `coverage`, `trends` and `software`; all but
-  `board_summary` and `software` by default. `software` (parts lists) is filled in
-  only for the account owner: anyone else gets `{ "shown": false }`. `board_summary` alone is a one-page PDF. A report
+  `board_summary` and `software` by default. `software` (parts lists) has the
+  lists the caller can see; `withoutClients: true` says that any kept for one of
+  the account's clients is left out. `board_summary` alone is a one-page PDF. A report
   reads at most 1,000 rows and says when there are more. A part that couldn't
   be read says so (`null` in JSON), never zero. The PDF is drawn on the
   server without a browser. Audited as `threat_report.run`.
@@ -1915,7 +1916,8 @@ and up, your own account's lists only. `403 { "code": "insufficient_scope" }` or
 "paused" }` while it is paused, and `429` with `Retry-After`: 600 requests an
 hour, shared with `/api/v1/threats`, and 30 checks an hour, shared with the page.
 
-- `GET` (`threats:read`) returns `{ "lists": [], "limit": 10 }`, by name.
+- `GET` (`threats:read`) returns `{ "lists": [], "limit": 10 }`, by name (`limit` is 50 on the
+  Agency plan).
 - `POST { "name", "sbom" }` (`software:write`) returns `201 { "list" }`. `sbom` is
   the CycloneDX or SPDX 2 document itself, as JSON. The request can be up to 11 MB
   (`413` past that, in plain text) and 2,000 parts are checked. Only each part's
@@ -2151,13 +2153,15 @@ the `/threats` address, such as `?vendor=Cisco&status=exploited`. Each entry has
 2.0). `404` while the pages are off; `503`, never an empty list, when it can't
 be read.
 
-### `GET /POST /api/threats/software`, `POST /DELETE /api/threats/software/{id}`, `PUT /DELETE /api/threats/software/{id}/flaws`
+### `GET /POST /api/threats/software`, `POST /PATCH /DELETE /api/threats/software/{id}`, `PUT /DELETE /api/threats/software/{id}/flaws`
 
-Software parts lists (SBOMs) checked for known flaws. Logged-in session only, Pro and up, your own account's lists only, up to 10.
+Software parts lists (SBOMs) checked for known flaws. Logged-in session only, Pro and up, up to 10 an account, or 50 on the Agency plan.
 
-- `GET` → `{ "lists": [], "statements": [], "limit": 10 }`. `statements` are the flaws you said don't affect you; `result` still lists them. Each list has `name`, `format`, `total_parts`, `skipped` (parts that couldn't be checked, by reason), `result`, `checked_at` and `check_failed_at`. A `result` of `null` means it has never been checked, not that it has no known flaws.
+Your own lists, or with `?account=<owner id>` those of a team you're on, on its owner's plan (`404` for any other account). Admins and developers can do everything here. Auditors and members can only read (`403` otherwise), and never get a list kept for one of the account's clients.
+
+- `GET` → `{ "lists": [], "statements": [], "canAct": true, "clients": null, "limit": 10 }`. `clients` is the names to choose from on the Agency plan, for a role that sees them; otherwise `null`. Each list's `client_id` is the client it is kept for, or `null`. `statements` are the flaws you said don't affect you; `result` still lists them. Each list has `name`, `format`, `total_parts`, `skipped` (parts that couldn't be checked, by reason), `result`, `checked_at` and `check_failed_at`. A `result` of `null` means it has never been checked, not that it has no known flaws.
 - `POST { "name", "format": "cyclonedx" | "spdx", "parts": [{ "e", "n", "v" }], "total", "skipped" }` → `201 { "list" }`. Up to 2,000 parts: registry (`npm`, `PyPI`, `Packagist`, `Go`, `Maven`, `RubyGems`, `crates.io` or `NuGet`), name and version. The page reads the file in the browser and sends only these. The same name replaces a list. It is saved even if the check fails; `check_failed_at` then says so.
-- `POST /{id}` checks a list again. `DELETE /{id}` removes it. Another account's list is `404`.
+- `POST /{id}` checks a list again. `DELETE /{id}` removes it. `PATCH /{id} { "clientId" }` → `{ "list" }` keeps it for one of the account's clients (Agency plan), or nobody with `null`; `404` for a client that isn't the account's and `409` for an archived one. Another account's list is `404`.
 - `PUT /{id}/flaws { "e", "n", "v", "flaw", "justification", "detail", "reviewOn" }` → `{ "statement" }`. Says a flaw in one part and version doesn't affect you. `justification` is one of the five VEX reasons, `detail` is 10 to 1,000 characters, and `reviewOn` is a date from tomorrow to a year away. `409` when the latest result doesn't list that flaw for that part. Up to 500 a list. `DELETE /{id}/flaws { "statementId" }` → `204`, and the flaw counts again.
 - 30 uploads and checks an hour, and 300 changes to flaws, then `429`.
 

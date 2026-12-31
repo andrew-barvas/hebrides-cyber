@@ -12,6 +12,7 @@ import { clientReportsOf, type ClientsPage } from "@/lib/clientReports";
 import { createClient, keptClients, loadClients, summariseClients } from "@/lib/clients";
 import { clientName, requireAgency, respondClientFailure } from "@/lib/clientsHttp";
 import { loadPortfolioInput } from "@/lib/portfolioData";
+import { softwareByClient } from "@/lib/softwareListClients";
 import { parseBody } from "@/lib/validate";
 
 const bodySchema = z.object({ name: clientName });
@@ -39,11 +40,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return known.ok ? res.status(200).json(keptClients(known.clients, known.clientOf)) : respondClientFailure(res, known);
   }
   try {
-    const [input, known, scheduled] = await Promise.all([loadPortfolioInput(supabaseAdmin, ownerId), loadClients(supabaseAdmin, ownerId), clientReportsOf(supabaseAdmin, ownerId)]);
+    const [input, known, scheduled, software] = await Promise.all([loadPortfolioInput(supabaseAdmin, ownerId), loadClients(supabaseAdmin, ownerId), clientReportsOf(supabaseAdmin, ownerId), softwareByClient(supabaseAdmin, ownerId)]);
     if (!known.ok) return respondClientFailure(res, known);
     if (!scheduled.ok) return respondClientFailure(res, scheduled);
     const answer = summariseClients(input, known.clients, known.clientOf);
-    const page: ClientsPage = { ...answer, clients: answer.clients.map((c) => ({ ...c, report: scheduled.reports.get(c.id) ?? null })) };
+    const page: ClientsPage = { ...answer, clients: answer.clients.map((c) => ({ ...c, report: scheduled.reports.get(c.id) ?? null, software: software?.get(c.id) ?? null })), softwareKnown: software !== null };
     return res.status(200).json(page);
   } catch (err) {
     return respondInternalError(res, "clients", err as Error, { publicMessage: "Could not load your clients. Try again." });

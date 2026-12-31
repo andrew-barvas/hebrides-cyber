@@ -17,10 +17,12 @@ import { loadKev, type KevIndex } from "./scanners/threatIntel";
 import type { ParsedSoftwareList, SkippedParts, SoftwareEcosystem, SoftwareListFormat, SoftwarePart } from "./softwareListParse";
 import { THREAT_EXPOSURES_TIER } from "./threatWatch/config";
 
+/** What an account can keep. An agency keeps some for each client. */
 export const MAX_SOFTWARE_LISTS = 10;
+export const MAX_AGENCY_SOFTWARE_LISTS = 50;
 /** Uploads and "Check again" together, for one account. */
 export const SOFTWARE_CHECK_POLICY = { max: 30, windowSeconds: 3600 };
-export const SOFTWARE_LIST_SUMMARY_COLUMNS = "id, name, format, total_parts, skipped, result, checked_at, check_failed_at, created_at, updated_at";
+export const SOFTWARE_LIST_SUMMARY_COLUMNS = "id, name, client_id, format, total_parts, skipped, result, checked_at, check_failed_at, created_at, updated_at";
 /** Advisories whose details one check reads. The rest are listed without them. */
 const MAX_DETAILS = 400;
 const RECHECK_AFTER_HOURS = 20;
@@ -45,6 +47,8 @@ export type SoftwareListResult = {
 export type SoftwareListRow = {
   id: string;
   name: string;
+  /** The agency client it is for (softwareListClients.ts), or null. */
+  client_id: string | null;
   format: SoftwareListFormat;
   total_parts: number;
   skipped: SkippedParts;
@@ -128,6 +132,24 @@ export function softwareFlawNotice(list: Pick<SoftwareListRow, "name">, result: 
   return { kind: "software_flaws", subject: title, html, title, lines, dashboardUrl };
 }
 
+/**
+ * Tells the owner straight away about a check they weren't watching: a build's
+ * or a teammate's. It can't wait for the daily recheck, as a list checked every
+ * day by someone else never gets old enough for one. An alert that can't be
+ * sent is left for the next check, and never fails the request.
+ */
+export async function tellOwnerNow(supabase: SupabaseClient, list: { id: string; owner: string }, row: SoftwareListRow, { deliver = deliverNotice, siteUrl = SITE_URL() }: { deliver?: typeof deliverNotice; siteUrl?: string } = {}): Promise<void> {
+  try {
+    // Read after the check, so what someone else has just told them counts.
+    const told = await supabase.from("software_lists").select("told_flaws").eq("id", list.id).maybeSingle();
+    if (told.error) throw new Error(told.error.message);
+    const sent = await tellOwner(supabase, { ...list, told_flaws: (told.data as { told_flaws: string[] | null } | null)?.told_flaws ?? null }, row, { deliver, siteUrl });
+    for (const e of sent.errors) console.warn(`[software lists] alert: ${forPublicLog(e)}`);
+  } catch (err) {
+    console.warn(`[software lists] alert: ${forPublicLog((err as Error).message)}`);
+  }
+}
+
 /** Tells the owner about exploited flaws that are new to them. Kept for the next check if no channel takes it. */
 async function tellOwner(supabase: SupabaseClient, list: { id: string; owner: string; told_flaws: string[] | null }, row: SoftwareListRow, opts: { deliver: typeof deliverNotice; siteUrl: string }): Promise<{ sent: boolean; errors: string[] }> {
   const told = list.told_flaws ?? [];
@@ -145,10 +167,16 @@ async function tellOwner(supabase: SupabaseClient, list: { id: string; owner: st
   return { sent: false, errors: [...got.errors, ...(undo.error ? [`an alert that wasn't sent is marked as sent: ${undo.error.message}`] : [])] };
 }
 
-/** The caller's lists, by name. */
+/** The account's lists, by name. As many as any plan allows: one that has left Agency still sees all it has. */
 export async function loadSoftwareLists(supabase: SupabaseClient, owner: string): Promise<{ lists: SoftwareListRow[]; error: { message: string } | null }> {
-  const { data, error } = await supabase.from("software_lists").select(SOFTWARE_LIST_SUMMARY_COLUMNS).eq("owner", owner).order("name", { ascending: true }).limit(MAX_SOFTWARE_LISTS);
+  const { data, error } = await supabase.from("software_lists").select(SOFTWARE_LIST_SUMMARY_COLUMNS).eq("owner", owner).order("name", { ascending: true }).limit(MAX_AGENCY_SOFTWARE_LISTS);
   return { lists: (data ?? []) as unknown as SoftwareListRow[], error };
+}
+
+/** How many lists the account can keep, or null when its plan couldn't be read. */
+export async function softwareListLimit(supabase: SupabaseClient, owner: string): Promise<number | null> {
+  const agency = await planGate(supabase, owner, "agency");
+  return agency === "error" ? null : agency === "ok" ? MAX_AGENCY_SOFTWARE_LISTS : MAX_SOFTWARE_LISTS;
 }
 
 export type SaveOutcome = { ok: true; row: SoftwareListRow } | { ok: false; reason: "limit"; error: string } | { ok: false; reason: "failed"; error: { message: string } };
@@ -157,30 +185,34 @@ export type SaveOutcome = { ok: true; row: SoftwareListRow } | { ok: false; reas
  * Saves a list, replacing the owner's one of the same name, and checks it
  * straight away. A check that fails is said to have failed on the row.
  *
- * `via: "page"`: the owner is looking at the result, so it needs no alert, and
- * a replaced list starts again. `via: "api"`: a build sent it and nobody is
- * looking, so an exploited flaw is alerted now. It can't wait for the daily
- * recheck: a list replaced by every build never gets old enough for one. What
- * the owner has been told is kept, so the next build doesn't tell them again.
+ * The owner on the page is looking at the result, so it needs no alert, and a
+ * replaced list starts again. When a build or a teammate (`actorId`) sent it,
+ * an exploited flaw is alerted now, and what the owner has been told is kept,
+ * so the next one doesn't tell them again.
  */
 export async function saveSoftwareList(
   supabase: SupabaseClient,
-  input: { owner: string; name: string; via: "page" | "api"; list: ParsedSoftwareList },
+  input: { owner: string; actorId?: string; name: string; via: "page" | "api"; list: ParsedSoftwareList },
   opts: { now?: Date; deps?: CheckDeps; deliver?: typeof deliverNotice; siteUrl?: string } = {}
 ): Promise<SaveOutcome> {
-  const { owner, name, via, list } = input;
+  const { owner, actorId = owner, name, via, list } = input;
+  const seen = via === "page" && actorId === owner;
   const { now = new Date(), deliver = deliverNotice, siteUrl = SITE_URL() } = opts;
   const existing = await supabase.from("software_lists").select("id, name").eq("owner", owner);
   if (existing.error) return { ok: false, reason: "failed", error: existing.error };
   const names = ((existing.data ?? []) as Array<{ name: string }>).map((l) => l.name);
   const replaced = names.includes(name);
-  if (!replaced && names.length >= MAX_SOFTWARE_LISTS) return { ok: false, reason: "limit", error: `You can keep up to ${MAX_SOFTWARE_LISTS} lists. Delete one you no longer need first.` };
+  if (!replaced && names.length >= MAX_SOFTWARE_LISTS) {
+    const most = await softwareListLimit(supabase, owner);
+    if (most === null) return { ok: false, reason: "failed", error: { message: "plan check failed" } };
+    if (names.length >= most) return { ok: false, reason: "limit", error: `You can keep up to ${most} lists. Delete one you no longer need first.` };
+  }
 
   // A replaced list's old result was about other parts, so it goes.
   const saved = await supabase
     .from("software_lists")
     .upsert(
-      { owner, name, format: list.format, components: list.parts, total_parts: list.total, skipped: list.skipped, result: null, checked_at: null, check_failed_at: null, ...(via === "page" && { told_flaws: [] }), updated_at: now.toISOString() },
+      { owner, name, format: list.format, components: list.parts, total_parts: list.total, skipped: list.skipped, result: null, checked_at: null, check_failed_at: null, ...(seen && { told_flaws: [] }), updated_at: now.toISOString() },
       { onConflict: "owner,name" }
     )
     .select("id")
@@ -188,7 +220,7 @@ export async function saveSoftwareList(
   if (saved.error) return { ok: false, reason: "failed", error: saved.error };
   const id = (saved.data as { id: string }).id;
   await logAuditEvent(supabase, {
-    actorId: owner,
+    actorId,
     ownerId: owner,
     action: replaced ? "software_list.replaced" : "software_list.created",
     resourceType: "software_list",
@@ -196,21 +228,10 @@ export async function saveSoftwareList(
     metadata: { name, parts: list.parts.length, ...(via === "api" && { via }) },
   });
 
-  const checked = await checkAndSave(supabase, { id, owner, components: list.parts }, now, opts.deps, via === "page");
+  const checked = await checkAndSave(supabase, { id, owner, components: list.parts }, now, opts.deps, seen);
   if (checked.failed) console.warn(`[software lists] check failed: ${checked.failed}`);
   if (checked.error || !checked.row) return { ok: false, reason: "failed", error: checked.error ?? { message: "the list went missing" } };
-  if (via === "api" && !checked.failed) {
-    // An alert that can't be sent is left for the next check, and never fails the build's request.
-    try {
-      // Read after the check, so what another build has just told them counts.
-      const told = await supabase.from("software_lists").select("told_flaws").eq("id", id).maybeSingle();
-      if (told.error) throw new Error(told.error.message);
-      const sent = await tellOwner(supabase, { id, owner, told_flaws: (told.data as { told_flaws: string[] | null } | null)?.told_flaws ?? null }, checked.row, { deliver, siteUrl });
-      for (const e of sent.errors) console.warn(`[software lists] alert: ${forPublicLog(e)}`);
-    } catch (err) {
-      console.warn(`[software lists] alert: ${forPublicLog((err as Error).message)}`);
-    }
-  }
+  if (!seen && !checked.failed) await tellOwnerNow(supabase, { id, owner }, checked.row, { deliver, siteUrl });
   return { ok: true, row: checked.row };
 }
 

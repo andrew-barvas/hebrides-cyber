@@ -81,6 +81,12 @@ export async function chooseClientFor(db: SupabaseClient, ownerId: string, hosts
   return error ? failure(error) : { ok: true, name: client.name };
 }
 
+/** The names to choose from, by name. */
+export async function clientNames(db: SupabaseClient, ownerId: string): Promise<{ ok: true; clients: SiteClients["clients"] } | ClientFailure> {
+  const read = await readClients(db, ownerId);
+  return read.ok ? { ok: true, clients: siteClients(read.rows, new Map()).clients } : failure(read.error);
+}
+
 /** For the Assets page: the names to choose from, and whose each site is. */
 export type SiteClients = { clients: { id: string; name: string; archived: boolean }[]; clientOf: Record<string, string> };
 export const siteClients = (clients: ClientRow[], clientOf: Map<string, string>): SiteClients => ({

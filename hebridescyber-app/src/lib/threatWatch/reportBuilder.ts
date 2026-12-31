@@ -176,7 +176,7 @@ export async function gatherThreatReport(
     });
   }
   if (sections.has("coverage")) data.coverage = await loadCoverage(supabase, args.ownerId, now).catch(() => null);
-  if (sections.has("software")) data.software = await gatherSoftwareSection(supabase, args.ownerId, args.viewerId, now);
+  if (sections.has("software")) data.software = await gatherSoftwareSection(supabase, args.ownerId, args.role, now);
   if (sections.has("trends") || sections.has("board_summary")) {
     // A capped list can't give a view's whole history: then there are no trends rather than wrong ones.
     const events = truncated && view ? null : await loadTrendEvents(supabase, args.ownerId, view ? ids : null);
