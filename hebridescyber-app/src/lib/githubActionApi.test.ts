@@ -14,8 +14,13 @@ import type { NextApiHandler, NextApiRequest, NextApiResponse } from "next";
 import { fakeSupabase, type FakeCall, type FakeResult } from "@/lib/phishing/testFixtures";
 
 const db = vi.hoisted(() => ({ from: null as unknown as (table: string) => unknown }));
+const key = vi.hoisted(() => ({ scopes: [] as readonly string[] }));
 vi.mock("@/lib/apiAuth", () => ({
-  requireApiScope: vi.fn(async (req: NextApiRequest, res: NextApiResponse) => {
+  requireApiScope: vi.fn(async (req: NextApiRequest, res: NextApiResponse, scope: string) => {
+    if (req.headers.authorization === "Bearer hc_test_key" && !key.scopes.includes(scope)) {
+      res.status(403).json({ error: `This key needs ${scope}`, code: "insufficient_scope" });
+      return null;
+    }
     if (req.headers.authorization === "Bearer hc_test_key") return { ownerId: "owner-1", via: "key" };
     res.status(401).json({ error: "Use: Authorization: Bearer <api-key>" });
     return null;
@@ -36,6 +41,7 @@ import scanRoute from "@/pages/api/v1/scans/[id]";
 import exportRoute from "@/pages/api/v1/scans/[id]/export";
 import dependencyRoute from "@/pages/api/v1/dependency-diff";
 import softwareListsRoute from "@/pages/api/v1/software-lists";
+import { BUILD_KEYS } from "@/lib/apiScopes";
 import { memoryDb, type MemoryDb } from "@/lib/threatWatch/testDb";
 
 const require = createRequire(import.meta.url);
@@ -134,7 +140,8 @@ const fakeFetch = async (input: string | URL | Request, init: RequestInit = {}):
   throw new Error(`Unexpected request to ${url}`);
 };
 
-async function run(inputs: Record<string, string>) {
+async function run(inputs: Record<string, string>, scopes?: readonly string[]) {
+  key.scopes = scopes ?? BUILD_KEYS[(inputs.mode ?? "scan") as keyof typeof BUILD_KEYS].scopes;
   for (const [k, v] of Object.entries({ "api-key": "hc_test_key", "target-url": TARGET, ...inputs })) process.env[`INPUT_${k.toUpperCase()}`] = v;
   const done = action.main().then(() => null, (err: Error) => err);
   await vi.runAllTimersAsync();
@@ -332,6 +339,23 @@ describe("where the results go", () => {
     const { code, out } = await run({ "sarif-file": path.join(dir, "missing", "out.sarif") });
     expect(code).toBe(0);
     expect(out).toContain("Couldn't write the SARIF report");
+  });
+});
+
+// Every other test here runs with only the scopes we tell customers to give each
+// mode (see run), so a route that starts asking for more fails there.
+describe("the permissions we say each mode needs", () => {
+  it("are what the guide says", () => {
+    const guide = readFileSync(path.resolve(process.cwd(), "..", "action", "README.md"), "utf8");
+    for (const [mode, { label, scopes }] of Object.entries(BUILD_KEYS)) expect(guide).toContain(`| \`${mode}\` | ${label} | ${scopes.map((s) => `\`${s}\``).join(", ")} |`);
+  });
+
+  it("are all needed: a scan with one fewer is a settings problem", async () => {
+    for (const left of BUILD_KEYS.scan.scopes) {
+      const { code, out } = await run({}, [left]);
+      expect(code).toBe(2);
+      expect(out).toContain("check the settings");
+    }
   });
 });
 

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/input";
-import { API_SCOPES, DEFAULT_KEY_SCOPES, SCOPE_LABELS, UNLAUNCHED_SCOPES, offeredScopes, type ApiScope } from "@/lib/apiScopes";
+import { API_SCOPES, BUILD_KEYS, DEFAULT_KEY_SCOPES, SCOPE_LABELS, UNLAUNCHED_SCOPES, beyondABuild, offeredScopes, type ApiScope } from "@/lib/apiScopes";
 
 type ApiKey = {
   id: string;
@@ -61,6 +61,37 @@ function ScopeChecks({ value, onChange, engagements }: { value: ApiScope[]; onCh
   );
 }
 
+/** Ticks only what a build needs. */
+function BuildKeyChoices({ value, onChange }: { value: ApiScope[]; onChange: (next: ApiScope[]) => void }) {
+  return (
+    <div role="group" aria-label="For a build system" className="flex w-full flex-wrap items-center gap-2">
+      <span className="text-xs text-cybertext/70">For a build system, tick only what it needs:</span>
+      {Object.values(BUILD_KEYS).map(({ label, scopes }) => (
+        <Button
+          key={label}
+          size="sm"
+          variant="secondary"
+          aria-pressed={value.length === scopes.length && scopes.every((s) => value.includes(s))}
+          onClick={() => onChange([...scopes])}
+        >
+          {label}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+/** A leaked build key does less when it can do less. Says nothing for a key whose name isn't a build's. */
+function BroadBuildKeyNote({ name, scopes, advice }: { name: string; scopes: ApiScope[]; advice: string }) {
+  const extra = beyondABuild(name, scopes);
+  if (extra.length === 0) return null;
+  return (
+    <p className="mt-0.5 w-full text-xs text-warning">
+      If this key is for a build, it can do more than our build checks need: {extra.map((s) => SCOPE_LABELS[s].label).join(", ")}. {advice}
+    </p>
+  );
+}
+
 function ScopeEditor({ apiKey, token, engagements, onSaved }: { apiKey: ApiKey; token: string; engagements: boolean; onSaved: () => Promise<void> }) {
   const [draft, setDraft] = useState<ApiScope[]>(apiKey.scopes ?? [...DEFAULT_KEY_SCOPES]);
   const [saving, setSaving] = useState(false);
@@ -87,6 +118,7 @@ function ScopeEditor({ apiKey, token, engagements, onSaved }: { apiKey: ApiKey; 
 
   return (
     <div className="mt-3 w-full space-y-2 rounded-md border border-cyberborder bg-cyberbg p-3">
+      <BuildKeyChoices value={draft} onChange={setDraft} />
       <ScopeChecks value={draft} onChange={setDraft} engagements={engagements} />
       {error && <p className="text-xs text-danger" role="alert">{error}</p>}
       <Button size="sm" onClick={save} disabled={saving || draft.length === 0}>
@@ -336,7 +368,9 @@ export default function ApiKeys({ token }: { token: string }) {
         >
           {creating ? "Creating…" : "Create key"}
         </button>
+        <BuildKeyChoices value={newScopes} onChange={setNewScopes} />
         <ScopeChecks value={newScopes} onChange={setNewScopes} engagements={engagements} />
+        <BroadBuildKeyNote name={name} scopes={newScopes} advice="Choose what the build does above to leave those out." />
       </form>
 
       {loading ? (
@@ -361,6 +395,7 @@ export default function ApiKeys({ token }: { token: string }) {
                 <p className="mt-0.5 font-mono text-xs text-cybermuted break-all">
                   {(k.scopes ?? DEFAULT_KEY_SCOPES).join(" · ")}
                 </p>
+                <BroadBuildKeyNote name={k.name} scopes={k.scopes ?? [...DEFAULT_KEY_SCOPES]} advice="Take away what it doesn't use under Scopes; the key itself stays the same." />
                 {k.last_blocked_at && k.last_blocked_ip && (
                   <p className="mt-0.5 text-xs text-warning break-all">
                     Refused a request from {k.last_blocked_ip} on {formatDate(k.last_blocked_at)} (not on the allowlist)

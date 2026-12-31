@@ -46,6 +46,28 @@ export const SCOPE_LABELS: Record<ApiScope, { label: string; help: string }> = {
   "engagements:read": { label: "Read penetration tests", help: "Read your penetration tests: what was in scope, what we confirmed and the published report, with the evidence in it. This is more sensitive than scan findings, so give it only to a key that needs it. It can't start or change a test." },
 };
 
+/**
+ * The least a key in a build system needs, by what the build does. The names
+ * are used in the CI guide and action/README.md; githubActionApi.test.ts runs
+ * the Action with exactly these scopes.
+ */
+export const BUILD_KEYS = {
+  scan: { label: "Scan a site", scopes: ["scans:read", "scans:write"] },
+  dependencies: { label: "Check dependencies", scopes: ["scans:read"] },
+  "parts-list": { label: "Send a parts list", scopes: ["software:write"] },
+} as const satisfies Record<string, { label: string; scopes: readonly ApiScope[] }>;
+
+const BUILD_SCOPES: readonly ApiScope[] = Object.values(BUILD_KEYS).flatMap((k) => k.scopes);
+const BUILD_NAME = /\b(ci|cd|cicd|github|gitlab|jenkins|bitbucket|azure devops|circleci|teamcity|builds?|pipelines?|deploy(ment)?s?)\b/i;
+
+/**
+ * What a key can do that no build of ours needs, when its name says it's for a
+ * build. Empty for any other key: the name is all we have to go on.
+ */
+export function beyondABuild(name: string, scopes: readonly ApiScope[]): ApiScope[] {
+  return BUILD_NAME.test(name.replace(/[_-]+/g, " ")) ? scopes.filter((s) => !BUILD_SCOPES.includes(s)) : [];
+}
+
 export function isApiScope(value: unknown): value is ApiScope {
   return typeof value === "string" && (API_SCOPES as readonly string[]).includes(value);
 }

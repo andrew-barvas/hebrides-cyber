@@ -33,11 +33,19 @@ jobs:
 With `github-token`, the pull request gets one comment with the score and what
 is new since the previous scan. Later runs update it instead of adding more.
 
-Create an API key in **Account → API Keys**. The target URL must already be a
+Create an API key under **Dashboard → Integrations → API keys**, one for this
+build alone. Choose what the build does and it gets only the permissions that
+needs, so a leaked key can do no more:
+
+| `mode` | Choose | Scopes |
+|---|---|---|
+| `scan` | Scan a site | `scans:read`, `scans:write` |
+| `dependencies` | Check dependencies | `scans:read` |
+| `parts-list` | Send a parts list | `software:write` |
+
+The target URL must already be a
 domain verified on your account — there's no interactive verification step
-available to a CI runner. Give the key only the permissions this needs: **Run
-scans** and **Read scans** (`scans:write` and `scans:read`), or `scans:read`
-alone for `mode: dependencies`.
+available to a CI runner.
 
 ## Pull-request dependency check (Pro / Agency)
 
