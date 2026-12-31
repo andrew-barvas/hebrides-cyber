@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { breachSummarySentence, breachesFromScans } from "./lookoutBreaches";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { describe, expect, it, vi } from "vitest";
+import { breachSummarySentence, breachesFromScans, loadReportBreaches } from "./lookoutBreaches";
 import { renderLookoutReportHtml } from "./lookoutReportPdf";
 import type { HibpResult } from "./scanners/hibp";
 
@@ -27,6 +28,37 @@ describe("breachesFromScans", () => {
   it("is unavailable (the section is left out) while HIBP isn't configured", () => {
     expect(breachesFromScans([scan("https://www.example.com", "2026-11-19", { status: "not_configured", note: "" })])).toEqual({ available: false, sites: [] });
     expect(breachesFromScans([scan("https://www.example.com", "2026-11-19", null)]).available).toBe(false);
+  });
+});
+
+describe("loadReportBreaches", () => {
+  const checked: HibpResult = { status: "checked", domain: "x", affectedAliasCount: 1, breaches: [] };
+  const id = (i: number) => `s${String(i).padStart(4, "0")}`;
+  /** `sites` sites, one scan each; `fail` makes that read answer with an error. */
+  const db = (sites: number, fail?: "scans" | "results") => {
+    const all = Array.from({ length: sites }, (_, i) => ({ id: id(i), target_url: `https://site${i}.example`, created_at: "2026-11-02T00:00:00Z" }));
+    const bad = { data: null, error: { message: "down" } };
+    const asked = vi.fn();
+    const rpc = (name: string, args: unknown) => {
+      asked(name, args);
+      let after = "";
+      const q = { gt: (_c: string, v: string) => ((after = v), q), order: () => q, limit: async (n: number) => (fail === "scans" ? bad : { data: all.filter((s) => s.id > after).slice(0, n), error: null }) };
+      return q;
+    };
+    const from = () => ({ select: () => ({ in: async (_c: string, ids: string[]) => (fail === "results" ? bad : { data: ids.map((scan_id) => ({ scan_id, hibp: checked })), error: null }) }) });
+    return { sb: { rpc, from } as unknown as SupabaseClient, asked };
+  };
+
+  it("covers every site, however many there are", async () => {
+    const d = db(1201);
+    const r = await loadReportBreaches(d.sb, "o1", "2026-11-30");
+    expect(r.sites).toHaveLength(1201);
+    expect(d.asked).toHaveBeenCalledWith("latest_scans_until", { p_owner: "o1", p_until: "2026-11-30" });
+  });
+
+  it.each(["scans", "results"] as const)("says the read failed when the %s can't be read, never that there are none", async (part) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await loadReportBreaches(db(3, part).sb, "o1", "2026-11-30")).toEqual({ available: false, failed: true, sites: [] });
   });
 });
 

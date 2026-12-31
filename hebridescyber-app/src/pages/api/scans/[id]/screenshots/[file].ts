@@ -15,7 +15,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const scanId = String(req.query.id ?? "");
   const file = req.query.file;
   if (!isScreenshotFileName(file)) return res.status(400).json({ error: "Invalid file name" });
-  const { data: scan } = await supabaseAdmin.from("scans").select("id, owner").eq("id", scanId).maybeSingle();
+  const { data: scan, error: scanError } = await supabaseAdmin.from("scans").select("id, owner").eq("id", scanId).maybeSingle();
+  if (scanError) return respondInternalError(res, "scans/screenshots/file", scanError);
   if (!scan) return res.status(404).json({ error: "Scan not found" });
   if ((scan as { owner: string }).owner !== caller.ownerId) return res.status(403).json({ error: "Forbidden" });
 

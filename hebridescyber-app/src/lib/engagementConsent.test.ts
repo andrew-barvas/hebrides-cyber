@@ -37,6 +37,34 @@ describe("consentWording", () => {
   });
 });
 
+describe("a speed limit in the terms", () => {
+  const fast = (n: number | null) => consentTerms({ ...engagement, max_requests_per_second: n }, [], []) as ConsentTerms;
+
+  it("is in the wording the customer signs", () => {
+    expect(consentWording("shop.test", "ENG-1", fast(5))).toContain("at no more than 5 requests a second to each system.");
+    expect(consentWording("shop.test", "ENG-1", fast(1))).toContain("at no more than 1 request a second to each system.");
+    expect(consentWording("shop.test", "ENG-1", fast(5)).split("Terms reference")[1]).not.toBe(consentWording("shop.test", "ENG-1", fast(6)).split("Terms reference")[1]);
+  });
+
+  it("leaves the wording and terms as they were when there is none, so what is already signed still counts", () => {
+    expect(fast(null)).toEqual(terms());
+    expect(Object.keys(fast(null))).not.toContain("maxPerSecond");
+    expect(consentWording("shop.test", "ENG-1", fast(null))).toBe(consentWording("shop.test", "ENG-1", terms()));
+  });
+
+  it("can go down, or be brought in, without signing again, but not up or away", () => {
+    expect(consentCovers(fast(5), fast(5))).toBe(true);
+    expect(consentCovers(fast(5), fast(2))).toBe(true);
+    expect(consentCovers(fast(null), fast(2))).toBe(true);
+    expect(consentCovers(fast(5), fast(6))).toBe(false);
+    expect(consentCovers(fast(5), fast(null))).toBe(false);
+  });
+
+  it("isn't trusted when it can't be read", () => {
+    for (const n of [0, 51, 1.5, "5", null]) expect(consentCovers({ ...fast(5), maxPerSecond: n }, fast(2))).toBe(false);
+  });
+});
+
 describe("consentCovers", () => {
   const agreed = terms({ slots: [slot(2, 9, 17), slot(3, 9, 17)], excluded: ["old.test"] });
   const covers = (o: Parameters<typeof terms>[0]) => consentCovers(agreed, terms({ slots: [slot(2, 9, 17), slot(3, 9, 17)], excluded: ["old.test"], ...o }));

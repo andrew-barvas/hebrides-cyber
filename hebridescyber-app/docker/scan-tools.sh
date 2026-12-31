@@ -65,8 +65,8 @@ GITLEAKS_VERSION=8.30.1
 GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 TRIVY_VERSION=0.77.0
 TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
-OPENGREP_VERSION=2.1.0
-OPENGREP_SHA256=d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974
+OPENGREP_VERSION=2.2.0
+OPENGREP_SHA256=c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74
 GOSPIDER_VERSION=1.1.6
 GOSPIDER_SHA256=41bdd76aff8d063655dc473f035ca7659f8549fbf264be5185f50d288666f93d
 KITERUNNER_VERSION=1.0.2
@@ -102,6 +102,19 @@ WPSCAN_VERSION=4.2.1
 
 FAILED=()
 
+# What really installed, one "<name> <version>" per line. src/lib/toolchain.ts
+# reads both files and keeps the versions with each scan, so a finding that
+# appears or goes can be traced to a tool or template update.
+RECORD=""
+record() {
+  # Never fails an install: without the line, the version is simply not recorded.
+  if [ "$RECORD" = /opt/scan-tools-installed.txt ]; then
+    echo "$1" | $SUDO tee -a "$RECORD" >/dev/null || true
+  else
+    echo "$1" >> "$RECORD" || true
+  fi
+}
+
 # step <hard|soft> <name> <function>: runs one install. A soft step that fails
 # is recorded and reported, and only fails the run in strict mode.
 step() {
@@ -114,7 +127,10 @@ step() {
   rc=$?
   set -e
   echo "::endgroup::"
-  if [ "$rc" = "0" ]; then return 0; fi
+  if [ "$rc" = "0" ]; then
+    record "$name"
+    return 0
+  fi
   if [ "$kind" = "hard" ] || [ "$STRICT" = "1" ]; then
     echo "::error::${name} failed to install"
     exit 1
@@ -349,6 +365,8 @@ install_prowler() {
 # photon is not installed either: the PyPI package puts no `photon` on PATH.
 
 system() {
+  RECORD=/opt/scan-tools-installed.txt
+  $SUDO rm -f "$RECORD"
   step hard "apt packages (nmap, hydra, python3)" install_apt
   step soft "commix ${COMMIX_TAG}" install_commix
   step hard "dalfox ${DALFOX_VERSION}" install_dalfox
@@ -433,6 +451,8 @@ install_trivy_db() {
 }
 
 user() {
+  RECORD="$HOME/.scan-tools-installed.txt"
+  rm -f "$RECORD"
   step hard "sqlmap ${SQLMAP_VERSION}" install_sqlmap
   step soft "zizmor ${ZIZMOR_VERSION}" install_zizmor
   step soft "arjun ${ARJUN_VERSION}" install_arjun

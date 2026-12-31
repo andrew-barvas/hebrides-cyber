@@ -370,6 +370,8 @@ does.
 - **Activity log.** Account, "Open the activity log" lists who changed what and
   when: the team and roles, keys and connections, sites and scans, findings,
   testing and reports. Pick a part and a period, and download it as CSV or JSON.
+  To have your own monitoring tools collect it, make an API key with "Read the
+  activity log" ticked and use `GET /api/v1/activity`.
   The owner can read it, and so can the team's admins and auditors. Entries are
   kept for 12 months and can't be edited: we keep a fingerprint of each, compare them all
   every night, and the page says when we last did and what we found.

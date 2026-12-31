@@ -35,10 +35,11 @@
 // not "new"), findingLifecycle.ts (rows are resolved, the SLA clock moves to
 // the canonical) and CLAUDE.md "Cross-tool duplicate findings".
 //
-// CONFIDENCE NOTE: the nuclei template ids and ZAP alert names below come
-// from those projects' public template/alert catalogues, not from a live run
-// in this repo. A wrong or renamed entry simply never matches (the finding
-// stays separate), which is the safe failure.
+// CONFIDENCE NOTE: the nuclei template ids below were checked against the
+// pinned templates (v10.5.4, 2026-12-31), and nuclei.integration.test.ts
+// checks them again whenever the pin moves. ZAP alert names come from its
+// public alert catalogue. A wrong or renamed entry simply never matches (the
+// finding stays separate), which is the safe failure.
 import type { Corroboration, Finding } from "./scanners";
 
 type Severity = Finding["severity"];
@@ -71,12 +72,31 @@ export const EQUIVALENCES: Equivalence[] = [
   { issue: "cert-self-signed", own: ["tls.self-signed"], nuclei: ["self-signed-ssl"] },
   { issue: "cert-name-mismatch", own: ["tls.cert-name-mismatch"], nuclei: ["mismatched-ssl-certificate"] },
   { issue: "cert-untrusted", own: ["tls.cert-untrusted"], nuclei: ["untrusted-root-certificate"] },
-  // Path-specific only: a template that probes many paths (phpinfo-files)
-  // cannot be tied to one exposure.exposed-file:<path> finding.
-  { issue: "exposed:/.env", own: ["exposure.exposed-file:/.env"], nuclei: ["dotenv-file"] },
+  // Templates that probe one path only. The ones that probe many are in
+  // NUCLEI_PATH_TEMPLATES, matched by the address each result reports.
   { issue: "exposed:/.git/config", own: ["exposure.exposed-file:/.git/config"], nuclei: ["git-config"] },
-  { issue: "exposed:/server-status", own: ["exposure.exposed-file:/server-status"], nuclei: ["server-status-localhost"] },
 ];
+
+/**
+ * nuclei templates that report one exposed file out of several they try. The
+ * id alone doesn't say which, so the match needs the path in the finding's
+ * `metadata.matchedAt`: it folds into exposure.exposed-file:<that path> only.
+ */
+export const NUCLEI_PATH_TEMPLATES = new Set(["generic-env", "laravel-env", "codeigniter-env", "apache-server-status", "apache-server-status-localhost"]);
+
+const EXPOSED_FILE = "exposure.exposed-file:";
+
+/** The paths a nuclei finding matched, or none if any address can't be read. */
+function matchedPaths(f: Finding): string[] {
+  const matchedAt = f.metadata?.matchedAt;
+  if (!Array.isArray(matchedAt)) return [];
+  const paths: string[] = [];
+  for (const raw of matchedAt) {
+    if (typeof raw !== "string" || !/^https?:\/\//i.test(raw) || !URL.canParse(raw)) return [];
+    paths.push(new URL(raw).pathname);
+  }
+  return paths;
+}
 
 /** The header names headers.missing-critical lists in its detail → issue key. */
 const HEADER_ISSUES: Record<string, string> = {
@@ -132,11 +152,16 @@ function identify(f: Finding): Identity | null {
   const keys = new Set<string>();
 
   const add = (list: string[] | undefined) => list?.forEach((k) => keys.add(k));
-  if (ns === "nuclei") add(NUCLEI_ISSUES.get(id.slice("nuclei.finding:".length).toLowerCase()));
+  if (ns === "nuclei") {
+    const template = id.slice("nuclei.finding:".length).toLowerCase();
+    add(NUCLEI_ISSUES.get(template));
+    if (NUCLEI_PATH_TEMPLATES.has(template)) add(matchedPaths(f).map((path) => `exposed:${path}`));
+  }
   else if (ns === "zap") add(ZAP_ISSUES.get(id.slice("zap.alert:".length)));
   else if (ns === "deep-tls") add(TESTSSL_ISSUES.get(id.slice("deep-tls.finding:".length)));
   else {
     add(OWN_ISSUES.get(id));
+    if (id.startsWith(EXPOSED_FILE)) keys.add(`exposed:${id.slice(EXPOSED_FILE.length)}`);
     if (id === "headers.missing-critical") {
       for (const name of f.detail.split(",")) {
         const issue = HEADER_ISSUES[name.trim().toLowerCase()];

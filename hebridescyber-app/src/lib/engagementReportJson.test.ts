@@ -33,6 +33,8 @@ describe("engagementReportJson", () => {
     expect(counted.coverage[0].tests).toEqual({ total: 4, done: 3, not_tested: 1, not_tested_reasons: ["No account"] });
     expect(out.defences).toBeNull();
     expect(out.scope).toEqual({ in_scope: ["a.example"], out_of_scope: ["old.example"], taken_out: [] });
+    const slow = input();
+    expect(engagementReportJson({ ...slow, engagement: { ...slow.engagement, max_requests_per_second: 5, speed_checks_not_run: ["nmap"] } }).scope.speed_limit).toEqual({ requests_per_second: 5, checks_not_run: ["Network services"] });
     const at = "2026-12-03T10:00:00Z";
     expect(engagementReportJson(input({ takenOut: [{ host: "out.example", at }] })).scope.taken_out).toEqual([{ host: "out.example", at }]);
     expect(engagementReportJson(input({ scopeChanges: [{ host: "new.example", change: "added", at }] })).scope.changes).toEqual([{ host: "new.example", change: "added", at }]);

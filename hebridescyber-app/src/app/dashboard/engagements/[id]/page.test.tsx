@@ -38,6 +38,19 @@ beforeEach(() => {
 });
 const sent = (path: string) => request.mock.calls.filter((c) => c[0] === path && c[1]?.method === "POST").map((c) => JSON.parse(c[1].body));
 
+describe("the speed limit", () => {
+  it("is shown, and shown again as saved once it is lowered", async () => {
+    view.engagement = { ...view.engagement, state: "in_window", max_requests_per_second: 5 };
+    render(<EngagementStatusPage />);
+    expect(await screen.findByText("No more than 5 requests a second to each system.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Requests a second, 1 to 50"), { target: { value: "2" } });
+    view.engagement = { ...view.engagement, max_requests_per_second: 2 };
+    fireEvent.click(screen.getByRole("button", { name: "Save speed limit" }));
+    expect(await screen.findByText("No more than 2 requests a second to each system.")).toBeInTheDocument();
+    expect(screen.getByText(/The speed limit is now 2 requests a second/)).toBeInTheDocument();
+  });
+});
+
 describe("authorising a system", () => {
   it("shows the wording we built and sends back exactly that", async () => {
     render(<EngagementStatusPage />);

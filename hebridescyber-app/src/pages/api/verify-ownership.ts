@@ -127,12 +127,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   // Default / "start": create-or-return the verification token for this domain.
-  const { data: existing } = await supabaseAdmin
+  const { data: existing, error: readError } = await supabaseAdmin
     .from("verifications")
     .select("token, verified_at, expires_at")
     .eq("owner", caller.ownerId)
     .eq("domain", domain)
     .maybeSingle();
+  if (readError) return respondInternalError(res, "verify-ownership", readError);
 
   const token = existing?.token ?? randomBytes(16).toString("hex");
 

@@ -57,6 +57,7 @@ let stampError: DbError;
 let upserts: Array<{ rows: Array<Record<string, unknown>>; options: unknown }>;
 let stamps: Array<{ values: Record<string, unknown>; ids: string[] }>;
 
+let ownerRead: { data: unknown; error: { message: string } | null };
 function makeClient() {
   return {
     from: (table: string) => {
@@ -71,7 +72,7 @@ function makeClient() {
       const has = (m: string, col: string) => filters.some((f) => f[0] === m && f[1] === col);
       const resolveRead = () => {
         if (table === "subscriptions") return { data: has("in", "owner") || has("gt", "id") ? [] : subs, error: null };
-        if (table === "users") return has("eq", "is_admin") ? { data: admins, error: null } : { data: { email: "owner@shop.example" }, error: null };
+        if (table === "users") return has("eq", "is_admin") ? { data: admins, error: null } : ownerRead;
         if (table === "scans") return { data: has("gt", "id") ? [] : scans, error: null };
         if (table === "scan_results") return { data: scanResults, error: null };
         return { data: null, error: null };
@@ -118,6 +119,7 @@ const apacheScan = (fingerprintVersion: string | null, packagedBy?: string) => (
 });
 
 beforeEach(() => {
+  ownerRead = { data: { email: "owner@shop.example" }, error: null };
   resetThreatIntelCache();
   sendEmailMock.mockReset().mockResolvedValue({ ok: true });
   nvdRoute = () => json(NVD_APACHE);
@@ -202,6 +204,14 @@ describe("runEmergingThreatCheck", () => {
       "email to owner o1 failed: Resend responded 500",
       "Slack alert for owner o1 failed: Slack responded 500",
     ]);
+  });
+
+  it("doesn't call an address it couldn't read a missing one", async () => {
+    ownerRead = { data: null, error: { message: "down" } };
+    slackStatus = 500;
+    const summary = await run();
+    expect(stamps).toEqual([]);
+    expect(summary.errors[0]).toBe("could not read the email address of owner o1: down");
   });
 
   it("stamps when one channel delivered, and reports the one that failed", async () => {
