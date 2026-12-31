@@ -111,7 +111,8 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a customer's scans, start 
   async function call(handler: NextApiHandler, user: string, body: Record<string, unknown>) {
     const { req, res } = createMocks({ method: "POST", body, headers: { authorization: `Bearer ${user}` } });
     await handler(req as never, res as never);
-    return { status: res._getStatusCode(), body: res._getJSONData() };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return { status: res._getStatusCode(), body: res._getJSONData() as any };
   }
 
   const rows = async (sql: string, values: unknown[] = []) => (await db.pool.query(sql, values)).rows;
