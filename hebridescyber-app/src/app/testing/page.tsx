@@ -98,6 +98,7 @@ function Work({ id, token, onStopped }: { id: string; token: string; onStopped: 
   const [problem, setProblem] = useState<string | null>(null);
 
   const [notice, setNotice] = useState<string | null>(null);
+  const [changes, setChanges] = useState(0);
 
   useEffect(() => {
     let current = true;
@@ -107,7 +108,7 @@ function Work({ id, token, onStopped }: { id: string; token: string; onStopped: 
     return () => {
       current = false;
     };
-  }, [id, token, notice]);
+  }, [id, token, changes]);
 
   if (!view) return problem ? <Alert variant="danger">{problem}</Alert> : null;
   const { engagement: e, scope, contacts, testingWindows, pauses, notNow } = view;
@@ -158,7 +159,7 @@ function Work({ id, token, onStopped }: { id: string; token: string; onStopped: 
         <section className="space-y-3 border-t border-cyberborder pt-4">
           <CardTitle as="h3">If it needs to wait</CardTitle>
           {notice && <Alert variant="success">{notice} Stop anything you are running by hand.</Alert>}
-          <PauseTesting engagementId={id} accessToken={token} pauses={pauses} as="tester" onDone={setNotice} />
+          <PauseTesting engagementId={id} accessToken={token} pauses={pauses} as="tester" onDone={(message) => { setNotice(message); setChanges((n) => n + 1); }} />
         </section>
       )}
       <Stop id={id} token={token} onStopped={() => onStopped(e.reference)} />
