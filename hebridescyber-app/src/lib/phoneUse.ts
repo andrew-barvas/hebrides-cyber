@@ -1,6 +1,6 @@
 // How many people use the dashboard on a phone (MB-09), for deciding on a native
 // app. Weekly totals only, counted from the sign-ins Supabase already holds
-// (count_phone_use() in migration 192): nothing is added to a page or a device.
+// (count_phone_use() in migration 193): nothing is added to a page or a device.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type PhoneWeek = {
