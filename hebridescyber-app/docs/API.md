@@ -1989,6 +1989,12 @@ Reads are limited to 600 an hour, edits to 120.
   the provider turned the details away; or `{ status: "skipped" }` for an
   account only the daily job can check. `502` means it didn't finish, and
   nothing was removed.
+- `GET|POST /api/asset-register/views` and `PATCH|DELETE
+  /api/asset-register/views/{id}`: saved views of the register, on the same
+  terms as [`/api/findings/views`](#apifindingsviews). A view is `{ name,
+  filters, columns, shared?, is_default? }`: `filters` takes the names below
+  plus `q` and `sort`, one value each, and `columns` lists those shown beside
+  the name. Also `404` while the register is off.
 - `GET /api/asset-register` returns `{ assets, nextCursor, summary, kinds, role, readOnly, kindsComplete }`.
   Filters: `kind`, `status` (default active and unknown), `criticality`,
   `environment` (or `none`), `internet_facing` (`yes`/`no`/`unknown`),

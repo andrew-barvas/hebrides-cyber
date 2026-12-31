@@ -2,7 +2,8 @@
 
 // The view picker over a list: starter views, the person's own and the team's
 // shared ones, and saving the list as it is now. Used by the exposures list
-// (threatWatch/ExposureViews.tsx) and the findings list (FindingsExplorer.tsx).
+// (threatWatch/ExposureViews.tsx), the findings list (FindingsExplorer.tsx) and
+// the asset register (assetRegister/AssetRegister.tsx).
 
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
