@@ -9,6 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
 import { loadTestResults, type TestResult } from "../engagementThreats";
+import { MAX_NOTES, NOTE_COLUMNS, toNote, type NoteRow, type NoteView } from "./notes";
 import { loadAssignees, type Assignee } from "../findingAssignments";
 import { readSnapshot, type ThreatSeverity, type ThreatSnapshot } from "./catalogue";
 import { buildChecklist, everExposed, type ChecklistItem, type ChecklistTick } from "./checklist";
@@ -86,6 +87,8 @@ export type TrackerView = {
     active: Array<{ id: string; description: string; by: string | null; at: string }>;
     canEdit: boolean;
   };
+  /** What people wrote while looking into it, oldest first. False before migration 192. */
+  notes: { available: boolean; items: NoteView[] };
   /**
    * What a security test found about this threat on this asset. For the account
    * owner only, like the test itself: empty for anyone else. Null: couldn't be read.
@@ -149,7 +152,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
   if (!data) return { ok: false, status: 404, error: "Exposure not found" };
   const row = data as TrackerDbRow;
 
-  const [facts, events, asset, risks, ticks, rechecks, people, controls, tickets] = await Promise.all([
+  const [facts, events, asset, risks, ticks, rechecks, people, controls, tickets, notes] = await Promise.all([
     loadThreatFacts(supabase, [row.threat_id]),
     supabase.from("threat_exposure_events").select(EVENT_COLUMNS).eq("exposure_id", row.id).order("id", { ascending: false }).limit(200),
     supabase.from("threat_assets").select("id, kind, asset_key").eq("id", row.asset_id).maybeSingle(),
@@ -159,6 +162,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
     loadAssignees(supabase, args.ownerId),
     supabase.from("threat_exposure_mitigations").select(MITIGATION_COLUMNS).eq("exposure_id", row.id).is("removed_at", null).order("recorded_at", { ascending: true }).limit(20),
     supabase.from("ticket_links").select("provider, issue_key, issue_url, closed_at, resolved_seen_at, first_seen_at").eq("exposure_id", row.id).order("first_seen_at", { ascending: false }).limit(1),
+    supabase.from("threat_exposure_notes").select(NOTE_COLUMNS).eq("exposure_id", row.id).order("created_at", { ascending: false }).limit(MAX_NOTES),
   ]);
   if (!facts.ok) return facts;
   if (events.error) return fail(events.error);
@@ -169,6 +173,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
   const available = !trackerError;
   if (controls.error && !isMissingSchemaError(controls.error)) return fail(controls.error);
   if (tickets.error && !isMissingSchemaError(tickets.error)) return fail(tickets.error);
+  if (notes.error && !isMissingSchemaError(notes.error)) return fail(notes.error);
   if (!people.ok) return { ok: false, status: 500, error: "could not read the team" };
 
   const threat = facts.byId.get(row.threat_id);
@@ -257,6 +262,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
         active: ((controls.data ?? []) as MitigationRow[]).map((m) => ({ id: m.id, description: m.description, by: m.recorded_by, at: m.recorded_at })),
         canEdit: !controls.error && open && args.canAct,
       },
+      notes: { available: !notes.error, items: ((notes.data ?? []) as NoteRow[]).map((n) => toNote(n, args.callerId)).reverse() },
       tests: ownTests === null ? [] : ownTests.ok ? ownTests.data : null,
       people: people.assignees,
       canAct: args.canAct,

@@ -18,6 +18,7 @@ import type { TrackerEvent, TrackerView } from "@/lib/threatWatch/tracker";
 import { MAX_ACCEPTANCE_DAYS, SELF_APPROVE_PHRASE, STATUS_LABELS, type ExposureStatus } from "@/lib/threatWatch/transitions";
 import { JUSTIFICATION_LABELS, NOT_AFFECTED_JUSTIFICATIONS, VEX_DETAIL_MAX, VEX_DETAIL_MIN, type NotAffectedJustification } from "@/lib/threatWatch/vexJustifications";
 import { cn } from "@/lib/utils";
+import { Notes } from "./Notes";
 import { SecurityTests } from "./SecurityTests";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -288,6 +289,8 @@ export function FixTracker({ token, slug, exposureId, assetLabel, onStatus, onCh
       <Ticket tracker={tracker} busy={busy} act={act} />
 
       <Mitigations tracker={tracker} ids={ids} busy={busy} name={name} open={form === "mitigation"} onOpen={(o) => setForm(o ? "mitigation" : null)} act={act} />
+
+      <Notes notes={tracker.notes} canAct={tracker.canAct} ids={ids} busy={busy} name={name} when={dayAndTime} act={act} />
 
       {tracker.checklist && (
         <fieldset className="space-y-2">

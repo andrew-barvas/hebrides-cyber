@@ -87,6 +87,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   threat_exposures: {},
   threat_exposure_events: {},
   threat_exposure_mitigations: {},
+  threat_exposure_notes: {},
   threat_risk_acceptances: {},
   threat_checklist_progress: { order: ["exposure_id", "item_position"] },
   threat_alert_routes: { order: ["owner"] },
