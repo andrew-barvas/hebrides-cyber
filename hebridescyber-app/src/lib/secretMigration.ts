@@ -17,7 +17,7 @@ export const STRING_SECRET_TARGETS: ReadonlyArray<{ table: string; fields: reado
     table: "ticket_integrations",
     fields: ["jira_api_token", "linear_api_key", "servicenow_password", "github_token", "pagerduty_routing_key", "opsgenie_api_key"],
   },
-  { table: "target_auth_credentials", fields: ["cookie_value", "basic_password", "totp_secret"] },
+  { table: "target_auth_credentials", fields: ["cookie_value", "basic_password", "totp_secret", "token_value", "oauth_client_secret"] },
   { table: "uptime_integrations", fields: ["api_key"] },
   { table: "workspace_connections", fields: ["refresh_token"] },
   { table: "engagement_secrets", fields: ["username_sealed", "secret_sealed"] },

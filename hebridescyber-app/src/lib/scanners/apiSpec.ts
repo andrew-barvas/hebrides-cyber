@@ -31,17 +31,17 @@ import {
   API_SPEC_XSS,
 } from "./remediationText";
 
-const REQUEST_TIMEOUT_MS = 10_000;
+export const REQUEST_TIMEOUT_MS = 10_000;
 
 /** Cap probes per check to keep scan time bounded. */
-const MAX_ENDPOINTS_PER_CHECK = 20;
+export const MAX_ENDPOINTS_PER_CHECK = 20;
 
 /** Endpoints listed in the stored result; endpointsTotal has the real number. */
 export const MAX_COVERAGE_ROWS = 200;
 
 // ---- Types ---------------------------------------------------------------
 
-type ApiEndpoint = {
+export type ApiEndpoint = {
   method: string;
   path: string;
   operationId?: string;
@@ -52,7 +52,7 @@ type ApiEndpoint = {
   responseProperties?: string[];
 };
 
-type OpenApiSpec = {
+export type OpenApiSpec = {
   openapi?: string;
   swagger?: string;
   paths?: Record<string, Record<string, {
@@ -209,6 +209,14 @@ const siteHost = (url: string): string | null => {
   }
 };
 
+/** The spec to check a site against: the customer's own, or one the site publishes. Null when there is neither. */
+export async function findSpec(targetUrl: string, supabaseAdmin: SupabaseClient | null, ownerId: string | null): Promise<{ spec: Record<string, unknown>; source: "stored" | "auto-discovered" } | null> {
+  const stored = supabaseAdmin && ownerId ? await loadStoredSpec(supabaseAdmin, ownerId, targetUrl) : null;
+  if (stored) return { spec: stored, source: "stored" };
+  const published = await tryAutoDiscover(targetUrl);
+  return published && { spec: published, source: "auto-discovered" };
+}
+
 /** The spec uploaded for this site, or null. Never another site's. Throws when it can't be read: that isn't "none". */
 async function loadStoredSpec(supabaseAdmin: SupabaseClient, ownerId: string, targetUrl: string): Promise<Record<string, unknown> | null> {
   const { data, error } = await supabaseAdmin
@@ -234,14 +242,14 @@ async function ask(url: string, method: SafeMethod): Promise<Response | null> {
   }
 }
 
-const FAILED_REASON = "It didn't answer, or answered with a server error.";
-const LIMIT_REASON = `We check up to ${MAX_ENDPOINTS_PER_CHECK} endpoints of this kind in one scan.`;
-const WRITES_REASON = "It changes data, so we can't check it without sending it something.";
+export const FAILED_REASON = "It didn't answer, or answered with a server error.";
+export const LIMIT_REASON = `We check up to ${MAX_ENDPOINTS_PER_CHECK} endpoints of this kind in one scan.`;
+export const WRITES_REASON = "It changes data, so we can't check it without sending it something.";
 const NO_HARMLESS_ANSWER_REASON = "It doesn't answer a harmless request, so we can't tell whether it asks for sign-in.";
 const SHARED_PATH_REASON = "Reading and writing share this address, so a harmless request only shows whether reading asks for sign-in.";
 
 /** A very large spec would store thousands of ids: name the kinds of check instead, which keeps more findings open, never fewer. */
-const compact = (ids: Set<string>): string[] => (ids.size <= MAX_COVERAGE_ROWS ? [...ids] : [...new Set([...ids].map((id) => id.split(":")[0]))]);
+export const compact = (ids: Set<string>): string[] => (ids.size <= MAX_COVERAGE_ROWS ? [...ids] : [...new Set([...ids].map((id) => id.split(":")[0]))]);
 
 function completed(endpoints: ApiEndpoint[], states: Map<ApiEndpoint, Omit<EndpointCoverage, "method" | "path">>, findings: Finding[], incomplete: Set<string>, specSource: "stored" | "auto-discovered"): ApiSpecResult {
   const coverage = endpoints.map((e) => ({ method: e.method, path: e.path, ...(states.get(e) ?? { state: "skipped" as const, reason: WRITES_REASON }) }));
@@ -262,8 +270,8 @@ const UNDOCUMENTED_METHODS = ["POST", "PUT", "DELETE"];
 // Only flag undocumented response fields if they look sensitive
 const SENSITIVE_FIELD = /^(password|secret|token|key|ssn|credit|card|cvv|private|internal|hash|salt|session|cookie|auth)/i;
 
-/** Response fields the spec doesn't mention. */
-async function excessDataFinding(ep: ApiEndpoint, res: Response): Promise<Finding | null> {
+/** Response fields the spec doesn't mention. Only their names are kept, never what is in them. */
+export async function excessDataFinding(ep: ApiEndpoint, res: Response, signedIn = false): Promise<Finding | null> {
   if (res.status !== 200 || !(res.headers.get("content-type") ?? "").includes("json")) return null;
   let body: unknown;
   try {
@@ -277,21 +285,23 @@ async function excessDataFinding(ep: ApiEndpoint, res: Response): Promise<Findin
   const documented = new Set((ep.responseProperties ?? []).map((k) => k.toLowerCase()));
   const undocumented = Object.keys(obj).filter((k) => !documented.has(k.toLowerCase()));
   const sensitive = undocumented.filter((k) => SENSITIVE_FIELD.test(k));
+  const namespace = signedIn ? "api-signed-in" : "api-spec";
+  const suffix = signedIn ? " (signed in)" : "";
   if (sensitive.length > 0) {
     return {
       severity: "high",
-      title: `Potential data leak: ${ep.method} ${ep.path}`,
+      title: `Potential data leak: ${ep.method} ${ep.path}${suffix}`,
       detail: `Response contains ${undocumented.length} field(s) not documented in the spec. Sensitive-looking undocumented fields: ${sensitive.join(", ")}. This may indicate excessive data exposure.`,
-      checkId: `api-spec.excessive-data:${ep.path}`,
+      checkId: `${namespace}.excessive-data:${ep.path}`,
       remediation: API_SPEC_EXCESSIVE_DATA,
     };
   }
   if (undocumented.length > 5) {
     return {
       severity: "low",
-      title: `Undocumented response fields: ${ep.method} ${ep.path}`,
+      title: `Undocumented response fields: ${ep.method} ${ep.path}${suffix}`,
       detail: `Response contains ${undocumented.length} field(s) not documented in the spec: ${undocumented.slice(0, 5).join(", ")} (+${undocumented.length - 5} more). Review whether these should be exposed.`,
-      checkId: `api-spec.undocumented-fields:${ep.path}`,
+      checkId: `${namespace}.undocumented-fields:${ep.path}`,
       remediation: API_SPEC_EXCESSIVE_DATA,
     };
   }
@@ -311,14 +321,10 @@ export async function checkApiSpecPassive(
   ownerId: string | null
 ): Promise<ApiSpecResult> {
   try {
-    let rawSpec = supabaseAdmin && ownerId ? await loadStoredSpec(supabaseAdmin, ownerId, targetUrl) : null;
-    let specSource: "stored" | "auto-discovered" = "stored";
-    if (!rawSpec) {
-      rawSpec = await tryAutoDiscover(targetUrl);
-      specSource = "auto-discovered";
-    }
-    if (!rawSpec) return { status: "not_configured", findings: [], endpointsTested: 0, specSource: "none" };
+    const found = await findSpec(targetUrl, supabaseAdmin, ownerId);
+    if (!found) return { status: "not_configured", findings: [], endpointsTested: 0, specSource: "none" };
 
+    const { spec: rawSpec, source: specSource } = found;
     const endpoints = parseOpenApiSpec(rawSpec);
     const findings: Finding[] = [];
     const states = new Map<ApiEndpoint, Omit<EndpointCoverage, "method" | "path">>();

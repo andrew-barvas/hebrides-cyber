@@ -107,12 +107,30 @@ input, and the injection testers, path and parameter guessing, WAF probing and
 CMS scanners don't run. Customers' own nuclei checks are paused too, and the API
 and scan reports say so ([CUSTOM-CHECKS.md](CUSTOM-CHECKS.md)).
 
-**Authenticated scanning** (Agency plan) — connect a session cookie or
-Basic Auth credential for a monitored site, and the header/cookie/CSP/CORS
-checks re-run against the logged-in page. The one thing this catches that
-nothing else can: a real session cookie with insecure flags, invisible
-until you're actually authenticated. Not a full crawl behind login, not
-access-control (IDOR) testing.
+**Authenticated scanning** (Agency plan): give a monitored site a sign-in and
+its scheduled scans also check what is behind it. On the Assets page, choose
+"Add a sign-in for scans" and pick one:
+
+| Sign-in | Use it for |
+|---|---|
+| Log in for me | A login form with a username and password, with or without a code from an authenticator app |
+| Session cookie | A cookie copied from a signed-in browser. Stops working when that session ends |
+| Username and password | Sites where the browser itself asks (Basic authentication) |
+| Access token or API key | An API. Sent as `Authorization: Bearer`, or in a header you name |
+| OAuth2 client | An API that uses client credentials. Each scan asks for a new token |
+
+Tokens and OAuth2 clients need a verified domain and an `https://` site. Use a
+test account with as little access as you can.
+
+The scan then crawls the pages that sign-in can reach. If the site has an API
+description (uploaded, or published by the site), it also reads up to 20 of the
+endpoints in it. It only sends GET requests, and leaves out endpoints that need a
+record's ID or sound like an action. The report lists each endpoint, and why any
+were left out. The sign-in is only ever sent to the site itself, and what an
+endpoint answers is never kept.
+
+If the sign-in is refused, runs out or is lost part-way, the report says so and
+earlier findings stay open. This isn't access-control (IDOR) testing.
 
 **Third-party tools.** This service uses the Nmap Security Scanner
 (https://nmap.org/) to perform its network service detection. Scheduled
@@ -420,8 +438,8 @@ management — gated behind `is_admin`, server-side.
 ### 4.4 Agency, managing multiple clients
 
 1. Add each client site as a monitored target.
-2. Optionally connect an authenticated-scan credential per site for the
-   deeper header/cookie recheck.
+2. Optionally give each site a sign-in, so scans also check the pages and API
+   endpoints behind it.
 3. Configure Slack and/or Teams webhooks so the team sees alerts where
    they already work; connect Jira or Linear so a finding becomes a
    trackable ticket with one click.
@@ -615,17 +633,17 @@ Worth stating plainly, since it shapes several design decisions above:
   reports nothing, rather than guessing — see `/what-we-check`'s
   "How we avoid false positives" section for the concrete mechanisms
   behind that rule.
-- **No deep IDOR testing, no multi-step auth (OAuth/MFA) handling.**
-  Authenticated scanning (a saved session cookie or Basic Auth credential)
+- **No deep IDOR testing, no text message, push, security key or
+  "sign in with" logins.** Authenticated scanning (a saved sign-in)
   does run a real signed-in crawl — the same page-level checks (headers,
   cookies, CSP, mixed content, SRI) across every page it can reach while
-  logged in, not just the single start page — plus a narrow check for a
+  logged in, not just the single start page — reads the site's documented API
+  endpoints with the same sign-in, and has a narrow check for a
   handful of common API paths that answer without authorisation at all.
   At the end it checks it is still signed in. If the site has signed it out, the
   report says so instead of showing a clean result.
   It does not test whether one logged-in user can reach another user's
-  specific data (classic IDOR), and it never attempts an OAuth/MFA flow
-  itself — it only ever uses a credential you've already obtained and saved.
+  specific data (classic IDOR).
   Not a substitute for a manual penetration test.
 - **No full code review.** Source code analysis of a connected repository
   (scheduled scans only) is pattern-based SAST: ~35 high-precision rules

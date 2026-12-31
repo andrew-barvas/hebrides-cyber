@@ -1,5 +1,5 @@
-// Signed-in crawl: the E-70 crawler run with the target's saved session cookie
-// or Basic Auth credential (target_auth_credentials), so pages behind the login
+// Signed-in crawl: the E-70 crawler run with the target's saved sign-in
+// (siteLogin.ts, target_auth_credentials), so pages behind the login
 // wall get the same page-level checks as public ones.
 //
 // Safety rules (docs/AUTHENTICATED-CRAWL.md):
@@ -16,19 +16,13 @@
 //   opens for us. No such page means "partial", never "checked".
 // - Results are namespaced `crawl.auth.*` so signed-in and anonymous findings
 //   never merge or resolve each other.
-import { CRAWL_LIMITS, CRAWLER_USER_AGENT, checkCrawl, isSameSite, normaliseUrl, signInSigns, type CrawledPage, type CrawlResult, type SignInSigns } from "./crawler";
+import { CRAWL_LIMITS, CRAWLER_USER_AGENT, checkCrawl, isSameSite, keptEncrypted, normaliseUrl, signInSigns, type CrawledPage, type CrawlResult, type SignInSigns } from "./crawler";
 import { isNoAnswer } from "./httpProbe";
 import { buildCrawlFindings } from "./crawlFindings";
 import type { Finding } from "./index";
-
-export type CrawlCredential = { type: "cookie"; cookieValue: string } | { type: "basic"; username: string; password: string };
+import { credentialHeaders, type AuthCredential } from "./siteLogin";
 
 const LOGIN_PATH_RE = /\/(?:log-?in|sign-?in|sso|auth(?:enticate)?|session|account\/login)(?:[/.?]|$)/i;
-
-export function credentialHeaders(credential: CrawlCredential): Record<string, string> {
-  if (credential.type === "cookie") return { Cookie: credential.cookieValue };
-  return { Authorization: `Basic ${Buffer.from(`${credential.username}:${credential.password}`).toString("base64")}` };
-}
 
 /** Did the start request end on a login page it did not ask for? */
 export function landedOnLoginWall(requested: string, finalUrl: string): boolean {
@@ -38,13 +32,32 @@ export function landedOnLoginWall(requested: string, finalUrl: string): boolean 
 }
 
 const NOT_ACCEPTED = "The saved credential was not accepted";
-const RECONNECT = "Reconnect it in Account settings.";
+const RECONNECT = "Save it again on the Assets page.";
 
 /** Did we end up signed out: refused, on a login page, or sent to sign in on another site? */
 export function refusedUs(requested: string, res: Response): boolean {
   if (res.status === 401 || res.status === 403) return true;
+  // Only a redirect that leaves the site, or never ends, gets this far (openSignedIn).
+  if (res.status >= 300 && res.status < 400 && res.headers.has("location")) return true;
   // A response made without a request (in tests) has no address to judge.
   return res.url !== "" && (!isSameSite(new URL(res.url), new URL(requested)) || landedOnLoginWall(requested, res.url));
+}
+
+/** The start page with the sign-in. Redirects are followed by hand: left to fetch, a key in a header of its own would go along to another site. */
+export async function openSignedIn(targetUrl: string, headers: Record<string, string>, timeoutMs: number): Promise<Response> {
+  const asked = new URL(targetUrl);
+  const signal = AbortSignal.timeout(timeoutMs);
+  let url = asked;
+  for (let hop = 0; ; hop++) {
+    const res = await fetch(url.href, { headers, redirect: "manual", signal });
+    const location = res.headers.get("location");
+    if (res.status < 300 || res.status >= 400 || !location || hop >= CRAWL_LIMITS.maxRedirects) return res;
+    const next = normaliseUrl(location, url.href);
+    // Off the site: the caller reads this redirect as being turned away.
+    if (!next || !isSameSite(next, asked)) return res;
+    await res.body?.cancel();
+    url = keptEncrypted(next, asked);
+  }
 }
 
 /** What a visitor sees at an address. `refused`: sent to sign in, or turned away. */
@@ -64,7 +77,7 @@ async function look(address: string, headers: Record<string, string>): Promise<V
         const next = normaliseUrl(location, url.href);
         if (!next) return null;
         if (!isSameSite(next, asked) || landedOnLoginWall(asked.href, next.href)) return { refused: true, form: false, signOut: false };
-        url = next;
+        url = keptEncrypted(next, asked);
         continue;
       }
       // Only pages that opened for us are asked for, so "not found" is a site hiding a private one.
@@ -109,7 +122,7 @@ async function stillSignedIn(pages: CrawledPage[], headers: Record<string, strin
   return "unknown";
 }
 
-export async function checkAuthenticatedCrawl(targetUrl: string, credential: CrawlCredential, options: { maxPages?: number; budgetMs?: number } = {}): Promise<CrawlResult> {
+export async function checkAuthenticatedCrawl(targetUrl: string, credential: AuthCredential, options: { maxPages?: number; budgetMs?: number } = {}): Promise<CrawlResult> {
   const headers = credentialHeaders(credential);
   const crawl = await checkCrawl(targetUrl, { ...options, credentialHeaders: headers });
   if (crawl.status === "error") {

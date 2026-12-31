@@ -11,7 +11,8 @@ import { SEVERITY_META, ScoreGauge, FindingCard, CheckRow, ComplianceSummary, Cr
 import { viewTriageFrom } from "@/components/FindingTriage";
 import type { TriageRecord } from "@/lib/findingTriage";
 import ShareLinks from "@/components/ShareLinks";
-import { ApiCoverageSection } from "@/components/ApiCoverageSection";
+import { ApiCoverageSection, SignedInApiSection } from "@/components/ApiCoverageSection";
+import type { ApiSignedInResult } from "@/lib/scanners/apiSignedIn";
 import type { ApiSpecResult } from "@/lib/scanners/apiSpec";
 import EstateScreenshots from "@/components/EstateScreenshots";
 import SecurityProfileToggle from "@/components/SecurityProfileToggle";
@@ -227,6 +228,7 @@ type ScanResult = {
     /** Only the fields the report reads (playwright.ts). */
     playwright?: { finalUrl?: string; screenshot?: unknown; siteHealth?: SiteHealth };
     crawl?: unknown;
+    extended?: { apiSignedIn?: ApiSignedInResult };
     findings?: Finding[];
     /** Threat Watch snapshot (threatWatch/scanSnapshot.ts); read with readScanThreatWatch. */
     threat_watch?: unknown;
@@ -879,6 +881,7 @@ export default function ScanDetailPage() {
           <SignedInCrawlSection status={signedInCrawlStatus(result.results)} />
 
           <ApiCoverageSection result={result.results?.apiSpec} />
+          <SignedInApiSection result={result.results?.extended?.apiSignedIn} />
 
           {/* Fix Wizard — one finding at a time, easiest-first */}
           {wizardMode && (

@@ -253,6 +253,7 @@ const FIX_DIFFICULTY_MAP: Record<string, FixDifficulty> = {
   "api-spec.schema-violation": "easy",  // add server-side request validation
   "api-spec.excessive-data": "easy",    // use a serialisation layer / DTO to control response fields
   "api-spec.undocumented-fields": "easy",
+  "api-signed-in.shared-cache": "easy", // one response header
   "api-spec.sqli": "hard",             // parameterised queries + full audit of query construction
   "api-spec.xss": "hard",              // output encoding + CSP, can touch many templates
   "api-spec.sqli-path": "hard",
@@ -320,7 +321,8 @@ function baseCheckId(checkId: string): string {
   const base = idx === -1 ? checkId : checkId.slice(0, idx);
   // crawl.auth.* (signed-in crawl) and katana.* (katana-found pages) are copies
   // of crawl.*: same fix, same mapping.
-  return base.replace(/^(?:crawl\.auth|katana)\./, "crawl.");
+  // Undocumented fields are the same problem signed in as signed out.
+  return base.replace(/^(?:crawl\.auth|katana)\./, "crawl.").replace(/^api-signed-in\.(?=excessive-data|undocumented-fields)/, "api-spec.");
 }
 
 /** Returns undefined (not a guess) when the checkId is unmapped — see module header. */
