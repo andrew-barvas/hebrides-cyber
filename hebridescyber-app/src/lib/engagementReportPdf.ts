@@ -331,7 +331,9 @@ ${STYLE}</head>
 
 /** The owner's Agency branding, when their plan grants it and they've set a logo or name. */
 export async function loadReportBranding(admin: SupabaseClient, owner: string): Promise<ReportBranding | undefined> {
-  const { data } = await admin.from("subscriptions").select("plan, status, brand_logo_url, brand_name").eq("owner", owner).maybeSingle();
+  const { data, error } = await admin.from("subscriptions").select("plan, status, brand_logo_url, brand_name").eq("owner", owner).maybeSingle();
+  // An agency's client must never be handed a report that has lost its branding.
+  if (error) throw new Error(`could not read the report branding: ${error.message}`);
   const sub = data as { plan: string | null; status: string | null; brand_logo_url: string | null; brand_name: string | null } | null;
   if (!sub || !subscriptionGrants(sub, "agency") || !(sub.brand_logo_url || sub.brand_name)) return undefined;
   return { logoUrl: sub.brand_logo_url ?? undefined, name: sub.brand_name ?? undefined };

@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import HomePage from "./page";
+import HomePage, { metadata as homeMetadata } from "./page";
 import ServicesPage from "./services/page";
 import { metadata } from "./layout";
 import manifest from "./manifest";
@@ -12,6 +12,10 @@ vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: null }));
 const textOf = (page: React.ReactElement) => render(page).container.textContent ?? "";
 
 describe("homepage", () => {
+  it("names its own address, so copies with tracking codes count as one page, and keeps the feed", () => {
+    expect(homeMetadata.alternates).toEqual({ canonical: "/", types: { "application/rss+xml": "/feed.xml" } });
+  });
+
   it("offers the free check at the top and the bottom, each with its own labelled box", () => {
     render(<HomePage />);
     const boxes = screen.getAllByLabelText("Your website address");

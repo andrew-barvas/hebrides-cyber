@@ -70,10 +70,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const rows = (plans ?? []) as PlanRow[];
     const out = [];
     for (const plan of rows) {
-      const { data: items } = await supabaseAdmin
+      const { data: items, error: itemsError } = await supabaseAdmin
         .from("fix_plan_items")
         .select("check_id, position, severity, title, remediation, client_done_at, client_note")
         .eq("plan_id", plan.id);
+      if (itemsError) return respondInternalError(res, "fix-plans", itemsError);
       const list = (items ?? []) as PlanItemRow[];
       const resolved = await loadResolutions(supabaseAdmin, plan.owner, plan.target_host, list.map((i) => i.check_id));
       const view = buildPublicPlan(plan, list, resolved);

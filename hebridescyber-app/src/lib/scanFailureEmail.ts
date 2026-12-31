@@ -31,8 +31,11 @@ export async function notifyScanFailed(supabase: SupabaseClient, jobId: string, 
     const quiet = await staysQuiet(supabase, failed);
     // Every failure, whatever the email switch says: a webhook has its own subscription.
     if (!quiet) await queueScanFailed(supabase, failed);
+    // Who to email is read before the job is claimed: found out afterwards, a
+    // failed read would leave it marked as told with nobody told.
+    const to = quiet ? null : await emailFor(supabase, failed.owner);
 
-    const { data } = await supabase
+    const { data, error: claimError } = await supabase
       .from("scan_jobs")
       .update({ failure_notified_at: new Date().toISOString() })
       .eq("id", jobId)
@@ -40,18 +43,13 @@ export async function notifyScanFailed(supabase: SupabaseClient, jobId: string, 
       .is("failure_notified_at", null)
       .not("failure_code", "is", null)
       .select(COLUMNS);
+    if (claimError) throw new Error(claimError.message);
     const job = ((data ?? []) as FailedJob[])[0];
-    if (!job || quiet) return false;
-
-    const { data: sub } = await supabase.from("subscriptions").select("notify_email").eq("owner", job.owner).maybeSingle();
-    if (sub?.notify_email === false) return false;
-    if (await alreadyTold(supabase, job)) return false;
-    const { data: user } = await supabase.from("users").select("email").eq("id", job.owner).maybeSingle();
-    if (!user?.email) return false;
+    if (!job || !to || (await alreadyTold(supabase, job))) return false;
 
     const message = buildScanFailedEmail(job, siteUrl);
     await recordNotice(supabase, { owner: job.owner, kind: "scan-failed", title: message.subject, path: job.scan_id ? `/dashboard/scans/${job.scan_id}` : "/dashboard/scans" });
-    const result = await sendEmail({ to: user.email as string, ...message });
+    const result = await sendEmail({ to, ...message });
     if (result.ok) await supabase.from("scan_jobs").update({ failure_emailed_at: new Date().toISOString() }).eq("id", job.id);
     else console.error(`[scanFailureEmail] job ${job.id}: the email was not accepted`);
     return result.ok;
@@ -59,6 +57,16 @@ export async function notifyScanFailed(supabase: SupabaseClient, jobId: string, 
     console.error(`[scanFailureEmail] job ${jobId}: could not send the failure email`);
     return false;
   }
+}
+
+/** Null when they switched these emails off or have no address. Throws when it can't tell. */
+async function emailFor(supabase: SupabaseClient, owner: string): Promise<string | null> {
+  const { data: sub, error: subError } = await supabase.from("subscriptions").select("notify_email").eq("owner", owner).maybeSingle();
+  if (subError) throw new Error(subError.message);
+  if (sub?.notify_email === false) return null;
+  const { data: user, error: userError } = await supabase.from("users").select("email").eq("id", owner).maybeSingle();
+  if (userError) throw new Error(userError.message);
+  return (user?.email as string | null | undefined) ?? null;
 }
 
 /** Failures nobody is told about. Throws when it can't tell, which leaves the job for the next sweep. */
@@ -94,7 +102,9 @@ async function alreadyTold(supabase: SupabaseClient, job: FailedJob): Promise<bo
 
 /** Failures recorded without an email: those reset_stale_scan_jobs() gave up on, or a worker that died in between. */
 export async function sweepScanFailures(supabase: SupabaseClient, siteUrl: string): Promise<number> {
-  const { data } = await supabase.from("scan_jobs").select("id").eq("status", "failed").not("failure_code", "is", null).is("failure_notified_at", null).limit(50);
+  const { data, error } = await supabase.from("scan_jobs").select("id").eq("status", "failed").not("failure_code", "is", null).is("failure_notified_at", null).limit(50);
+  // The worker calls this before it scans, so it carries on; the next run sweeps again.
+  if (error) console.error("[scanFailureEmail] could not look for failed scans nobody was told about:", error.message);
   let sent = 0;
   for (const { id } of (data ?? []) as Array<{ id: string }>) if (await notifyScanFailed(supabase, id, siteUrl)) sent++;
   return sent;
