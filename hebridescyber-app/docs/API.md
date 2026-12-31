@@ -970,7 +970,7 @@ Files attached to one finding: pictures, PDFs and plain text (`.txt`, `.log`,
 - `account` works as for comments: any team member can read, the admin and
   developer roles can add.
 - Audited as `finding.file_added` / `finding.file_deleted`, without the name.
-  Before migration 190 `GET` returns `available: false` and writes answer `503`.
+  Before migration 191 `GET` returns `available: false` and writes answer `503`.
 
 ### `GET /api/findings/history`
 

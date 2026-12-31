@@ -1,4 +1,4 @@
-// Files attached to a finding (migration 190, docs/FINDING-WORKFLOW.md). Keyed
+// Files attached to a finding (migration 191, docs/FINDING-WORKFLOW.md). Keyed
 // like a comment: (owner, site, checkId), so they hold across scans.
 //
 // Stored like the pictures on a penetration test (engagementScreenshots.ts):
