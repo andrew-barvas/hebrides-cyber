@@ -20,8 +20,8 @@ const server = createServer((req, res) => {
   heard.push(performance.now());
   const url = new URL(req.url ?? "/", "http://x");
   res.setHeader("content-type", "text/html");
-  // Something to try inputs on, and pages to follow.
-  res.end(`<html><body>${url.searchParams.get("q") ?? ""}<form action="/search"><input name="q"></form>${Array.from({ length: 40 }, (_, i) => `<a href="/p${i}?id=${i}">p</a>`).join("")}</body></html>`);
+  // Something to try inputs on, and pages to follow. Encoded: only the count matters here.
+  res.end(`<html><body>${encodeURIComponent(url.searchParams.get("q") ?? "")}<form action="/search"><input name="q"></form>${Array.from({ length: 40 }, (_, i) => `<a href="/p${i}?id=${i}">p</a>`).join("")}</body></html>`);
 });
 let site = "";
 let dir = "";

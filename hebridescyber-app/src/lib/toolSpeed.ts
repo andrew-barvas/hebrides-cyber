@@ -29,8 +29,9 @@ function slower(args: Args, name: string, perSecond: number): string[] {
 
 /** Each program we know of. One that isn't `measured` is left out of a run with a limit. */
 export const PROGRAMS: Readonly<Record<string, Program>> = {
-  // 3.2.4 went one over the number it was given, and kept to the limit when asked for
-  // less. The workers install a later version (docker/scan-tools.sh), so it waits for that one.
+  // 3.2.4 went over the number it was given. Asked for less it kept to 2, 5 and 20, but sent
+  // 54 at a limit of 50. So it stays off until the version the workers install
+  // (docker/scan-tools.sh) is measured keeping to every limit.
   dalfox: { checks: ["dalfox"], hold: (args, n) => slower(args, "--rate-limit", n - Math.max(1, Math.ceil(n / 10))), slowest: 2 },
   nuclei: { checks: ["nuclei"], hold: (args, n) => slower(args, "-rl", n) },
   katana: { checks: ["katana"], hold: (args, n) => slower(args, "-rl", n) },
