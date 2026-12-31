@@ -5,6 +5,7 @@
 //
 // Adding a field to a response means adding it here: the tests fail on a field
 // the contract doesn't name.
+import { ACTIVITY_AREAS, type ActivityArea } from "../activityAreas";
 import { z } from "zod";
 import { SUMMARY_SECTIONS } from "../apiSummary";
 import { COVERAGE_STATUSES } from "../engagementCoverage";
@@ -73,6 +74,26 @@ export const siteListSchema = z.object({ sites: z.array(siteSchema), count: z.nu
 export const siteAddedSchema = z.object({
   added: z.boolean().describe("false when it was already monitored."),
   site: siteSchema.describe("www.example.com and example.com count as one site, so this can be the other one."),
+});
+
+export const activityListSchema = z.object({
+  events: z.array(
+    z.object({
+      id: z.string().describe("The same event always has the same id."),
+      created_at: time,
+      action: z.string().describe("A fixed word, such as api_key.created. New ones are added as the product grows."),
+      area: z.enum(Object.keys(ACTIVITY_AREAS) as [ActivityArea, ...ActivityArea[]]),
+      what: z.string().describe("What happened, in words. The wording can change: match on action."),
+      who: z.string().describe("Who did it, in words: an email address, or Hebrides Cyber when it was us."),
+      actor: z.string().nullable().describe("The person's id. null when it was us, automatic or someone with a link."),
+      actor_email: z.string().nullable(),
+      resource_type: z.string().nullable(),
+      resource_id: z.string().nullable(),
+      metadata: z.record(z.string(), z.unknown()).nullable().describe("Details, which differ by action."),
+    })
+  ),
+  next_cursor: z.string().nullable().describe("Keep it, and send it next time to get only what's new. null when there's nothing yet: send the same request again."),
+  has_more: z.boolean().describe("true when there's more to collect now. false when you're up to date."),
 });
 
 export const deviceListSchema = z.object({
@@ -260,6 +281,7 @@ const engagementFields = {
   created_at: time,
   closed_at: time.nullable(),
   aborted_at: time.nullable(),
+  paused: z.boolean().describe("Testing is held until whoever paused it restarts it. Always false once testing is over."),
   report_published_at: time.nullable().describe("null until the report is published."),
   findings: z.object({ total: count, open: count.describe("Not yet shown fixed by a retest, or seen again since."), critical: count, high: count, medium: count, low: count, info: count }).describe("Confirmed findings only."),
 };
@@ -285,11 +307,12 @@ export const engagementFindingsSchema = z.object({
       severity,
       cvss: z.object({ version: z.enum(["3.1", "4.0"]), score: z.number(), vector: z.string() }).nullable().describe("null when it wasn't scored."),
       area: z.object({ id: z.string(), name: z.string() }).nullable().describe("The test area it belongs to."),
+      cves: z.array(z.string()).describe("CVE ids the finding is about. Often empty: most findings have none."),
       status: z.enum(["open", "fixed"]).describe("fixed only when a retest showed it and no scan has seen it since."),
       fix_by: z.string().nullable().describe("The date agreed for fixing it. A date only suggested isn't given."),
       found_at: time,
       remediation: z.string(),
-      retest: z.object({ status: z.enum(["not_retested", "fixed", "still_present"]), tested_at: time.nullable() }),
+      retest: z.object({ status: z.enum(["not_retested", "fixed", "partly_fixed", "still_present", "could_not_retest"]).describe("Only fixed means fixed. could_not_retest says nothing about the flaw."), tested_at: time.nullable() }),
     }),
   ),
   next_cursor: z.string().nullable(),

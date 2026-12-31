@@ -243,7 +243,7 @@ jobs:
           echo "ZAP_API_KEY=$ZAP_KEY" >> "$GITHUB_ENV"
           echo "ZAP_API_URL=http://localhost:8090" >> "$GITHUB_ENV"
           docker run -d --name zap --network host \
-            ghcr.io/zaproxy/zaproxy@sha256:030d3df57735dacbb83464854758e674dd9ad01d79d12a129a8e58b1fd384238 \
+            ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
             zap.sh -daemon -host 0.0.0.0 -port 8090 \
             -config api.key="$ZAP_KEY" \
             -config api.addrs.addr.name=.* \
@@ -277,6 +277,7 @@ jobs:
           src/worker/tools/nmap.integration.test.ts
           src/worker/tools/arjun.integration.test.ts
           src/worker/tools/zap.integration.test.ts
+          src/worker/tools/speedLimit.integration.test.ts
           src/lib/scanners/deepTls.integration.test.ts
 
       - name: Stop ZAP daemon

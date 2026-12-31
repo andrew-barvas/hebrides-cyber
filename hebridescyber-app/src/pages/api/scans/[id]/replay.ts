@@ -66,7 +66,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const scanId = req.query.id as string;
-  const { data: scan } = await supabaseAdmin.from("scans").select("id, owner, target_url").eq("id", scanId).maybeSingle();
+  const { data: scan, error: scanError } = await supabaseAdmin.from("scans").select("id, owner, target_url").eq("id", scanId).maybeSingle();
+  if (scanError) return respondInternalError(res, "scans/[id]/replay", scanError);
   if (!scan) return res.status(404).json({ error: "Scan not found" });
   const isOwner = scan.owner === caller.ownerId;
   if (!isOwner && !(await callerCanActFor(supabaseAdmin, caller.ownerId, scan.owner))) {
@@ -99,12 +100,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(403).json({ error: await refusalText(supabaseAdmin, actingOwnerId, scan.target_url, "Domain ownership verification is no longer on file for this target.") });
   }
 
-  const { data: target } = await supabaseAdmin
+  const { data: target, error: targetError } = await supabaseAdmin
     .from("monitored_targets")
     .select("scan_profile")
     .eq("owner", actingOwnerId)
     .eq("target_url", scan.target_url)
     .maybeSingle();
+  if (targetError) return respondInternalError(res, "scans/[id]/replay", targetError, { publicMessage: "Could not read this site's settings, so no scan was started. Try again." });
   const scanProfile = target?.scan_profile ?? "safe";
 
   const { data: newScan, error: insertError } = await supabaseAdmin

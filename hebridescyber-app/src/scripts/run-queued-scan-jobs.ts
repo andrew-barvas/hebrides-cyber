@@ -35,6 +35,9 @@ import { isMissingSchemaError } from "../lib/dbErrors";
 import { planGate, profileAllowedForPlan } from "../lib/planAccess";
 import { logAuditEvent } from "../lib/audit";
 import { activeToolsRefusal, auditActiveToolsRefusal, auditOffensiveGate, describeRefusal, evaluateOffensiveGate, isEngagementRefusal } from "../lib/offensiveGate";
+import { limitedTestOn } from "../lib/limitedTest";
+import { readAllRows } from "../lib/pagedRead";
+import { scopeHostFromUrl } from "../lib/exploitability/scope/scopeGuard";
 import { runActiveScan, runOffensiveScan } from "../lib/offensiveWatchdog";
 import { enablesOffensiveTools, toolsSendTestInput, usesActiveTools } from "../lib/scanProfiles";
 import type { ScanProfile, ExtendedToolName } from "../lib/scanProfiles";
@@ -362,6 +365,30 @@ async function runFindingRecheck(supabaseAdmin: SupabaseClient, job: QueuedJob, 
   return true;
 }
 
+/** How long a run waits before it looks again for one it can't run beside. */
+const ANOTHER_RUN_WAIT_MS = 5 * 60_000;
+
+/** Whether an earlier-claimed job of this account is on a system in the same test, when that test has a speed limit. */
+async function mustWaitForAnotherRun(supabaseAdmin: SupabaseClient, job: QueuedJob, now: Date): Promise<boolean | "error"> {
+  const read = await limitedTestOn(supabaseAdmin, job.owner, scopeHostFromUrl(job.target_url) ?? "", now);
+  const test = read.ok ? read.test : null;
+  if (read.ok && !test) return false;
+  const jobs = await readAllRows<{ id: string; target_url: string; claimed_at: string | null }>(() => supabaseAdmin.from("scan_jobs").select("id, target_url, claimed_at").eq("owner", job.owner).eq("status", "running"));
+  if (!jobs.ok) return "error";
+  const running = jobs.rows;
+  // The limit can't be read. Alone, there is nothing to run beside, and a run that
+  // sends test input is stopped by its own check of the limit (offensiveWatchdog.ts).
+  if (!test) return running.some((r) => r.id !== job.id) ? "error" : false;
+  const place = (r: { id: string; claimed_at: string | null }) => [Date.parse(r.claimed_at ?? "") || 0, r.id] as const;
+  const mine = running.find((r) => r.id === job.id);
+  if (!mine) return "error";
+  const [myTime, myId] = place(mine);
+  return running.some((r) => {
+    const [time, id] = place(r);
+    return r.id !== job.id && test.hosts.includes(scopeHostFromUrl(r.target_url) ?? "") && (time < myTime || (time === myTime && id < myId));
+  });
+}
+
 /** Exported for tests. */
 export async function runOne(
   supabaseAdmin: SupabaseClient,
@@ -432,6 +459,21 @@ export async function runOne(
       console.log(`${logPrefix({ id: job.id, scan_id: scanId })} skipped — already completed`);
       return true;
     }
+  }
+
+  // In a test with a speed limit, two runs at once would each keep to it and
+  // together go over. The one claimed first carries on; this one waits its turn.
+  const wait = await mustWaitForAnotherRun(supabaseAdmin, job, new Date((options.now ?? Date.now)()));
+  if (wait === "error") {
+    await failJob("Could not read whether another scan is testing the same systems.", true, { temporary: true, code: "temporary" });
+    return false;
+  }
+  if (wait) {
+    const at = (options.now ?? Date.now)() + ANOTHER_RUN_WAIT_MS;
+    await saveForSure("the job's place in the queue", () => supabaseAdmin.from("scan_jobs").update({ status: "pending", run_after: new Date(at).toISOString(), claimed_at: null, claimed_by: null }).eq("id", job.id));
+    console.log(`${logPrefix(job)} put back: another scan is testing the same systems, one at a time`);
+    options.onRetry?.(at);
+    return false;
   }
 
   let recheckIds: string[] | null;

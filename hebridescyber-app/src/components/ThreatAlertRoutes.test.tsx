@@ -13,6 +13,7 @@ const settings = (plan: Partial<Record<"email" | "chat" | "webhooks" | "siem" | 
   extra_recipients: [],
   escalate_first_hours: 24,
   escalate_second_hours: 168,
+  email_responsible: false,
   team: [{ user_id: MEMBER, email: "sam@example.com", role: "admin" }],
   plan: { email: true, chat: true, webhooks: true, siem: false, escalation: true, ...plan },
 });
@@ -45,6 +46,7 @@ describe("ThreatAlertRoutes", () => {
 
     fireEvent.click(screen.getByLabelText("Possibly exposed: Slack"));
     fireEvent.click(screen.getByLabelText(/sam@example\.com/));
+    fireEvent.click(screen.getByLabelText(/Also email the person responsible/));
     fireEvent.change(screen.getByLabelText(/Escalate if still open and unassigned/), { target: { value: "12" } });
     fireEvent.change(screen.getByLabelText(/Escalate again/), { target: { value: "96" } });
     fireEvent.click(screen.getByRole("button", { name: "Save alert routes" }));
@@ -53,7 +55,7 @@ describe("ThreatAlertRoutes", () => {
     const put = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PUT")!;
     const body = JSON.parse(String((put[1] as RequestInit).body));
     expect(body.channels.possibly.slack).toBe(!DEFAULT_ROUTING.possibly.slack);
-    expect(body).toMatchObject({ extra_recipients: [MEMBER], escalate_first_hours: 12, escalate_second_hours: 96 });
+    expect(body).toMatchObject({ extra_recipients: [MEMBER], escalate_first_hours: 12, escalate_second_hours: 96, email_responsible: true });
   });
 
   it("hides team recipients and escalation on Basic", async () => {

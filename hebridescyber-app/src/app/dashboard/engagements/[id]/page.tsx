@@ -26,7 +26,10 @@ import { readinessOpen } from "@/lib/engagementReadiness";
 import type { EngagementView } from "@/lib/engagements";
 import EngagementProgressSection from "./EngagementProgressSection";
 import EngagementComparisonSection from "./EngagementComparisonSection";
+import { PauseTesting } from "@/components/engagements/PauseTesting";
+import { isTestable, pausesOn } from "@/lib/engagementPauseRules";
 import { ScopeRequests } from "@/components/engagements/ScopeRequests";
+import { SpeedLimit } from "@/components/engagements/SpeedLimit";
 import { TakeSystemOut } from "@/components/engagements/TakeSystemOut";
 import EngagementFollowUpSection from "./EngagementFollowUpSection";
 import EngagementHandlingSection from "./EngagementHandlingSection";
@@ -144,7 +147,7 @@ export default function EngagementStatusPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Stop testing</CardTitle>
+            <CardTitle>{isTestable(engagement.state) ? "Pause or stop testing" : "Stop testing"}</CardTitle>
           </CardHeader>
           <CardDescription>
             {canStop(engagement.state)
@@ -153,6 +156,21 @@ export default function EngagementStatusPage() {
                 ? "This engagement can no longer run any test, except a retest you ask for. You can cancel one of those at any time before it is done."
                 : "This engagement can no longer run any test."}
           </CardDescription>
+          {accessToken && isTestable(engagement.state) && (
+            <div className="mt-4 border-b border-cyberborder pb-4">
+              <p className="mb-3 text-sm text-cybermuted">Need it to wait for a while instead? Pause it, and restart it when you&apos;re ready.</p>
+              <PauseTesting
+                engagementId={engagement.id}
+                accessToken={accessToken}
+                pauses={pausesOn(engagement)}
+                as="customer"
+                onDone={async (message) => {
+                  setNotice(message);
+                  await load();
+                }}
+              />
+            </div>
+          )}
           {canStop(engagement.state) && (
             <div className="mt-4 space-y-3">
               {!confirmingStop ? (
@@ -223,7 +241,7 @@ export default function EngagementStatusPage() {
           <CardHeader>
             <div>
               <CardTitle as="h2">Messages and alerts</CardTitle>
-              <CardDescription>Talk to the people testing your systems. We email you when testing starts or stops, when we confirm a critical finding, and when your report is ready. If something looks wrong now, use the stop button.</CardDescription>
+              <CardDescription>Talk to the people testing your systems. We email you when testing starts, pauses or stops, when we confirm a critical finding, and when your report is ready. If something looks wrong now, use the stop button.</CardDescription>
             </div>
           </CardHeader>
           <MessageThread key={`${engagement.state}-${reportPublished}`} engagementId={engagement.id} accessToken={accessToken} />
@@ -261,6 +279,22 @@ export default function EngagementStatusPage() {
           <p className="text-sm text-cybermuted">Testing may run at any time inside the window.</p>
         )}
       </section>
+
+      {accessToken && (
+        <section className="mt-6 space-y-2">
+          <h2 className="text-lg font-semibold">How fast testing may go</h2>
+          <SpeedLimit
+            engagementId={engagement.id}
+            state={engagement.state}
+            perSecond={engagement.max_requests_per_second ?? null}
+            accessToken={accessToken}
+            onDone={async (message) => {
+              setNotice(message);
+              await load();
+            }}
+          />
+        </section>
+      )}
 
       <section className="mt-6 space-y-2">
         <h2 className="text-lg font-semibold">In scope</h2>

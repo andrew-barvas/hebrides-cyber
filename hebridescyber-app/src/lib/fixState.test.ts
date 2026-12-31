@@ -54,6 +54,13 @@ describe("testFixState", () => {
     expect(testFixState({ ...failed, retestedAt: "2026-12-11T00:00:00Z", work: work("fixed") })).toBe("in_progress");
     expect(testFixState({ ...failed, retestedAt: "2026-12-09T00:00:00Z", work: work("fixed") })).toBe("fixed_unchecked");
   });
+  it("treats partly fixed as still there, and one that couldn't be retested as no answer", () => {
+    const later = { retestedAt: "2026-12-11T00:00:00Z", assigned: true };
+    expect(testFixState({ ...later, retest: "partly_fixed", work: work("fixed") })).toBe("in_progress");
+    expect(testFixState({ ...later, retest: "partly_fixed", work: null })).toBe("assigned");
+    expect(testFixState({ ...later, retest: "could_not_retest", work: work("fixed") })).toBe("fixed_unchecked");
+    expect(testFixState({ ...later, retest: "could_not_retest", work: null })).toBe("assigned");
+  });
   it("otherwise follows the person working on it", () => {
     const base = { retest: "not_retested" as const, retestedAt: null };
     expect(testFixState({ ...base, work: null, assigned: false })).toBe("open");

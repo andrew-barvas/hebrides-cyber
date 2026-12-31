@@ -6,6 +6,7 @@
 // same stats the component needs, so the component no longer needs DB access.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { respondInternalError } from "@/lib/apiError";
 import { planGate } from "@/lib/planAccess";
 
 type PartnerPortalStats = {
@@ -32,11 +33,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(403).json({ error: "Partner portal requires an Agency subscription" });
   }
 
-  const { data: sub } = await supabaseAdmin
+  const { data: sub, error: brandError } = await supabaseAdmin
     .from("subscriptions")
     .select("brand_logo_url, brand_name")
     .eq("owner", caller.ownerId)
     .maybeSingle();
+  if (brandError) return respondInternalError(res, "account/partner-portal", brandError);
   const brandName = (sub?.brand_name as string | null) ?? null;
   const brandLogoUrl = (sub?.brand_logo_url as string | null) ?? null;
 
@@ -52,6 +54,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .eq("status", "completed"),
   ]);
 
+  const countError = targetsRes.error ?? scansRes.error;
+  if (countError) return respondInternalError(res, "account/partner-portal", countError);
+
   const monitoredTargetCount = targetsRes.count ?? 0;
   const totalScans = scansRes.count ?? 0;
 
@@ -59,12 +64,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   let avgScore: number | null = null;
 
   if (totalScans > 0) {
-    const { data: scoreData } = await supabaseAdmin
+    const { data: scoreData, error: scoreError } = await supabaseAdmin
       .from("scan_results")
       .select("score, scan_id, scans!inner(owner)")
       .eq("scans.owner", caller.ownerId)
       .order("created_at", { ascending: false })
       .limit(20);
+    if (scoreError) return respondInternalError(res, "account/partner-portal", scoreError);
 
     if (scoreData && scoreData.length > 0) {
       const scores = (scoreData as Array<{ score: number | null }>)

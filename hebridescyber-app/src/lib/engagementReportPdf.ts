@@ -8,6 +8,8 @@
 // The report prints only what the analyst kept: what was found, the evidence,
 // why it matters and how to fix it. It never carries a payload or the steps to
 // exploit anything.
+import { checkName } from "./checkGaps";
+import { speedText } from "./speedLimit";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EngagementRow } from "./engagements";
 import { escapeHtml, REPORT_MUTED, REPORT_TEXT, safeLogoUrl, type ReportBranding } from "./executiveReport";
@@ -20,7 +22,8 @@ import { RESPONSE_LABEL, describeMinutes, summariseDefence } from "./engagementD
 import { loadActivity, loadCoverageWithTests, type ActivityEntry } from "./engagementProgress";
 import { loadRetests } from "./engagementRetests";
 import { withControls, type ControlRef } from "./engagementControls";
-import { BAND_LABEL, OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, controlsByFramework } from "./engagementReportRules";
+import { withCves } from "./engagementThreats";
+import { BAND_LABEL, OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, TEST_METHOD, TEST_METHOD_TITLE, controlsByFramework } from "./engagementReportRules";
 import { SCOPE_CHANGE_LABEL, loadScopeChanges, type ScopeChange } from "./engagementScopeChanges";
 import { openScreenshot, reportScreenshots, type Screenshot } from "./engagementScreenshots";
 
@@ -50,6 +53,7 @@ export type EngagementPdfItem = {
   cvss_vector?: string | null;
   /** Related controls (engagementControls.ts). Empty unless confirmed. */
   control_refs?: ControlRef[];
+  cve_ids?: string[];
   /** `src` is filled in only for the PDF (withPictures); null there means it couldn't be loaded. */
   screenshots?: Array<Screenshot & { src?: string | null }>;
 };
@@ -58,7 +62,12 @@ export type EngagementPdfItem = {
 export type KeptVersion = { version: number; sha256: string; matches: boolean | null };
 
 export type EngagementPdfInput = {
-  engagement: Pick<EngagementRow, "reference" | "customer_name" | "window_start" | "window_end" | "roe_document_ref" | "roe_signed_at"> & { evidence_deleted_at?: string | null };
+  engagement: Pick<EngagementRow, "reference" | "customer_name" | "window_start" | "window_end" | "roe_document_ref" | "roe_signed_at"> & {
+    evidence_deleted_at?: string | null;
+    max_requests_per_second?: number | null;
+    /** Checks left out of automated runs because they can't keep to that speed (migration 194). */
+    speed_checks_not_run?: string[] | null;
+  };
   report: { status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
   items: EngagementPdfItem[];
   inScope: string[];
@@ -124,6 +133,19 @@ function coverageSection(entries: readonly CoverageEntry[]): string {
     )
     .join("")}`;
 }
+
+/** The agreed speed limit, and what was left out to keep to it. Nothing when there was no limit. */
+function speedSection(engagement: EngagementPdfInput["engagement"]): string {
+  const limit = engagement.max_requests_per_second;
+  if (limit == null) return "";
+  const e = escapeHtml;
+  const left = notRunNames(engagement.speed_checks_not_run);
+  return `<p><b>Speed limit:</b> ${e(speedText(limit))}. Automated tests are held to it. What a tester sends by hand is not measured.</p>
+  ${left.length ? `<p><b>${e("Not run, because they can't be held to that speed")}</b> ${e("(this doesn't mean they found nothing)")}</p><ul>${left.map((n) => `<li>${e(n)}</li>`).join("")}</ul>` : ""}`;
+}
+
+/** What was left out of automated runs to keep to the speed limit, by name. */
+export const notRunNames = (checks: readonly string[] | null | undefined): string[] => [...new Set((checks ?? []).map(checkName))].sort();
 
 /** "Did your defences notice?": the customer's own answers, and what to record and alert on next. */
 function defenceSection(activity: readonly ActivityEntry[]): string {
@@ -284,6 +306,7 @@ export function renderEngagementReportHtml(input: EngagementPdfInput): string {
       (it, n) => `<div class="item">
       <h3>${n + 1}. <span class="sev" style="background:${SEVERITY_COLOUR[it.severity] ?? SEVERITY_COLOUR.info}">${e(it.severity)}</span> ${e(it.title)}</h3>
       <div class="muted">${e(it.host)} · Outcome: ${e(OUTCOME_LABEL[it.outcome] ?? it.outcome)}${it.exploitability_band ? ` · ${e(BAND_LABEL[it.exploitability_band] ?? it.exploitability_band)}` : ""} · Retest: ${e(RETEST_LABEL[it.retest_status] ?? it.retest_status)}${it.retested_at ? ` (${e(day(it.retested_at))})` : ""}${cvssText(it.cvss_vector)}</div>
+      ${it.cve_ids?.length ? `<p><b>Known as:</b> ${it.cve_ids.map(e).join(", ")}</p>` : ""}
       ${it.evidence.trim() ? `<p><b>Evidence:</b> ${lines(it.evidence)}</p>` : ""}
       ${screenshotSection(it.screenshots)}
       ${it.retest_note?.trim() ? `<p><b>When tested again:</b> ${lines(it.retest_note)}</p>` : ""}
@@ -316,8 +339,12 @@ ${STYLE}</head>
   ${input.takenOut?.length ? `<p><b>Taken out part-way</b> (tested only until the date shown)</p>${hostList(input.takenOut.map((t) => `${t.host}, ${day(t.at)}`), "")}` : ""}
   ${input.scopeChanges?.some((c) => c.change !== "taken_out") ? `<p><b>Changed part-way</b> (each system was tested only while it was in scope)</p>${hostList(input.scopeChanges.map((c) => `${c.host}, ${SCOPE_CHANGE_LABEL[c.change]} ${day(c.at)}`), "")}` : ""}
   <p>${engagement.roe_document_ref ? `Testing followed the signed rules of engagement (${e(engagement.roe_document_ref)}, signed ${e(day(engagement.roe_signed_at))}). ` : ""}Testing was limited to the systems in scope and the agreed testing window.</p>
+  ${speedSection(engagement)}
 
   ${coverageSection(input.coverage ?? [])}
+
+  <h2>${e(TEST_METHOD_TITLE)}</h2>
+  <ul>${TEST_METHOD.filter((_, k) => k !== 1 || input.coverage?.length).map((m) => `<li>${e(m)}</li>`).join("")}</ul>
 
   <h2>Findings</h2>
   ${engagement.evidence_deleted_at ? `<p class="muted">The evidence for these findings was deleted on ${e(day(engagement.evidence_deleted_at))}, after the time agreed for this engagement.</p>` : ""}
@@ -331,7 +358,9 @@ ${STYLE}</head>
 
 /** The owner's Agency branding, when their plan grants it and they've set a logo or name. */
 export async function loadReportBranding(admin: SupabaseClient, owner: string): Promise<ReportBranding | undefined> {
-  const { data } = await admin.from("subscriptions").select("plan, status, brand_logo_url, brand_name").eq("owner", owner).maybeSingle();
+  const { data, error } = await admin.from("subscriptions").select("plan, status, brand_logo_url, brand_name").eq("owner", owner).maybeSingle();
+  // An agency's client must never be handed a report that has lost its branding.
+  if (error) throw new Error(`could not read the report branding: ${error.message}`);
   const sub = data as { plan: string | null; status: string | null; brand_logo_url: string | null; brand_name: string | null } | null;
   if (!sub || !subscriptionGrants(sub, "agency") || !(sub.brand_logo_url || sub.brand_name)) return undefined;
   return { logoUrl: sub.brand_logo_url ?? undefined, name: sub.brand_name ?? undefined };
@@ -357,7 +386,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   if (!report) return null;
   const r = report as { engagement_id: string; owner: string; status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
   const [engagement, scope, items, coverage, activity, retests, shots, scopeChanges] = await Promise.all([
-    admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at, evidence_deleted_at").eq("id", r.engagement_id).maybeSingle(),
+    admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at, evidence_deleted_at, max_requests_per_second, speed_checks_not_run").eq("id", r.engagement_id).maybeSingle(),
     admin.from("engagement_scope_hosts").select("host, included, taken_out_at").eq("engagement_id", r.engagement_id).is("removed_at", null),
     admin.from("engagement_report_items").select(ITEM_COLUMNS).eq("report_id", reportId).eq("included", true).order("priority", { ascending: true }),
     loadCoverageWithTests(admin, r.engagement_id),
@@ -373,9 +402,21 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   if (!shots.ok) throw new Error(shots.error.message);
   if (!scopeChanges.ok) throw new Error(scopeChanges.error.message);
   // Oldest first, so the newest retest of a finding is the one that stands.
-  const notes = new Map([...retests.data].reverse().filter((t) => t.status === "done").flatMap((t) => t.items.map((i) => [i.item_id, i.note] as const)));
+  // One that couldn't look never replaces what an earlier one saw, as in the result itself (200).
+  const notes = new Map<string, { note: string; looked: boolean }>();
+  for (const t of [...retests.data].reverse()) {
+    if (t.status !== "done") continue;
+    for (const i of t.items) if (i.result !== "could_not_retest" || !notes.has(i.item_id)) notes.set(i.item_id, { note: i.note, looked: i.result !== "could_not_retest" });
+  }
+  // A result set by hand on the report stands too, and "the site was down" doesn't explain it.
+  const noteFor = (id: string, status: string) => {
+    const said = notes.get(id);
+    return said && (said.looked || status === "could_not_retest") ? said.note : "";
+  };
   if (!engagement.data) return null;
-  const listed = await withControls(admin, r.engagement_id, (items.data ?? []) as Array<EngagementPdfItem & { id: string }>);
+  const controlled = await withControls(admin, r.engagement_id, (items.data ?? []) as Array<EngagementPdfItem & { id: string }>);
+  if (!controlled.ok) throw new Error(controlled.error.message);
+  const listed = await withCves(admin, r.engagement_id, controlled.data);
   if (!listed.ok) throw new Error(listed.error.message);
   const hosts = (scope.data ?? []) as Array<{ host: string; included: boolean; taken_out_at?: string | null }>;
   return {
@@ -383,7 +424,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
     engagementId: r.engagement_id,
     engagement: engagement.data as EngagementPdfInput["engagement"],
     report: { status: r.status, summary: r.summary, published_at: r.published_at, acknowledged_at: r.acknowledged_at },
-    items: listed.data.map(({ id, ...i }) => ({ ...i, retest_note: notes.get(id) ?? "", screenshots: shots.data(i.host, i.check_id), attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
+    items: listed.data.map(({ id, ...i }) => ({ ...i, retest_note: noteFor(id, i.retest_status), screenshots: shots.data(i.host, i.check_id), attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
     inScope: hosts.filter((h) => h.included).map((h) => h.host).sort(),
     outOfScope: hosts.filter((h) => !h.included && !h.taken_out_at).map((h) => h.host).sort(),
     takenOut: hosts.flatMap((h) => (h.taken_out_at ? [{ host: h.host, at: h.taken_out_at }] : [])).sort((a, b) => a.host.localeCompare(b.host)),

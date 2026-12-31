@@ -22,8 +22,8 @@ type ApiKey = {
 };
 
 function AssistantNote({ scopes }: { scopes: ApiScope[] }) {
-  // No assistant tool reads penetration tests, so that scope alone gives it nothing.
-  const readsSomething = scopes.some((s) => s.endsWith(":read") && s !== "assistant:read" && s !== "engagements:read");
+  // No assistant tool reads penetration tests or the activity log, so those alone give it nothing.
+  const readsSomething = scopes.some((s) => s.endsWith(":read") && !["assistant:read", "engagements:read", "activity:read"].includes(s));
   return (
     <p role="note" className="w-full text-xs leading-relaxed text-cybertext/70">
       An AI assistant you give this key to can read what its Read scopes cover: for example your sites, open findings and how to fix them. It can&apos;t start a scan or change anything through this connection. What it reads goes to the company that runs it, so check you&apos;re happy with that first. Make a separate key for it, with only Read scopes ticked.
@@ -196,7 +196,7 @@ function AllowlistEditor({
         placeholder={"203.0.113.7\n198.51.100.0/24\n2001:db8::/48"}
         spellCheck={false}
         aria-describedby={`${fieldId}-help`}
-        className="w-full rounded-md border border-cyberborder bg-cyberpanel px-3 py-2 font-mono text-xs text-cybertext placeholder-cybermuted/60 focus:border-neon transition-colors"
+        className="w-full rounded-md border border-cyberborder bg-cyberpanel px-3 py-2 font-mono text-xs text-cybertext placeholder-cybermuted focus:border-neon transition-colors"
       />
       <p id={`${fieldId}-help`} className="text-xs text-cybermuted leading-relaxed">
         Leave empty to allow any address. From anywhere else this key gets a 401, exactly like an invalid key, so a

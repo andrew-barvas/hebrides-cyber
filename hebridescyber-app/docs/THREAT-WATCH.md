@@ -895,6 +895,14 @@ routing and lease as §8.3. The ledger `threat_change_alerts` stops repeats and
 retries only the channel that failed. `threat_alert_routes.change_alerts`
 switches it off, and what happened while it was off is never sent later.
 
+**The person responsible for the asset** (`alertResponsible.ts`, AR-07). With
+`threat_alert_routes.email_responsible` on (Pro and up, off by default), each
+team member the asset register names as an asset's owner gets their own email
+about their assets only, on the routes with email on. Never for a device, which
+only the account owner may see, nor for someone who has left the team.
+`threat_alerts.channels_sent` holds `person:<id>` once theirs has gone, so a
+retry repeats nobody's. Reminders and the change alerts above don't go to them.
+
 ### 8.6 Alert history and the review queue
 
 - **What we sent.** `GET /api/threats/alert-history` (`alertHistory.ts`), under
@@ -2363,3 +2371,24 @@ the version that fixes them.
   page; it stays when a build replaces the list), SPDX 3, XML, and Linux distribution packages.
 - **A match is not proof.** It says the part's version has a published flaw, not
   that the software uses the part in a way that can be attacked.
+
+## 22. Deadlines, notes, fuller reports and test results
+
+- **Deadline messages** (`deadlines.ts`, migration 197): one message three days
+  before a fix deadline, one when it has passed, and one a week before an
+  accepted risk ends. One message per account and run, however many assets it
+  covers. Each date is told once per stage, and a date that moves is told again.
+  A deadline missed more than a week ago isn't sent, so switching this on brings
+  no backlog. If a send reaches nobody, the next run tries again.
+- **Notes** (`notes.ts`, migration 198): the owner, a team admin or a developer
+  can write on an exposure, and anyone on the account can read. Only its author
+  can delete a note. A note changes nothing else.
+- **What a report says** (`reportFacts.ts`): each exposure's CVEs, how sure we
+  are, why, where the threat's facts came from and when it was checked. The PDF
+  ends with how we worked it out and the limits. The one-page board summary has a
+  short version.
+- **Test results** (`src/lib/engagementThreats.ts`, migration 196): when a
+  penetration test confirmed the same CVE on the same system, the fix tracker
+  shows what it found, to the account's owner only. It never moves the status:
+  only a check's evidence does. When the two disagree, the page says so. Threat
+  Watch never starts a test. Exploit isn't launched, so nobody sees this yet.

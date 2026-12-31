@@ -24,6 +24,8 @@
 //     containers stopped through onHalt first.
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ChildProcess } from "node:child_process";
+import type { LimitedTest } from "./limitedTest";
+import { Pace } from "./pace";
 import { descendantsOf, stillRunning, systemProcesses, type ProcessControl, type ProcessInfo } from "./processTree";
 
 export class ToolHaltedError extends Error {
@@ -44,6 +46,8 @@ export type HaltOptions = {
   allowedHosts?: readonly string[];
   /** Hosts the run may never contact, whatever allowedHosts says. */
   blockedHosts?: readonly string[];
+  /** The agreed speed limit, when there is one (limitedTest.ts). */
+  speed?: LimitedTest | null;
   /** Replaced in tests. */
   processes?: ProcessControl;
 };
@@ -56,11 +60,15 @@ export class HaltController {
   private readonly processes: ProcessControl;
   private readonly allowedHosts: ReadonlySet<string> | null;
   private readonly blockedHosts: ReadonlySet<string>;
+  /** Set when this run has a speed limit: everything it sends takes its turn here. */
+  readonly pace: Pace | null;
 
   constructor(options: HaltOptions = {}) {
     this.processes = options.processes ?? systemProcesses;
     this.allowedHosts = options.allowedHosts ? new Set(options.allowedHosts.map(hostKey)) : null;
     this.blockedHosts = new Set((options.blockedHosts ?? []).map(hostKey));
+    const speed = options.speed;
+    this.pace = speed ? new Pace(speed.perSecond, speed.engagementId, [...speed.hosts, ...(options.allowedHosts ?? [])]) : null;
   }
 
   get halted(): boolean {
@@ -116,6 +124,7 @@ export class HaltController {
   halt(reason: string): void {
     if (this.halted) return;
     this.haltedReason = reason;
+    this.pace?.stop();
     for (const child of this.children) this.stopping.push(this.end(child));
     for (const stop of this.services) this.stopping.push(stopService(stop));
     this.services.clear();
@@ -232,15 +241,26 @@ export async function haltableFetch(input: string | URL, init: RequestInit = {})
   const run = currentHalt();
   if (!run?.limitsHosts) return fetch(input, init);
 
-  let url = new URL(input);
-  let next: RequestInit = { ...init, redirect: "manual" };
-  for (let hops = 0; ; hops++) {
+  return followRedirects(new URL(input), init, (url, next) => {
     assertNotHalted();
     // No hostname in the message: worker logs are public.
     if (!run.allowsHost(url.hostname)) throw new Error("the address is outside this run's agreed scope");
-    const res = await fetch(url, next);
+    return fetch(url, next);
+  });
+}
+
+/** Does what fetch does with redirects, but calls `send` for each request, so each can be checked or held back. */
+export async function followRedirects(from: URL, init: RequestInit, send: (url: URL, init: RequestInit) => Promise<Response>): Promise<Response> {
+  let url = from;
+  let next: RequestInit = { ...init, redirect: "manual" };
+  for (let hops = 0; ; hops++) {
+    const res = await send(url, next);
     const location = REDIRECTS.has(res.status) ? res.headers.get("location") : null;
-    if (location === null || init.redirect === "manual") return res;
+    if (location === null || init.redirect === "manual") {
+      // Checks ask this to tell a page from a redirect to another one.
+      if (hops > 0) Object.defineProperty(res, "redirected", { value: true });
+      return res;
+    }
     await res.body?.cancel();
     if (init.redirect === "error") throw new Error("the site redirected");
     if (hops === MAX_REDIRECTS) throw new Error("too many redirects");

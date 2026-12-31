@@ -64,7 +64,7 @@ describe("EngagementProgressPanel", () => {
     fireEvent.change(document.getElementById("new-finding-evidence")!, { target: { value: "Seen it" } });
     fireEvent.change(document.getElementById("new-finding-library")!, { target: { value: "l1" } });
     fireEvent.click(screen.getByRole("button", { name: "Add as draft" }));
-    await waitFor(() => expect(sent()).toEqual({ engagementId: "e1", action: "add_finding", finding: { host: "a.example", title: "Weak lock-out", severity: "low", area: "ATHN", cvssVector: null, evidence: "Seen it", businessImpact: "Guessing works.", remediation: "Lock it." } }));
+    await waitFor(() => expect(sent()).toEqual({ engagementId: "e1", action: "add_finding", finding: { host: "a.example", title: "Weak lock-out", severity: "low", area: "ATHN", cvssVector: null, cves: [], evidence: "Seen it", businessImpact: "Guessing works.", remediation: "Lock it." } }));
   });
 
   it("offers ready-made wording apart from our own, which can't be deleted", async () => {

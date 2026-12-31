@@ -317,6 +317,11 @@ during them:
   client each is for, see each client's count on the Clients page, and download
   a client's lists when you hand them over. Auditors and members never see a list
   kept for a client.
+- **Threat Watch deadlines and notes** — we tell you three days before a fix
+  deadline, when one is missed, and a week before a risk you accepted ends. Your
+  team can write notes on each affected system, and only the person who wrote one
+  can delete it. Reports give each threat's CVEs, how sure we are and why, and
+  say what the check can't tell you.
 - **DMARC aggregate (RUA) reports** (E-66) — the half of the retired NCSC Mail
   Check a DNS lookup can't give you. A DNS check only tells you a DMARC record
   exists and its policy; the daily aggregate reports mailbox providers send to
@@ -370,6 +375,8 @@ does.
 - **Activity log.** Account, "Open the activity log" lists who changed what and
   when: the team and roles, keys and connections, sites and scans, findings,
   testing and reports. Pick a part and a period, and download it as CSV or JSON.
+  To have your own monitoring tools collect it, make an API key with "Read the
+  activity log" ticked and use `GET /api/v1/activity`.
   The owner can read it, and so can the team's admins and auditors. Entries are
   kept for 12 months and can't be edited: we keep a fingerprint of each, compare them all
   every night, and the page says when we last did and what we found.

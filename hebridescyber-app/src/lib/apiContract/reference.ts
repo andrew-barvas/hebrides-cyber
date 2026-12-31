@@ -116,6 +116,7 @@ const GROUPS: Array<{ id: string; title: string; has: (path: string) => boolean 
   { id: "findings", title: "Findings and dependencies", has: (p) => /^\/api\/v1\/(findings|dependency-diff)\b/.test(p) },
   { id: "estate", title: "Sites and devices", has: (p) => /^\/api\/v1\/(sites|devices)\b/.test(p) },
   { id: "threats", title: "Threat Watch", has: (p) => /^\/api\/v1\/(threats|software-lists)\b/.test(p) },
+  { id: "activity", title: "Activity log", has: (p) => p === "/api/v1/activity" },
   { id: "engagements", title: "Penetration tests", has: (p) => p.startsWith("/api/v1/engagements") },
   // Last, so a route nobody has placed yet is still on the page.
   { id: "more", title: "More", has: () => true },

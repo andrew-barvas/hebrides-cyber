@@ -31,11 +31,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const scanId = req.query.id as string;
 
-  const { data: scan } = await supabaseAdmin
+  const { data: scan, error: scanError } = await supabaseAdmin
     .from("scans")
     .select("id, owner")
     .eq("id", scanId)
     .maybeSingle();
+  if (scanError) return respondInternalError(res, "scans/[id]/shares", scanError);
 
   if (!scan) return res.status(404).json({ error: "Scan not found" });
   if (scan.owner !== caller.ownerId) return res.status(403).json({ error: "Forbidden" });
@@ -60,11 +61,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       expiresAt = new Date(Date.now() + body.expires_in_days * 24 * 60 * 60 * 1000).toISOString();
     }
 
-    const { data: existing } = await supabaseAdmin
+    const { data: existing, error: countError } = await supabaseAdmin
       .from("report_shares")
       .select("id")
       .eq("scan_id", scanId)
       .is("revoked_at", null);
+    if (countError) return respondInternalError(res, "scans/[id]/shares", countError);
 
     if ((existing?.length ?? 0) >= 10) {
       return res.status(400).json({ error: "Share link limit reached (10) for this scan. Revoke an unused one first." });

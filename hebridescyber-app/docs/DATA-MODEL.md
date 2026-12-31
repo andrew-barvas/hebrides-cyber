@@ -29,6 +29,7 @@ service-role key. Isolation is tested on real Postgres in
 | `176_engagement_records.sql` | Dec 2026 | Engagement edits in one transaction each, with a version an approval must name; everyone who edited an engagement or report since it was last approved; the terms a customer agreed to (`offensive_scan_authorizations.agreed`); published report versions can't be deleted by themselves; staff ids, approval columns and re-check plans hidden from accounts |
 | `185_scope_additions.sql` | Dec 2026 | Adding a system to a running test: `engagement_scope_requests` (asked, signed, approved), `engagement_scope_versions` (the whole scope after each change, kept as written) and `engagement_scope_hosts.joined_at`, with one function for each step. Both tables are service role only |
 | `188_notices.sql` | Dec 2026 | New `notices`: one row for each person an alert was sent to, for the Notices page. Service role only |
+| `194_engagement_speed_limit.sql` | Dec 2026 | A speed limit for a test: `engagements.max_requests_per_second` (1 to 50, or none), changed only through `set_engagement_speed_limit()`, and `speed_checks_not_run`, the checks left out to keep to it. |
 
 ## Device agent tables (migration 086, P1-5)
 
@@ -150,6 +151,24 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.4, §3.5, §5.5, §6.3. Written
 
 All cascade from `threat_exposures`.
 
+## Threat Watch deadline reminders and notes (migrations 197, 198)
+
+Written by the service role only.
+
+| Table | What | Access |
+|---|---|---|
+| `threat_exposures` (197, extended) | Which fix deadline, and which end of an accepted risk, the account has been told about, so each date is told once per stage | Unchanged |
+| `threat_exposure_notes` | What people wrote about one exposure: author, words (2,000 characters at most), when. Its author can delete it. Goes with the exposure | The account and its team read. No client writes |
+
+## Exploit: findings, pauses and retests (migrations 196, 199, 200)
+
+| Table | What | Access |
+|---|---|---|
+| `engagement_findings` (196, extended) | `cve_ids`: the CVEs a finding is about. The key that joins it to Threat Watch, with the host | Unchanged |
+| `engagements` (199, extended) | `customer_paused_at`, `team_paused_at` and a reason for each. While either is set, nothing may be tested | Unchanged |
+| `engagement_retests` (200, extended) | `planned_for`: when we plan to test again, never after the customer's permission ends | Unchanged |
+| `engagement_retest_items`, `engagement_report_items` (200, extended) | Two more results: `partly_fixed` and `could_not_retest`. Only `fixed` counts as fixed. `prior_status` and `prior_at` on a retest's item keep what stood before it, for when it couldn't look | Unchanged |
+
 ## Threat Watch views, tags and mitigations (migration 101)
 
 Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.8, §4.5 and [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.2, §6.5. Written by the service role only.
@@ -172,7 +191,7 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §7, §8, §9. Written by the servi
 
 | Table / column | What | Access |
 |---|---|---|
-| `threat_alert_routes` | One row per account: channels per route (`urgent`, `exposed`, `possibly`), extra email recipients from the team, escalation hours, and whether to send change alerts (`change_alerts`, 123). No row means the defaults | The owner reads. No client writes |
+| `threat_alert_routes` | One row per account: channels per route (`urgent`, `exposed`, `possibly`), extra email recipients from the team, escalation hours, and whether to send change alerts (`change_alerts`, 123) and whether to email the person responsible for the asset (`email_responsible`, 201, off by default). No row means the defaults | The owner reads. No client writes |
 | `pulse_days` (143) | One row an account a day: Pulse's counts, with null for a part that couldn't be read. No hostnames or findings | Service role only; read through `/api/pulse` |
 | `software_lists` (179) | Software parts lists (SBOMs) a customer uploaded: each part's registry, name and version, how many couldn't be checked, and the last good result. `result` null means never checked; `check_failed_at` means the latest check failed. `told_flaws` holds the exploited flaws the owner has seen or been alerted to. `client_id` (190) is the agency client it is kept for: the key covers `owner` too, and deleting the client only clears it. Unique on owner and name | The owner reads; only the server writes, through `/api/threats/software` and `/api/v1/software-lists` |
 | `software_flaw_statements` (186) | "This flaw doesn't affect us", for one flaw in one exact part and version of a `software_lists` row: a VEX reason, how they know, and `review_on`, the last day it holds. `exploited_when_set` is false when CISA didn't list the flaw as exploited at the time, so it lapses if CISA lists it later. Unique on list, part, version and flaw; deleted with its list | The owner reads; only the server writes, through `/api/threats/software/{id}/flaws` |
@@ -210,6 +229,7 @@ Design: [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.1. Code in `src/lib/assetRe
 | `clients` (166) | An agency's own list of clients: a name, whether it is archived and, from 173, `logo_url` (a file under `branding/<owner>/clients/` in the public container). A label only: gives nobody access, holds no contact details | Service role only; read and changed through `/api/clients` |
 | `client_sites` (166) | Which client each of the account's sites belongs to, one a host. The key on (client, owner) stops a site pointing at another account's client | Service role only; read and changed through `/api/clients` |
 | `usage_monthly` (163) | API calls and AI calls an account made in a month (UTC): one row an account, month and kind. `count_usage()` adds one; `account_usage()` reads a month, working out scans and scan time from `scans` and `scan_jobs`. No keys, addresses, prompts or answers | Service role only; read through `/api/account/usage` |
+| `phone_use_weeks` (195) | Weekly totals for deciding on a native app: people who used the dashboard, how many on a phone, how many we couldn't tell, and how many have alerts on a phone. No account, name or browser. `count_phone_use()` makes the row from `auth.sessions` | Service role only (RLS on, no policies) |
 | `free_check_days` | How many free checks finished each day (migration 155): a date and a number, nothing about the site or who asked. `count_free_check()` adds one; `weekly_funnel()` reads it with the sign-up, first-proof and first-payment totals | Service role only (RLS on, no policies) |
 
 All cascade from `auth.users`, so account erasure removes them. `cleanup-retention.ts` deletes `asset_events` older than 13 months. Criticality and environment edited on the register are mirrored onto every `monitored_targets` row for the host.
@@ -326,7 +346,7 @@ erDiagram
     engagement_report_items {
         int priority
         text outcome "confirmed|not_confirmed|not_tested|false_positive"
-        text retest_status "not_retested|fixed|still_present"
+        text retest_status "not_retested|fixed|partly_fixed|still_present|could_not_retest"
     }
     offensive_scan_authorizations {
         timestamptz expires_at "at most 30 days out (082)"

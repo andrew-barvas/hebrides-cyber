@@ -66,7 +66,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       window_end: body.windowEnd ?? null,
       expires_at: body.expiresAt ?? null,
       customer_name: body.customerName ?? previous?.customer_name ?? null,
-      ...(previous ? { previous_engagement_id: previous.id } : {}),
+      // What they asked for last time stands until someone changes it.
+      ...(previous ? { previous_engagement_id: previous.id, max_requests_per_second: previous.max_requests_per_second ?? null } : {}),
       created_by: adminId,
     })
     .select(ENGAGEMENT_COLUMNS)

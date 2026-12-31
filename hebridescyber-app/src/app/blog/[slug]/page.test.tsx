@@ -42,4 +42,11 @@ describe("a blog post", () => {
     await show({ slug: "our-launch" });
     expect(screen.queryByRole("link", { name: "How we write our posts" })).toBeNull();
   });
+
+  it("doesn't say its opening twice, but keeps a summary that differs", async () => {
+    await show({ excerpt: "Two breaches were reported.", body: "Two breaches were reported.\n\n## What to do" });
+    expect(screen.getAllByText("Two breaches were reported.")).toHaveLength(1);
+    await show({ excerpt: "How to spot a fake invoice.", body: "Most look dull." });
+    expect(screen.getByText("How to spot a fake invoice.")).toBeInTheDocument();
+  });
 });

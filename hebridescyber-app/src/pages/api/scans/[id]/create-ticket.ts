@@ -53,7 +53,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!parsed) return;
   const { checkId } = parsed;
 
-  const { data: scan } = await supabaseAdmin.from("scans").select("id, owner, target_url").eq("id", scanId).maybeSingle();
+  const { data: scan, error: scanError } = await supabaseAdmin.from("scans").select("id, owner, target_url").eq("id", scanId).maybeSingle();
+  if (scanError) return respondInternalError(res, "scans/create-ticket", scanError);
   if (!scan) return res.status(404).json({ error: "Scan not found" });
   const isOwner = scan.owner === caller.ownerId;
   if (!isOwner && !(await callerCanActFor(supabaseAdmin, caller.ownerId, scan.owner))) {
@@ -64,7 +65,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // never the caller's, and recorded against the owner in ticket_links.
   const actingOwnerId = scan.owner;
 
-  const { data: result } = await supabaseAdmin.from("scan_results").select("results").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data: result, error: resultError } = await supabaseAdmin.from("scan_results").select("results").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (resultError) return respondInternalError(res, "scans/create-ticket", resultError);
   if (!result) return res.status(404).json({ error: "No results for this scan yet" });
 
   const stored = result.results as ScanResults & { findings?: Finding[] };

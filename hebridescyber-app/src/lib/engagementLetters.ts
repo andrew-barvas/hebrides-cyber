@@ -85,7 +85,8 @@ export function buildLetter(input: {
   const { engagement, items } = input;
   const areas = (status: string) => COVERAGE_AREAS.filter((a) => input.coverage.some((c) => c.area === a.id && c.status === status)).map((a) => a.name);
   const confirmed = items.filter((i) => i.outcome === "confirmed");
-  const retests = items.map((i) => i.retested_at).filter((t): t is string => t !== null).sort((a, b) => Date.parse(a) - Date.parse(b));
+  // A retest that couldn't look at anything isn't one to put a date to.
+  const retests = items.filter((i) => i.retest_status !== "could_not_retest").map((i) => i.retested_at).filter((t): t is string => t !== null).sort((a, b) => Date.parse(a) - Date.parse(b));
   return {
     customer: engagement.customer_name.trim(),
     reference: engagement.reference,
