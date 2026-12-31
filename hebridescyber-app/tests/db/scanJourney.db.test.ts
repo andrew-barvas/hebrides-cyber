@@ -155,6 +155,8 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a customer's scans, start 
   beforeAll(async () => {
     vi.stubEnv("GITHUB_OUTPUT", "");
     vi.stubEnv("GITHUB_PAT", "");
+    // The worker refuses private addresses, except the database it is told is ours.
+    vi.stubEnv("SUPABASE_URL", `http://127.0.0.1:${PORT + 1}`);
     db = await createTestDb();
     api = await startPostgrest(db, PORT);
     client = api.client;
