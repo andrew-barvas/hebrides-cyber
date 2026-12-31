@@ -9,6 +9,7 @@ const SITE = "https://api.shop.test";
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 type Reply = Response | Error;
 let replies: Record<string, () => Reply>;
+let hosts: Set<string>;
 let sent: string[];
 
 /** A database holding these specs, or one that fails. */
@@ -27,8 +28,10 @@ const auth = { security: [{ key: [] }] };
 beforeEach(() => {
   replies = {};
   sent = [];
+  hosts = new Set();
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
     const method = init?.method ?? "GET";
+    hosts.add(new URL(String(input)).host);
     const path = new URL(String(input)).pathname;
     sent.push(`${method} ${path}`);
     const reply = replies[`${method} ${path}`]?.() ?? new Response(null, { status: 404 });
@@ -40,7 +43,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Each of these, put straight after a site's address, names another server. */
+const ELSEWHERE = ["@other.example/x", ".other.example/x", "x@other.example/x", ":80@other.example/x"];
+
 describe("checkApiSpecPassive", () => {
+  it("asks this site only, whatever a path says, and says what it left out", async () => {
+    replies["GET /here"] = () => json({ id: 1 });
+    const r = await scan({ "/here": { get: op(auth) }, ...Object.fromEntries(ELSEWHERE.flatMap((p) => [[p, { get: { ...auth, ...reads("id") } }], [`${p}/w`, { delete: op(auth) }]])) });
+    expect([...hosts]).toEqual([new URL(SITE).host]);
+    expect(r.findings.map((f) => f.checkId)).toEqual(["api-spec.auth-bypass:GET:/here"]);
+    expect(r.coverage?.filter((c) => c.path !== "/here").every((c) => c.state === "skipped" && /isn't on this site/.test(c.reason ?? ""))).toBe(true);
+    const could = canDetectFromResults({ extended: { apiSpecPassive: r } });
+    for (const p of ELSEWHERE) expect(could({ checkId: `api-spec.auth-bypass:GET:${p}` })).toBe(false);
+  });
+
   it("never sends a request that could change data, whatever the spec says", async () => {
     await scan({
       "/users/{id}": { get: op(auth), delete: op(auth), put: op(auth) },
@@ -143,6 +159,16 @@ describe("checkApiSpecInjection", () => {
 
   const inject = (paths: Record<string, unknown>) => checkApiSpecInjection(SITE, db([{ target_url: SITE, spec_content: spec(paths) }]), "o1") as Promise<Extract<ApiSpecResult, { status: "completed" }>>;
   const q = (...names: string[]) => ({ parameters: names.map((name) => ({ name, in: "query" })) });
+
+  it("sends nothing to another server, whatever a path or its values say", async () => {
+    const body = { requestBody: { required: true, content: { "application/json": { schema: { properties: { a: {} } } } } } };
+    const r = await inject(Object.fromEntries(ELSEWHERE.flatMap((p) => [[p, { get: q("a"), post: body }], [`${p}/{id}`, { get: { parameters: [{ name: "id", in: "path" }] } }]])));
+    expect([...hosts]).toEqual([]);
+    expect(r.findings).toEqual([]);
+    const could = canDetectFromResults({ extended: { apiSpecInjection: r } });
+    const p = ELSEWHERE[0];
+    for (const id of [`sqli:GET:${p}:a`, `xss:GET:${p}:a`, `schema-violation:POST:${p}`, `sqli-path:GET:${p}/{id}:id`]) expect(could({ checkId: `api-spec.${id}` })).toBe(false);
+  });
 
   it("finds a database error, and a reflected script in every parameter", async () => {
     replies["GET /find"] = () => new Response("You have an error in your SQL syntax <script>alert(1)</script>", { status: 500 });
