@@ -13,6 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
 import { assessCeReadiness } from "./cyberEssentialsReadiness";
 import { combineReadiness, type CeAnswer, type CeAnswerValue, type CombinedCeReport } from "./ceSelfAssessment";
+import { deviceConflict, deviceLines, deviceSupport, loadCeDevices, type DeviceCeEvidence } from "./deviceAgent/ceEvidence";
 import { buildHostSignals, loadTargetContexts, rankFindings, type PrioritisedFinding } from "./estatePriority";
 import { escapeHtml, REPORT_MUTED, REPORT_TEXT } from "./executiveReport";
 import { loadFindingsView, type FindingRow } from "./findingsView";
@@ -38,6 +39,8 @@ export type EvidenceInputs = {
   awareness?: AwarenessEvidence | null;
   /** Threat Watch's 14-day fix record (src/lib/threatWatch/fixEvidence.ts), when there is one. */
   threats?: ThreatFixInput | null;
+  /** What the device agent reports (src/lib/deviceAgent/ceEvidence.ts), when there is a device. */
+  devices?: DeviceCeEvidence | null;
 };
 
 const has = (rows: FindingRow[], test: (checkId: string) => boolean) => rows.filter((r) => test(r.checkId));
@@ -56,9 +59,17 @@ const NOT_EVIDENCED = (what: string): Omit<InsuranceAnswer, "id" | "question"> =
   detail: [`${what} can't be seen from outside your organisation, so Hebrides Cyber doesn't check it.`],
 });
 
+const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** What devices report against a "Yes" to these. Counts only: the pack leaves the account. */
+const deviceGaps = (devices: DeviceCeEvidence | null, keys: string[]) =>
+  keys.map((k) => deviceConflict(devices, k)).filter((c): c is string => c !== null).map((c) => `${capitalise(c)} (device agent).`);
+const deviceDetail = (devices: DeviceCeEvidence | null, keys: string[]) => (devices ? keys.flatMap((k) => deviceLines(devices, k, { names: false })).filter((l) => l.state !== "unknown").map((l) => `${l.text}. From the device agent.`) : []);
+
 /** Pure: the common insurer and questionnaire questions, each answered from what we hold. */
 export function insuranceAnswers(input: EvidenceInputs): InsuranceAnswer[] {
   const { rows, answers } = input;
+  const devices = input.devices ?? null;
   const scanned = input.scannedSites.length > 0;
   const out: InsuranceAnswer[] = [];
   const add = (id: string, question: string, a: Omit<InsuranceAnswer, "id" | "question">) => out.push({ id, question, ...a });
@@ -102,6 +113,8 @@ export function insuranceAnswers(input: EvidenceInputs): InsuranceAnswer[] {
   const exploited = patching.filter((r) => r.knownExploited);
   // An open or accepted major threat is a gap whatever was declared.
   const threatGaps = input.threats ? threatWatchCeLines(input.threats).gaps : [];
+  const PATCH_KEYS = ["updates.patch-window", "updates.supported"];
+  const lateDevices = deviceGaps(devices, PATCH_KEYS);
   add(
     "patching",
     "Are critical security updates applied within 14 days of release?",
@@ -109,13 +122,17 @@ export function insuranceAnswers(input: EvidenceInputs): InsuranceAnswer[] {
       ? {
           source: "gap",
           answer: exploited.length ? "No: actively exploited vulnerabilities are unpatched" : "Partly: outdated software found",
-          detail: [...titles(exploited.length ? exploited : patching), ...threatGaps],
+          detail: [...titles(exploited.length ? exploited : patching), ...threatGaps, ...lateDevices],
         }
       : input.threats === "unread"
-        ? { ...NOT_EVIDENCED("Patching"), detail: threatGaps }
+        ? lateDevices.length
+          ? { source: "gap", answer: "Partly: some devices are behind", detail: [...lateDevices, ...threatGaps] }
+          : { ...NOT_EVIDENCED("Patching"), detail: threatGaps }
         : threatGaps.length
-          ? { source: "gap", answer: "Partly: a major threat isn't confirmed fixed", detail: threatGaps }
-          : declaredOr(answers, "updates.patch-window", scanned ? { source: "evidenced", answer: "Yes, on internet-facing systems", detail: ["No known-vulnerable or unsupported software was found on your scanned sites. Internal devices aren't visible to us."] } : NOT_EVIDENCED("Patching")),
+          ? { source: "gap", answer: "Partly: a major threat isn't confirmed fixed", detail: [...threatGaps, ...lateDevices] }
+          : lateDevices.length
+          ? { source: "gap", answer: "Partly: some devices are behind", detail: lateDevices }
+          : withDevices(deviceDetail(devices, PATCH_KEYS), declaredOr(answers, "updates.patch-window", scanned ? { source: "evidenced", answer: "Yes, on internet-facing systems", detail: ["No known-vulnerable or unsupported software was found on your scanned sites. Devices without our agent aren't visible to us."] } : NOT_EVIDENCED("Patching"))),
   );
 
   const tls = has(rows, (c) => /^tls\.(no-https|cert-expired|cert-untrusted|self-signed|weak-protocol|weak-cipher)/.test(c));
@@ -132,7 +149,7 @@ export function insuranceAnswers(input: EvidenceInputs): InsuranceAnswer[] {
   const breaches = has(rows, (c) => c.startsWith("hibp.domain-breach"));
   if (breaches.length) add("breached_credentials", "Have any staff credentials appeared in known data breaches?", { source: "gap", answer: "Yes: affected addresses found", detail: [...titles(breaches), "Those passwords should be changed and MFA turned on."] });
 
-  add("endpoint_protection", "Is anti-malware or endpoint protection installed and kept up to date on all devices?", declaredOr(answers, "malware.protection", NOT_EVIDENCED("Anti-malware on devices")));
+  add("endpoint_protection", "Is anti-malware or endpoint protection installed and kept up to date on all devices?", endpointProtection(answers, devices));
   add("admin_rights", "Are administrator accounts separate from everyday accounts and limited to those who need them?", declaredOr(answers, "user-access.admin-separation", NOT_EVIDENCED("Admin account separation")));
   add("backups", "Do you keep regular, tested backups stored separately (offline or immutable)?", NOT_EVIDENCED("Backups"));
   add("training", "Do staff receive regular security awareness training?", trainingAnswer(input.awareness ?? null) ?? NOT_EVIDENCED("Staff training"));
@@ -140,10 +157,25 @@ export function insuranceAnswers(input: EvidenceInputs): InsuranceAnswer[] {
   return out;
 }
 
+/** Adds what the devices report to an answer. One with no evidence keeps saying whose records to use. */
+const withDevices = (detail: string[], a: Omit<InsuranceAnswer, "id" | "question">): Omit<InsuranceAnswer, "id" | "question"> => ({ ...a, detail: [...a.detail, ...detail] });
+
+function endpointProtection(answers: CeAnswer[], devices: DeviceCeEvidence | null): Omit<InsuranceAnswer, "id" | "question"> {
+  const keys = ["malware.protection", "malware.updates"];
+  const gaps = deviceGaps(devices, keys);
+  if (gaps.length) return { source: "gap", answer: "No: not on every device", detail: gaps };
+  const detail = deviceDetail(devices, keys);
+  const seen = deviceSupport(devices, keys);
+  const fallback = seen
+    ? { source: "evidenced" as const, answer: `Yes, on the ${seen.devices} device${seen.devices === 1 ? "" : "s"} we could check`, detail: ["Devices without our agent aren't visible to us."] }
+    : NOT_EVIDENCED("Anti-malware on devices");
+  return withDevices(detail, declaredOr(answers, "malware.protection", fallback));
+}
+
 /** Pure: Cyber Essentials readiness from open findings plus the customer's answers. */
-export function ceReadinessFromRows(rows: FindingRow[], answers: CeAnswer[], threatWatch: ThreatFixInput | null = null): CombinedCeReport {
+export function ceReadinessFromRows(rows: FindingRow[], answers: CeAnswer[], threatWatch: ThreatFixInput | null = null, devices: DeviceCeEvidence | null = null): CombinedCeReport {
   const findings = rows.map((r) => ({ checkId: r.checkId, severity: r.severity, title: r.title, detail: r.detail ?? "" })) as unknown as Finding[];
-  return combineReadiness(rows.length || answers.length || threatWatch ? assessCeReadiness(findings, { threatWatch }) : null, answers);
+  return combineReadiness(rows.length || answers.length || threatWatch ? assessCeReadiness(findings, { threatWatch }) : null, answers, devices);
 }
 
 export type EvidencePack = {
@@ -155,6 +187,8 @@ export type EvidencePack = {
   fixFirst: PrioritisedFinding[];
   /** Major threats and how they were fixed. Null leaves the section out. */
   threats?: FixReport;
+  /** Whether any device sent a current report. */
+  devices?: boolean;
 };
 
 // Shared with the PDF renderer (evidencePackPdf.ts) so the two say the same thing.
@@ -163,9 +197,10 @@ export const SOURCE_COLOUR: Record<AnswerSource, string> = { evidenced: "#166534
 export const STATUS_LABEL: Record<string, string> = { pass: "Met", partial: "Partly met", fail: "Not met", "not-assessed": "Not assessed" };
 export const STATUS_COLOUR: Record<string, string> = { pass: "#166534", partial: "#b45309", fail: "#b91c1c", "not-assessed": REPORT_MUTED };
 export const declaredLabel = (answer: CeAnswerValue | null): string => (answer ? DECLARED[answer] : "Not answered yet");
+export const conflictNote = (conflict: string): string => `(but ${conflict})`;
 export const readinessLabel = (status: CombinedCeReport["overall_status"]): string => (status === "ready" ? "ready" : status === "partial" ? "partly ready" : "not ready yet");
-export const EVIDENCE_PACK_FOOTER =
-  "Prepared by Hebrides Cyber from automated external checks of what is reachable from the internet, connected Microsoft 365 or Google Workspace checks, and your own self-assessment answers. It is supporting evidence, not a certification: Cyber Essentials certification is awarded by an IASME certification body, and you remain responsible for the accuracy of what you submit.";
+export const evidencePackFooter = (pack: Pick<EvidencePack, "devices">): string =>
+  `Prepared by Hebrides Cyber from automated external checks of what is reachable from the internet, connected Microsoft 365 or Google Workspace checks, ${pack.devices ? "reports from devices with our agent, " : ""}and your own self-assessment answers. It is supporting evidence, not a certification: Cyber Essentials certification is awarded by an IASME certification body, and you remain responsible for the accuracy of what you submit.`;
 
 /** Pure. */
 export function renderEvidencePackHtml(pack: EvidencePack): string {
@@ -173,7 +208,7 @@ export function renderEvidencePackHtml(pack: EvidencePack): string {
   const controls = pack.ce.controls
     .map(
       (c) => `<div class="block"><h3>${e(c.control)}: <span class="${c.status}">${e(STATUS_LABEL[c.status] ?? c.status)}</span></h3>
-      ${c.questions.length ? `<ul>${c.questions.map((q) => `<li>${e(q.prompt)} <b>${e(declaredLabel(q.answer))}</b></li>`).join("")}</ul>` : ""}
+      ${c.questions.length ? `<ul>${c.questions.map((q) => `<li>${e(q.prompt)} <b>${e(declaredLabel(q.answer))}</b>${q.conflict ? ` ${e(conflictNote(q.conflict))}` : ""}</li>`).join("")}</ul>` : ""}
       ${c.gaps.length ? `<p class="muted">To address: ${e(c.gaps.slice(0, 5).join("; "))}</p>` : ""}</div>`,
     )
     .join("");
@@ -221,12 +256,12 @@ export function renderEvidencePackHtml(pack: EvidencePack): string {
 
   ${fix ? `<h2>Fix these first</h2><ol>${fix}</ol>` : ""}
 
-  <div class="foot">${EVIDENCE_PACK_FOOTER}</div>
+  <div class="foot">${evidencePackFooter(pack)}</div>
 </body></html>`;
 }
 
 export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: string, now: Date = new Date()): Promise<EvidencePack> {
-  const [view, targets, answersRes, user, scans, m365, workspace, awareness, threats] = await Promise.all([
+  const [view, targets, answersRes, user, scans, m365, workspace, awareness, threats, devices] = await Promise.all([
     loadFindingsView(supabaseAdmin, ownerId, now),
     loadTargetContexts(supabaseAdmin, ownerId),
     supabaseAdmin.from("ce_self_assessment").select("question_key, answer, note").eq("owner", ownerId),
@@ -236,6 +271,7 @@ export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: s
     supabaseAdmin.from("workspace_connections").select("last_checked_at").eq("owner", ownerId).maybeSingle(),
     loadAwarenessEvidence(supabaseAdmin, ownerId, now).catch(() => null),
     loadFixReport(supabaseAdmin, ownerId, { now }),
+    loadCeDevices(supabaseAdmin, ownerId, now),
   ]);
   if (!view.ok) throw new Error(view.error);
   // A document that goes to an insurer: a missing answer would read as a gap or as nothing to declare.
@@ -245,6 +281,8 @@ export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: s
   const rows = view.data.rows.filter((r) => r.triage?.state !== "false_positive");
   const answers: CeAnswer[] = ((answersRes.data ?? []) as Array<{ question_key: string; answer: CeAnswerValue; note: string | null }>).map((a) => ({ questionKey: a.question_key, answer: a.answer, note: a.note }));
 
+  if (!devices.ok && !isMissingSchemaError(devices.error)) throw new Error(`Could not read the devices: ${devices.error.message}`);
+  const onDevices = devices.ok ? devices.evidence : null;
   if (!scans.ok) throw new Error(`Could not read the scans: ${scans.error.message}`);
   const sites = [...scans.byHost].map(([host, scan]) => ({ host, lastScanAt: scan.created_at })).sort((a, b) => a.host.localeCompare(b.host));
   const m365Checked = ((m365.data as { last_checked_at?: string | null } | null)?.last_checked_at) ?? null;
@@ -256,9 +294,10 @@ export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: s
     company: ((user.data as { company_name?: string | null } | null)?.company_name) ?? null,
     generatedAt: now.toISOString(),
     sites,
-    ce: ceReadinessFromRows(rows, answers, fixes),
-    insurance: insuranceAnswers({ rows, scannedSites: sites, m365Checked, workspaceChecked, answers, awareness, threats: fixes }),
+    ce: ceReadinessFromRows(rows, answers, fixes, onDevices),
+    insurance: insuranceAnswers({ rows, scannedSites: sites, m365Checked, workspaceChecked, answers, awareness, threats: fixes, devices: onDevices }),
     fixFirst: rankFindings(rows, targets.contexts, buildHostSignals(view.data.detailByHost)),
     threats,
+    devices: (onDevices?.reporting ?? 0) > 0,
   };
 }

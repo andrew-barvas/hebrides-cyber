@@ -41,6 +41,13 @@ describe("renderEvidencePackPdf", () => {
     expect(doc.getAuthor()).toBe("Hebrides Cyber");
   });
 
+  it("prints what a device contradicts", async () => {
+    const pack = emptyPack();
+    pack.ce.controls[0].questions[1] = { ...pack.ce.controls[0].questions[1], answer: "yes", conflict: "the firewall is off on 1 of your 2 devices", status: "partial" };
+    const bytes = await renderEvidencePackPdf({ ...pack, devices: true });
+    expect(bytes.length).toBeGreaterThan((await renderEvidencePackPdf(emptyPack())).length);
+  });
+
   it("runs onto more pages for a long pack, and survives text it can't wrap or encode", async () => {
     const rows = Array.from({ length: 60 }, (_, i) => ({
       key: `h${i}.example.com dns.spf-missing`,

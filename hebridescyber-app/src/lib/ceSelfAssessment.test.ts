@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { CE_CONTROLS, CE_QUESTIONS, combineReadiness, type CeAnswer } from "./ceSelfAssessment";
+import { summariseCeDevices } from "./deviceAgent/ceEvidence";
 import type { CeReadinessReport, CeControl, CeControlAssessment } from "./cyberEssentialsReadiness";
 
 /** A scan report where every control carries the given status, no gaps. */
@@ -34,6 +35,29 @@ describe("CE_QUESTIONS catalogue", () => {
     for (const control of CE_CONTROLS) {
       expect(CE_QUESTIONS.some((q) => q.control === control)).toBe(true);
     }
+  });
+});
+
+describe("what devices report", () => {
+  const devices = (firewall: string) =>
+    summariseCeDevices([{ name: "ANNA-LAPTOP", last_seen_at: "2026-12-31T08:00:00Z", token_expires_at: "2027-06-01T00:00:00Z", patch_status: "passes", posture: { items: [{ id: "firewall", state: firewall, detail: null }] }, last_match: null }], new Date("2026-12-31T12:00:00Z"));
+  const host = (answers: CeAnswer[], firewall: string) => {
+    const control = combineReadiness(scanReport("pass"), answers, devices(firewall)).controls[0];
+    return { control, q: control.questions.find((x) => x.key === "firewalls.host")! };
+  };
+
+  it.each([["yes", 'You answered "Yes", but the firewall is off on 1 of your 1 device'], ["na", 'You answered "Not applicable", but the firewall is off']] as const)("%s stops counting when a device contradicts it", (answer, gap) => {
+    const { control, q } = host(allAnswers(answer), "problem");
+    expect(q.status).toBe("partial");
+    expect(control.status).toBe("partial");
+    expect(control.gaps[0]).toContain(gap);
+    expect(control.gaps[0]).not.toContain("ANNA");
+  });
+
+  it("never answers for the customer, or softens what they said", () => {
+    expect(host([], "ok").q).toMatchObject({ answer: null, status: "unanswered", conflict: null });
+    expect(host(allAnswers("no"), "problem").q).toMatchObject({ status: "gap", conflict: null });
+    expect(host(allAnswers("yes"), "unknown").control.status).toBe("pass");
   });
 });
 

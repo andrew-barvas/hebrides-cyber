@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import CeAssessment from "./CeAssessment";
 import { CE_QUESTIONS } from "@/lib/ceSelfAssessment";
+import { summariseCeDevices } from "@/lib/deviceAgent/ceEvidence";
 import type { Finding } from "@/lib/scanners";
 
 // The latest-completed-scan query result the mocked supabase client returns.
@@ -88,6 +89,30 @@ describe("CeAssessment", () => {
     threats({ ok: false, status: 500, json: async () => ({}) });
     render(<CeAssessment token="tok" />);
     expect(await screen.findByText(/couldn't read your Threat Watch fixes/)).toBeInTheDocument();
+  });
+
+  it("shows what devices report beside each answer, and where it doesn't match", async () => {
+    const evidence = summariseCeDevices([{ name: "Front desk", last_seen_at: "2026-12-31T08:00:00Z", token_expires_at: "2027-06-01T00:00:00Z", patch_status: "passes", posture: { items: [{ id: "firewall", state: "problem", detail: null }, { id: "antivirus", state: "ok", detail: null }] }, last_match: null }], new Date("2026-12-31T12:00:00Z"));
+    fetchMock.mockImplementation(async (url: string) => (url === "/api/account/ce-devices" ? ok({ evidence }) : ok({ available: true, answers: [{ questionKey: "firewalls.host", answer: "yes" }] })));
+    render(<CeAssessment token="tok" />);
+    expect(await screen.findByText(/Firewall: off \(1 device: Front desk\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Malware protection: running \(1 device\)/)).toBeInTheDocument();
+    expect(screen.getByText(/This doesn't match your answer/)).toBeInTheDocument();
+    expect(screen.getByText(/You answered "Yes", but the firewall is off/)).toBeInTheDocument();
+    // Their answer is theirs: nothing was saved for them.
+    expect(fetchMock.mock.calls.some((c) => c[1]?.method === "PUT")).toBe(false);
+  });
+
+  it("leaves devices out on a plan without them, and says when they couldn't be read", async () => {
+    const devices = (status: number) => fetchMock.mockImplementation(async (url: string) => (url === "/api/account/ce-devices" ? { ok: false, status, json: async () => ({}) } : ok({ available: true, answers: [] })));
+    devices(403);
+    const free = render(<CeAssessment token="tok" />);
+    await screen.findByText("Combined readiness");
+    expect(screen.queryByText(/devices/)).toBeNull();
+    free.unmount();
+    devices(500);
+    render(<CeAssessment token="tok" />);
+    expect(await screen.findByText(/couldn't read your devices/)).toBeInTheDocument();
   });
 
   it("saves an answer via PUT when a choice is clicked", async () => {
