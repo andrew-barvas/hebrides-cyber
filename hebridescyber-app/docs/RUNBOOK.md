@@ -335,8 +335,8 @@ drains.
 ### 6.6 The deploy pipeline is failing
 
 The gate is lint, type-check, unit tests with a coverage floor, and Playwright
-end-to-end; then, on `master` pushes, **Approve the release**, **Apply
-migrations + verify schema**, **Deploy to Azure Static Web Apps**, and the
+end-to-end, with the **Database tests** alongside on `master` pushes; then
+**Approve the release**, **Apply migrations + verify schema**, **Deploy to Azure Static Web Apps**, and the
 health check.
 
 **"Waiting" is not a failure.** When the GitHub environment `prod` has a
@@ -352,6 +352,7 @@ urgent fix or a revert waits too, so approve it straight away.
 | Unit tests | a real regression, or a worker timeout on a loaded machine | re-run once; if it passes alone it was load; if it repeats, fix it |
 | Coverage | coverage fell below the floor | add tests. **Never lower a floor** |
 | Playwright | a real UI break, or a flake | run `npm test` locally; do not skip |
+| Database tests | a migration or access rule is wrong, or no registry would serve Postgres ("Start Postgres" failed) | nothing live has changed. Fix it on a branch; if it was Postgres, choose **Re-run failed jobs** |
 | Apply migrations | SQL error, drift, or a database with no ledger | 6.7 |
 | Deploy (SWA) | an expired `AZURE_STATIC_WEB_APPS_API_TOKEN`, or an Azure outage | regenerate the token in the portal, update the secret (7.2); check Azure status |
 | Health check warns | the new build is unhealthy | 6.3 |

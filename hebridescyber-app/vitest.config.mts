@@ -10,6 +10,12 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
 // separate from Playwright, which owns real end-to-end browser tests
 // (see playwright.config.ts / tests/e2e/) — this config never starts a
 // dev server or a browser.
+
+// A run of one part of the tests (`--shard`, as deploy.yml does) sees only that
+// part's coverage, so it can't be held to the floor. deploy.yml puts the parts
+// together with --merge-reports and checks the floor there.
+const isPart = process.argv.some((arg) => arg.startsWith("--shard"));
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -18,13 +24,18 @@ export default defineConfig({
     },
   },
   test: {
-    environment: "jsdom",
     globals: true,
     setupFiles: ["./vitest.setup.ts"],
-    include: ["src/**/*.test.{ts,tsx}"],
+    // Starting jsdom for a file takes longer than most files' tests, so only
+    // component tests (.test.tsx) get it. A .test.ts file that needs a browser
+    // starts with `// @vitest-environment jsdom`.
+    projects: [
+      { extends: true, test: { name: "node", environment: "node", include: ["src/**/*.test.ts"] } },
+      { extends: true, test: { name: "dom", environment: "jsdom", include: ["src/**/*.test.tsx"] } },
+    ],
     coverage: {
       provider: "v8",
-      reporter: ["text", "html", "json-summary"],
+      reporter: isPart ? [] : ["text", "html", "json-summary"],
       include: ["src/**/*.{ts,tsx}"],
       exclude: [
         "src/app/**/layout.tsx",
@@ -42,7 +53,7 @@ export default defineConfig({
       // test:unit:coverage` reports) whenever a PR adds real coverage — see
       // the sibling WorldCup2026Predictions project's CLAUDE.md for the
       // same convention this mirrors.
-      thresholds: {
+      thresholds: isPart ? undefined : {
         statements: 90.7,
         branches: 84.1,
         functions: 91.9,

@@ -285,11 +285,13 @@ this, read "Offensive gate (Tier A)" in `docs/ARCHITECTURE-NOTES.md`. The rules:
 
 ## Testing strategy
 
-`deploy.yml` runs the four gates of rule 1 in order: lint, tsc, unit, e2e
-(`/verify` reproduces it). What the rules don't already say:
+`deploy.yml` runs the four gates of rule 1 side by side: lint and tsc, unit (in
+three parts), e2e (`/verify` runs them in order). What the rules don't already say:
 
 - Pre-existing `react-hooks/set-state-in-effect` lint warnings are known, not a
   regression signal.
+- Only `*.test.tsx` files get a simulated browser (jsdom). A `*.test.ts` file
+  that needs `window` or `document` starts with `// @vitest-environment jsdom`.
 - Vitest tests sit next to the module as `*.test.ts(x)`, except API-route tests,
   which go under `src/__tests__/api/` (a test under `src/pages/api/` becomes a
   route and breaks `npm run build`).
