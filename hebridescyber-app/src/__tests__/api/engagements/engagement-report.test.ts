@@ -239,6 +239,16 @@ describe("GET /api/engagements/<id>/report-json", () => {
     expect(json(res)).toMatchObject({ format: "security-testing-report", version: 1, engagement: { reference: "ENG-1" }, findings: [] });
   });
 
+  it("puts the customer's downloads on record, and not one that failed", async () => {
+    const taken = () => m.audit.mock.calls.map((c) => c[1]).filter((a) => a.action === "engagement_report.downloaded");
+    await call(jsonHandler, "GET");
+    await call(pdfHandler, "GET", undefined, { version: "board" });
+    expect(taken().map((a) => a.metadata)).toEqual([{ format: "json", version: "full" }, { format: "pdf", version: "board" }]);
+    m.loadPdf.mockRejectedValue(new Error("down"));
+    await call(pdfHandler, "GET");
+    expect(taken()).toHaveLength(2);
+  });
+
   it("says in each download which kept copy it is, and makes none when that can't be read", async () => {
     expect(json(await call(jsonHandler, "GET")).kept_version).toEqual({ version: 2, sha256: "abc", same_content: false });
     await call(pdfHandler, "GET");

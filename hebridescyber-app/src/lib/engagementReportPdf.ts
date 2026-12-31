@@ -21,7 +21,7 @@ import { loadActivity, loadCoverageWithTests, type ActivityEntry } from "./engag
 import { loadRetests } from "./engagementRetests";
 import { withControls, type ControlRef } from "./engagementControls";
 import { withCves } from "./engagementThreats";
-import { BAND_LABEL, OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, controlsByFramework } from "./engagementReportRules";
+import { BAND_LABEL, OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, TEST_METHOD, TEST_METHOD_TITLE, controlsByFramework } from "./engagementReportRules";
 import { SCOPE_CHANGE_LABEL, loadScopeChanges, type ScopeChange } from "./engagementScopeChanges";
 import { openScreenshot, reportScreenshots, type Screenshot } from "./engagementScreenshots";
 
@@ -322,6 +322,9 @@ ${STYLE}</head>
 
   ${coverageSection(input.coverage ?? [])}
 
+  <h2>${e(TEST_METHOD_TITLE)}</h2>
+  <ul>${TEST_METHOD.filter((_, k) => k !== 1 || input.coverage?.length).map((m) => `<li>${e(m)}</li>`).join("")}</ul>
+
   <h2>Findings</h2>
   ${engagement.evidence_deleted_at ? `<p class="muted">The evidence for these findings was deleted on ${e(day(engagement.evidence_deleted_at))}, after the time agreed for this engagement.</p>` : ""}
   ${findings || '<p class="muted">No findings were recorded in this engagement.</p>'}
@@ -376,7 +379,12 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   if (!shots.ok) throw new Error(shots.error.message);
   if (!scopeChanges.ok) throw new Error(scopeChanges.error.message);
   // Oldest first, so the newest retest of a finding is the one that stands.
-  const notes = new Map([...retests.data].reverse().filter((t) => t.status === "done").flatMap((t) => t.items.map((i) => [i.item_id, i.note] as const)));
+  // One that couldn't look never replaces what an earlier one saw, as in the result itself (194).
+  const notes = new Map<string, string>();
+  for (const t of [...retests.data].reverse()) {
+    if (t.status !== "done") continue;
+    for (const i of t.items) if (i.result !== "could_not_retest" || !notes.has(i.item_id)) notes.set(i.item_id, i.note);
+  }
   if (!engagement.data) return null;
   const controlled = await withControls(admin, r.engagement_id, (items.data ?? []) as Array<EngagementPdfItem & { id: string }>);
   if (!controlled.ok) throw new Error(controlled.error.message);

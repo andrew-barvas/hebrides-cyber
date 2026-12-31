@@ -301,6 +301,11 @@ during them:
   but it isn't shown as fixed. It counts again after that date, for a new version
   of the part, or if the flaw starts being used in attacks. A Threat Watch report
   you make for yourself can include your parts lists: tick that section.
+- **Threat Watch deadlines and notes** — we tell you three days before a fix
+  deadline, when one is missed, and a week before a risk you accepted ends. Your
+  team can write notes on each affected system, and only the person who wrote one
+  can delete it. Reports give each threat's CVEs, how sure we are and why, and
+  say what the check can't tell you.
 - **DMARC aggregate (RUA) reports** (E-66) — the half of the retired NCSC Mail
   Check a DNS lookup can't give you. A DNS check only tells you a DMARC record
   exists and its policy; the daily aggregate reports mailbox providers send to
