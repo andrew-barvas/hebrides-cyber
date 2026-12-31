@@ -165,7 +165,7 @@ jobs:
         run: |
           # Image pinned by digest, not the floating :stable tag — this job
           # holds the Supabase service-role key, so the image it runs must not
-          # change under us. Digest resolved from ghcr.io/zaproxy/zaproxy:2.17.1
+          # change under us. Digest of ghcr.io/zaproxy/zaproxy:20261129-stable (2.17.1), resolved
           # on 2026-12-31 (`docker buildx imagetools inspect` to re-resolve on a
           # deliberate bump). The API key is a random per-run value, never the
           # old literal "changeme": generated here, masked in the logs, and
@@ -175,7 +175,7 @@ jobs:
           echo "::add-mask::$ZAP_KEY"
           echo "ZAP_API_KEY=$ZAP_KEY" >> "$GITHUB_ENV"
           docker run -d --name zap -p 8090:8090 \
-            ghcr.io/zaproxy/zaproxy@sha256:fe2488fefce791fb4cb8588a19b0a3b055f50c66fb6fb729e0f91e3a2c9d88d8 \
+            ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
             zap.sh -daemon -host 0.0.0.0 -port 8090 \
             -config api.key="$ZAP_KEY" \
             -config api.addrs.addr.name=.* \
