@@ -41,7 +41,7 @@ import handler from "@/pages/api/keys";
 async function call(method: RequestMethod, body?: Row) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, body });
   await handler(req, res);
-  return { status: res._getStatusCode(), body: res._getJSONData() };
+  return { status: res._getStatusCode(), body: res._getJSONData() as { error?: string; expires_at?: string | null; keys: Row[] } };
 }
 const daysAhead = (iso: unknown) => (Date.parse(String(iso)) - Date.now()) / 86_400_000;
 
