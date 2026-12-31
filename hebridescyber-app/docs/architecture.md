@@ -420,7 +420,7 @@ flowchart TB
     NEXT --> BLOB[(Azure Blob)]:::ext
     NEXT --> STRIPE[Stripe - Scanner prices set, no real purchase tested, Lookout prices not created - OT-34]:::warn
     subgraph GHA[GitHub Actions - only place scans run]
-        DEPLOY[deploy.yml: lint->tsc->unit->e2e->migrate->deploy->health]:::live
+        DEPLOY[deploy.yml: lint->tsc->unit->e2e + database tests->migrate->deploy->health]:::live
         SCANWF[scheduled-scans work job on ubuntu-24.04 + on-demand-scan]:::live
         CONTENT[blog / newsletter / threats / reports / retention / deletion /<br/>weekly fix email / DB size guard / CVE index sync]:::live
     end

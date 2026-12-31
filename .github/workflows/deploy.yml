@@ -158,6 +158,18 @@ jobs:
         working-directory: hebridescyber-app
         run: npm run size:check
 
+  # ── Database tests ─────────────────────────────────────────────────
+  # A migration can't be taken back once it has run on the live database, so
+  # every release runs the database tests first, alongside the checks, and stops
+  # if they fail or can't start. Pull requests run the same workflow by itself,
+  # when they touch what it tests. It uses no secrets, so it is given none.
+  db-tests:
+    name: Database tests
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/db-tests.yml
+
   # ── Wait for approval ──────────────────────────────────────────────
   # Pauses the release when the GitHub environment "prod" has a required
   # reviewer, and passes straight through when it has none. It is its own job
@@ -168,7 +180,7 @@ jobs:
   approve:
     runs-on: ubuntu-latest
     name: Approve the release
-    needs: check
+    needs: [check, db-tests]
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     environment: prod
     permissions: {}
@@ -285,7 +297,7 @@ jobs:
 
   # ── Deploy ─────────────────────────────────────────────────────────
   # Only runs on push to master (not on pull_request), and only after
-  # the check job passes and the release is approved.
+  # the check job and the database tests pass and the release is approved.
   deploy:
     runs-on: ubuntu-latest
     name: Deploy to Azure Static Web Apps
