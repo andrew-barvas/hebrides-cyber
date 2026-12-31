@@ -16,6 +16,7 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { generateWebhookSecret } from "@/lib/webhooks";
 import { chatKind, chatLinkProblem, shownUrl } from "@/lib/webhookChat";
 import { logAuditEvent } from "@/lib/audit";
+import { isMissingSchemaError } from "@/lib/dbErrors";
 import { choicesOffered, engagementOptions, notOneOf } from "@/lib/engagementOptions";
 import { validateNoSsrf } from "@/lib/ownership";
 import { parseBody } from "@/lib/validate";
@@ -69,14 +70,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "GET") {
     // Never select `secret` for the list view — it only needs to exist
     // server-side, to sign outgoing deliveries.
-    const { data, error } = await supabaseAdmin
-      .from("webhooks")
-      .select("id, name, url, events, failure_count, last_success_at, last_failure_at, last_error, disabled_at, created_at")
-      .eq("owner", caller.ownerId)
-      .order("created_at", { ascending: false });
+    const COLUMNS = "id, name, url, events, failure_count, last_success_at, last_failure_at, last_error, disabled_at, created_at";
+    const read = (columns: string) => supabaseAdmin.from("webhooks").select(columns).eq("owner", caller.ownerId).order("created_at", { ascending: false });
+    // Before migration 195 no webhook has a new secret waiting.
+    const { data, error } = await read(`${COLUMNS}, next_secret_at`).then((r) => (isMissingSchemaError(r.error) ? read(COLUMNS) : r));
 
     if (error) return respondInternalError(res, "webhooks", error);
-    return res.status(200).json({ webhooks: (data ?? []).map(shown), ...(await engagementOptions(supabaseAdmin, caller.ownerId, "webhooks")) });
+    return res.status(200).json({ webhooks: ((data ?? []) as unknown as Array<{ url: string }>).map(shown), ...(await engagementOptions(supabaseAdmin, caller.ownerId, "webhooks")) });
   }
 
   if (req.method === "POST") {

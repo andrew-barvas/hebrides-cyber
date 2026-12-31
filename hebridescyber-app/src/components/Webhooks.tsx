@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import WebhookDeliveries from "./WebhookDeliveries";
 import { offeredEvents, type WebhookEventType } from "@/lib/threatWatch/alertRouting";
 
@@ -32,6 +33,8 @@ type Webhook = {
   last_error?: string | null;
   disabled_at: string | null;
   created_at: string;
+  /** When a new signing secret was made that isn't in use yet (migration 195). */
+  next_secret_at?: string | null;
 };
 
 const CHANNEL = { slack: "Slack channel", teams: "Microsoft Teams channel" } as const;
@@ -151,6 +154,34 @@ export default function Webhooks({ token }: { token: string }) {
       // Teams accepts a message before posting it, so only the channel shows that it arrived.
       setRowNote({ id: w.id, ok: true, text: `Test sent${body.turned_on ? ", and it's back on" : ""}.${w.kind ? " Check that the message appears in the channel." : ""}` });
       await load();
+    });
+
+  const post = async (path: string, body: Record<string, unknown>) => {
+    const res = await fetch(path, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const answer = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(answer.error ?? "That didn't work. Try again.");
+    return answer as { secret?: string };
+  };
+
+  const secretStep = (w: Webhook, step: "prepare" | "switch" | "cancel") =>
+    act(w, async () => {
+      const { secret } = await post("/api/webhooks/secret", { id: w.id, step });
+      if (secret) {
+        setFreshSecret(secret);
+        setCopied(false);
+      }
+      setRowNote({
+        id: w.id,
+        ok: true,
+        text: { prepare: "New secret made. Copy it from the top of this list.", switch: "Switched. Everything from now on is signed with the new secret.", cancel: "Cancelled. The webhook keeps its old secret." }[step],
+      });
+      await load();
+    });
+
+  const testNewSecret = (w: Webhook) =>
+    act(w, async () => {
+      await post("/api/webhooks/test", { id: w.id, new_secret: true });
+      setRowNote({ id: w.id, ok: true, text: "Test sent, signed with the new secret, and your endpoint accepted it." });
     });
 
   async function copySecret() {
@@ -308,6 +339,15 @@ export default function Webhooks({ token }: { token: string }) {
                 >
                   {openDeliveries === w.id ? "Hide deliveries" : "Deliveries"}
                 </button>
+                {!w.kind && !w.next_secret_at && (
+                  <button
+                    onClick={() => void secretStep(w, "prepare")}
+                    disabled={busy === w.id}
+                    className="text-xs text-cybermuted hover:text-neon disabled:opacity-40 transition-colors"
+                  >
+                    New secret
+                  </button>
+                )}
                 {confirming === w.id ? (
                   <>
                     <button onClick={() => void remove(w)} disabled={busy === w.id} className="text-xs font-semibold text-danger hover:underline disabled:opacity-40">
@@ -323,6 +363,18 @@ export default function Webhooks({ token }: { token: string }) {
                   </button>
                 )}
               </div>
+              {w.next_secret_at && (
+                <div className="w-full space-y-2 rounded-md border border-cyberborder bg-cyberbg p-3">
+                  <p className="text-xs leading-relaxed text-cybertext/70">
+                    A new secret was made on {new Date(w.next_secret_at).toLocaleDateString("en-GB")} and isn&apos;t in use yet. Set your endpoint to accept either secret, test it, then switch. If the old secret has leaked, switch straight away.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => void testNewSecret(w)} disabled={busy === w.id}>Send test with the new secret</Button>
+                    <Button size="sm" onClick={() => void secretStep(w, "switch")} disabled={busy === w.id}>Switch to the new secret</Button>
+                    <Button size="sm" variant="ghost" onClick={() => void secretStep(w, "cancel")} disabled={busy === w.id}>Cancel the new secret</Button>
+                  </div>
+                </div>
+              )}
               {rowNote?.id === w.id && (
                 <p className={`w-full text-xs ${rowNote.ok ? "text-neon" : "text-danger"}`} role={rowNote.ok ? "status" : "alert"}>
                   {rowNote.text}
