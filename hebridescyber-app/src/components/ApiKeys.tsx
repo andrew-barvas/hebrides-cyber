@@ -4,6 +4,8 @@ import { useCallback, useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+import { DEFAULT_KEY_LIFETIME, KEY_LIFETIMES, keyEndState } from "@/lib/apiKeyExpiry";
 import { API_SCOPES, BUILD_KEYS, DEFAULT_KEY_SCOPES, SCOPE_LABELS, UNLAUNCHED_SCOPES, beyondABuild, offeredScopes, type ApiScope } from "@/lib/apiScopes";
 
 type ApiKey = {
@@ -19,7 +21,77 @@ type ApiKey = {
   last_blocked_at: string | null;
   /** What the key may do (migration 094). */
   scopes?: ApiScope[];
+  /** When it stops working (migration 194). Null = never. */
+  expires_at?: string | null;
 };
+
+/** The choice's value in the form: a number of days, or "none". */
+const lifetimeOf = (value: string) => (value === "none" ? null : Number(value));
+
+function LifetimeSelect({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  const id = useId();
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2">
+      <Label htmlFor={id} className="text-xs">{label}</Label>
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="rounded-md border border-cyberborder bg-cyberbg px-2 py-1.5 text-sm text-cybertext transition-colors focus:border-neon"
+      >
+        {KEY_LIFETIMES.map((days) => (
+          <option key={days} value={days}>{days === 365 ? "1 year" : `${days} days`}</option>
+        ))}
+        <option value="none">No end date</option>
+      </select>
+    </div>
+  );
+}
+
+function EndDate({ expiresAt }: { expiresAt: string | null | undefined }) {
+  const state = keyEndState(expiresAt);
+  if (state === "none") return <p className="mt-0.5 text-xs text-cybermuted">No end date</p>;
+  if (state === "ended") return <p className="mt-0.5 text-xs text-danger">Stopped working on {formatDate(expiresAt!)}. Make a new key to replace it.</p>;
+  return <p className={cn("mt-0.5 text-xs", state === "soon" ? "text-warning" : "text-cybermuted")}>Stops working on {formatDate(expiresAt!)}</p>;
+}
+
+function EndDateEditor({ apiKey, token, onSaved }: { apiKey: ApiKey; token: string; onSaved: () => Promise<void> }) {
+  const [value, setValue] = useState(String(DEFAULT_KEY_LIFETIME));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/keys", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ id: apiKey.id, expires_in_days: lifetimeOf(value) }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? "Could not save the end date");
+      await onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 w-full space-y-2 rounded-md border border-cyberborder bg-cyberbg p-3">
+      <LifetimeSelect label="Stops working, counted from today" value={value} onChange={setValue} />
+      <p className="text-xs leading-relaxed text-cybermuted">
+        We email the account owner 14 days before a key ends, and again when it has. A key that has ended can&apos;t be turned back on.
+      </p>
+      {error && <p className="text-xs text-danger" role="alert">{error}</p>}
+      <Button size="sm" onClick={save} disabled={saving}>
+        {saving ? "Saving…" : "Save end date"}
+      </Button>
+    </div>
+  );
+}
 
 function AssistantNote({ scopes }: { scopes: ApiScope[] }) {
   // No assistant tool reads penetration tests or the activity log, so those alone give it nothing.
@@ -236,6 +308,8 @@ export default function ApiKeys({ token }: { token: string }) {
   const [copied, setCopied] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [scopesId, setScopesId] = useState<string | null>(null);
+  const [endDateId, setEndDateId] = useState<string | null>(null);
+  const [lifetime, setLifetime] = useState(String(DEFAULT_KEY_LIFETIME));
   /** The account has an engagement, so its scope is offered. */
   const [engagements, setEngagements] = useState(false);
   const [newScopes, setNewScopes] = useState<ApiScope[]>([...DEFAULT_KEY_SCOPES]);
@@ -266,7 +340,7 @@ export default function ApiKeys({ token }: { token: string }) {
       const res = await fetch("/api/keys", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ name, scopes: newScopes }),
+        body: JSON.stringify({ name, scopes: newScopes, expires_in_days: lifetimeOf(lifetime) }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not create key");
@@ -368,6 +442,7 @@ export default function ApiKeys({ token }: { token: string }) {
         >
           {creating ? "Creating…" : "Create key"}
         </button>
+        <LifetimeSelect label="Stops working after" value={lifetime} onChange={setLifetime} />
         <BuildKeyChoices value={newScopes} onChange={setNewScopes} />
         <ScopeChecks value={newScopes} onChange={setNewScopes} engagements={engagements} />
         <BroadBuildKeyNote name={name} scopes={newScopes} advice="Choose what the build does above to leave those out." />
@@ -387,6 +462,7 @@ export default function ApiKeys({ token }: { token: string }) {
                   {k.key_prefix}…
                   {k.last_used_at ? ` · last used ${formatDate(k.last_used_at)}` : " · never used"}
                 </p>
+                <EndDate expiresAt={k.expires_at} />
                 <p className="mt-0.5 text-xs text-cybermuted break-all">
                   {k.allowed_cidrs.length === 0
                     ? "Usable from any IP address"
@@ -402,7 +478,15 @@ export default function ApiKeys({ token }: { token: string }) {
                   </p>
                 )}
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                {keyEndState(k.expires_at) !== "ended" && (<>
+                <button
+                  onClick={() => setEndDateId(endDateId === k.id ? null : k.id)}
+                  aria-expanded={endDateId === k.id}
+                  className="text-xs text-cybermuted hover:text-neon transition-colors"
+                >
+                  End date
+                </button>
                 <button
                   onClick={() => setEditingId(editingId === k.id ? null : k.id)}
                   aria-expanded={editingId === k.id}
@@ -417,6 +501,7 @@ export default function ApiKeys({ token }: { token: string }) {
                 >
                   Scopes
                 </button>
+                </>)}
                 <button
                   onClick={() => revoke(k.id)}
                   className="text-xs text-cybermuted hover:text-red-400 transition-colors"
@@ -424,6 +509,16 @@ export default function ApiKeys({ token }: { token: string }) {
                   Revoke
                 </button>
               </div>
+              {endDateId === k.id && (
+                <EndDateEditor
+                  apiKey={k}
+                  token={token}
+                  onSaved={async () => {
+                    setEndDateId(null);
+                    await load();
+                  }}
+                />
+              )}
               {scopesId === k.id && (
                 <ScopeEditor
                   apiKey={k}

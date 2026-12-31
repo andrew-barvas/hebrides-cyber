@@ -1,5 +1,5 @@
 // API key management — GET (list), POST (create, optionally with scopes),
-// PATCH (set a key's IP allowlist or its scopes), DELETE (revoke).
+// PATCH (set a key's IP allowlist, scopes or end date), DELETE (revoke).
 //
 // Scopes (migration 094, docs/THREAT-WATCH.md §7.1): a key made without
 // `scopes` gets DEFAULT_KEY_SCOPES; the rest are opt-in, and engagements:read
@@ -12,6 +12,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { KEY_LIFETIMES, keyEndState, keyEndsAt } from "@/lib/apiKeyExpiry";
 import { mintApiKey } from "@/lib/apiKeys";
 import { API_SCOPES, DEFAULT_KEY_SCOPES, normaliseScopes, offeredScopes, readScopes } from "@/lib/apiScopes";
 import { logAuditEvent } from "@/lib/audit";
@@ -23,9 +24,19 @@ import { respondInternalError } from "@/lib/apiError";
 
 const scopesSchema = z.array(z.enum(API_SCOPES, { error: () => notOneOf(offeredScopes(false)) })).min(1, "choose at least one scope").max(API_SCOPES.length);
 
+/** Days from today, or null for no end date. */
+const lifetimeSchema = z.literal(KEY_LIFETIMES, { error: `expires_in_days must be ${KEY_LIFETIMES.join(", ")} or null` }).nullable();
+const NO_END_DATES = "End dates aren't enabled on this server yet (database migration 194 pending).";
+
 const createSchema = z.object({
   name: z.string().min(1, "name is required").max(60, "name must be 60 characters or fewer"),
   scopes: scopesSchema.optional(),
+  expires_in_days: lifetimeSchema.optional(),
+});
+
+const endDateSchema = z.object({
+  id: z.string().min(1, "id is required"),
+  expires_in_days: lifetimeSchema,
 });
 
 const scopesUpdateSchema = z.object({
@@ -54,6 +65,7 @@ type ApiKeyRow = {
   last_blocked_ip?: string | null;
   last_blocked_at?: string | null;
   scopes?: string[];
+  expires_at?: string | null;
 };
 
 /** The client-facing shape — never key_hash. The allowlist columns arrive
@@ -70,6 +82,7 @@ function toClientKey(row: ApiKeyRow) {
     last_blocked_ip: row.last_blocked_ip ?? null,
     last_blocked_at: row.last_blocked_at ?? null,
     scopes: readScopes(row.scopes),
+    expires_at: row.expires_at ?? null,
   };
 }
 
@@ -125,6 +138,38 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json({ id: parsed.id, scopes });
   }
 
+  if (req.method === "PATCH" && req.body && typeof req.body === "object" && "expires_in_days" in req.body) {
+    const parsed = parseBody(endDateSchema, req.body, res);
+    if (!parsed) return;
+    const now = new Date();
+    const expires_at = keyEndsAt(parsed.expires_in_days, now);
+    // A key that has ended stays ended: whoever still holds it was told it no longer works.
+    const { data, error } = await supabaseAdmin
+      .from("api_keys")
+      .update({ expires_at, expiry_notice: null })
+      .eq("id", parsed.id)
+      .eq("owner", caller.ownerId)
+      .is("revoked_at", null)
+      .or(`expires_at.is.null,expires_at.gt.${now.toISOString()}`)
+      .select("id")
+      .maybeSingle();
+    if (error) {
+      if (isMissingSchemaError(error)) return res.status(503).json({ error: NO_END_DATES });
+      return respondInternalError(res, "keys", error);
+    }
+    if (!data) return res.status(404).json({ error: "Key not found, or it has already ended. Make a new key instead." });
+
+    await logAuditEvent(supabaseAdmin, {
+      actorId: caller.ownerId,
+      ownerId: caller.ownerId,
+      action: "api_key.end_date_changed",
+      resourceType: "api_key",
+      resourceId: parsed.id,
+      metadata: { expires_at },
+    });
+    return res.status(200).json({ id: parsed.id, expires_at });
+  }
+
   if (req.method === "PATCH") {
     const parsed = parseBody(allowlistSchema, req.body, res);
     if (!parsed) return;
@@ -167,18 +212,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!keyName) return res.status(400).json({ error: "name is required" });
     if (!(await choicesOffered(res, "keys", supabaseAdmin, caller.ownerId, "scopes", parsed.scopes ?? [], offeredScopes(false)))) return;
 
+    // "*" so this works before migration 194; a key that has ended doesn't count.
     const { data: existing, error: countError } = await supabaseAdmin
       .from("api_keys")
-      .select("id")
+      .select("*")
       .eq("owner", caller.ownerId)
       .is("revoked_at", null);
     if (countError) return respondInternalError(res, "keys", countError);
 
-    if ((existing?.length ?? 0) >= 20) {
+    if (((existing ?? []) as ApiKeyRow[]).filter((k) => keyEndState(k.expires_at) !== "ended").length >= 20) {
       return res.status(400).json({ error: "Key limit reached (20 active). Revoke an unused key first." });
     }
 
     const scopes = normaliseScopes(parsed.scopes ?? DEFAULT_KEY_SCOPES);
+    const expires_at = keyEndsAt(parsed.expires_in_days ?? null);
     const minted = mintApiKey();
     const { data, error } = await supabaseAdmin
       .from("api_keys")
@@ -188,10 +235,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         key_hash: minted.key_hash,
         key_prefix: minted.key_prefix,
         scopes,
+        ...(expires_at && { expires_at }),
       })
       .select("id, name, key_prefix, created_at")
       .single();
 
+    if (error && expires_at && isMissingSchemaError(error)) return res.status(503).json({ error: NO_END_DATES });
     if (error) return respondInternalError(res, "keys", error);
 
     await logAuditEvent(supabaseAdmin, {
@@ -200,12 +249,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       resourceType: "api_key",
       resourceId: data.id,
       ownerId: caller.ownerId,
-      metadata: { name: keyName, key_prefix: data.key_prefix, scopes },
+      metadata: { name: keyName, key_prefix: data.key_prefix, scopes, expires_at },
     });
 
     // The only time the plaintext is ever returned. It is not stored, so it
     // cannot be shown again — the UI must make that clear to the user.
-    return res.status(201).json({ ...data, scopes, key: minted.plaintext });
+    return res.status(201).json({ ...data, scopes, expires_at, key: minted.plaintext });
   }
 
   if (req.method === "DELETE") {

@@ -342,6 +342,7 @@ readiness (Sprint 15+); the library layer is complete and tested.
 | SSO/SAML | **Deleted** (confirmed gone from `src/` as of 2026-10-12; was never wired to a route) | ~~`src/lib/ssoSaml.ts`~~ | n/a |
 | RBAC | **Deleted** (2026-10-13; was unwired — no route ever called it) | ~~`src/lib/rbac.ts`~~ | n/a |
 | SCIM 2.0 provisioning | **Deleted** (2026-10-13; was unwired) | ~~`src/lib/scimProvisioning.ts`~~ | n/a |
+| API key end dates | **Live, per API key** once migration 194 is applied: 30, 90, 180 or 365 days, or none. Enforced in `apiKeys.ts`; an ended key gets the same 401 as an unknown one and can't be turned back on. The owner is emailed 14 days before and once it has ended | `src/lib/apiKeyExpiry.ts`, `src/lib/apiKeys.ts`, `src/lib/apiKeyReminders.ts`, `src/pages/api/keys.ts`, `src/components/ApiKeys.tsx` | ✅ `apiKeys.test.ts`, `apiKeyReminders.test.ts`, `__tests__/api/keys-end-date.test.ts`, `ApiKeys.test.tsx`, `apiKeyEndDates.db.test.ts` |
 | IP allowlisting | **Live, per API key** (IPv4 + IPv6). Enforced in `apiAuth.ts`; a refused key gets the same 401 as an unknown one, and the refusal is recorded on the key. Set via `PATCH /api/keys` and the dashboard's API keys panel. Needs migration 042; until then keys stay unrestricted and saving returns 503 | `src/lib/ipAllowlist.ts`, `src/lib/apiAuth.ts`, `src/pages/api/keys.ts`, `src/components/ApiKeys.tsx` | ✅ `ipAllowlist.test.ts`, `apiAuth.test.ts`, `__tests__/api/keys.test.ts`, `ApiKeys.test.tsx` |
 
 ### Organization & Multi-tenancy

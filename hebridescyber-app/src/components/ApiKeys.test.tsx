@@ -224,7 +224,7 @@ describe("ApiKeys scopes, create and revoke", () => {
     for (const label of ["Read scans", "Run scans", "Read findings"]) fireEvent.click(within(form).getByLabelText(label));
     fireEvent.click(screen.getByRole("button", { name: "Create key" }));
     expect(await screen.findByText("hc_live_fresh")).toBeInTheDocument();
-    expect(sent("POST")).toEqual({ name: "Threat bot", scopes: ["threats:read"] });
+    expect(sent("POST")).toEqual({ name: "Threat bot", scopes: ["threats:read"], expires_in_days: 365 });
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("hc_live_fresh"));
     fireEvent.click(screen.getByRole("button", { name: /dismiss/ }));
