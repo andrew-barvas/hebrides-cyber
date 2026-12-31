@@ -21,7 +21,7 @@
 //     list — detection gets narrower, never wrong.
 import { createHash } from "node:crypto";
 
-export const RETIRE_DATA_COMMIT = "69016f934568b93ce2517073dc2ac99dba615215";
+export const RETIRE_DATA_COMMIT = "432538543ac16b1ab3c1d22f89a103d50624a130";
 const RETIRE_DATA_URL = `https://raw.githubusercontent.com/RetireJS/retire.js/${RETIRE_DATA_COMMIT}/repository/jsrepository.json`;
 const VERSION_TOKEN = "§§version§§";
 // Dotted numbers plus an optional pre-release tag. A looser "[0-9][0-9a-z.]*"

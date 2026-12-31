@@ -11,7 +11,7 @@ dependencies listed in `package.json` (whose licences ship with each package).
   `repository/jsrepository.json`, pinned to the commit in
   `RETIRE_DATA_COMMIT`. Fetched at scan time. The only copy in this
   repository is `bench/fixtures/retire-subset.json` (the jquery, jquery-ui
-  and lodash entries, unchanged), which keeps the accuracy benchmark offline.
+  and lodash entries, without the fields we don't use), which keeps the accuracy benchmark offline.
 - **Licence:** Apache License 2.0. Copyright the retire.js authors (Erlend
   Oftedal and contributors). https://www.apache.org/licenses/LICENSE-2.0
 - **Changes:** none to the data. We read its extractors and vulnerable

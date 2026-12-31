@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildInteractshArgs, buildNucleiArgs, buildTagArgument, parseNucleiOutput } from "./nuclei";
+import { NUCLEI_REQUESTS_PER_SECOND, NUCLEI_TIMEOUT_MS, buildInteractshArgs, buildNucleiArgs, buildTagArgument, nucleiTarget, parseNucleiOutput } from "./nuclei";
 
 describe("buildTagArgument", () => {
   it("scopes nuclei to the newer CMS platforms by their real template tags", () => {
@@ -50,10 +50,95 @@ describe("parseNucleiOutput", () => {
       {
         severity: "high",
         title: "ZzzCMS 1.75 - Server-Side Request Forgery",
-        detail: "ZzzCMS is vulnerable to SSRF.",
+        detail: "ZzzCMS is vulnerable to SSRF. Matched at: https://example.com/plugins/ueditor/php/controller.php",
         templateId: "zzzcms-ssrf",
+        matchedAt: ["https://example.com/plugins/ueditor/php/controller.php"],
       },
     ]);
+  });
+
+  // generic-env tries over 20 paths, so without the address the customer is
+  // told an env file is public but not which one.
+  it("says where the template matched, even when the template has a description", () => {
+    const [finding] = parseNucleiOutput(
+      JSON.stringify([{ "template-id": "generic-env", info: { name: "Generic Env File Disclosure", severity: "high", description: "An env file was found." }, "matched-at": "https://example.com/.env.bak" }]),
+      "https://example.com",
+    );
+    expect(finding.detail).toBe("An env file was found. Matched at: https://example.com/.env.bak");
+    expect(finding.matchedAt).toEqual(["https://example.com/.env.bak"]);
+  });
+
+  // nuclei writes one result per matcher and per path. They share a checkId, so
+  // left separate the report repeats itself and the score charges each one.
+  it("folds several results of one template into one finding that lists them all", () => {
+    const entry = (matcher: string) => ({
+      "template-id": "http-missing-security-headers",
+      "matcher-name": matcher,
+      info: { name: "HTTP Missing Security Headers", severity: "info", description: "Headers are missing." },
+      "matched-at": "https://example.com",
+    });
+    const findings = parseNucleiOutput(JSON.stringify([entry("x-frame-options"), entry("referrer-policy"), entry("x-frame-options")]), "https://example.com");
+    expect(findings).toHaveLength(1);
+    expect(findings[0].matchers).toEqual(["x-frame-options", "referrer-policy"]);
+    expect(findings[0].matchedAt).toEqual(["https://example.com/"]);
+    expect(findings[0].detail).toBe("Headers are missing. Matched on: x-frame-options, referrer-policy. Matched at: https://example.com/");
+  });
+
+  it("keeps the highest severity and every CVE when results are folded", () => {
+    const entry = (severity: string, cve: string, path: string) => ({ "template-id": "t", info: { name: "T", severity, classification: { "cve-id": [cve] } }, "matched-at": `https://example.com/${path}` });
+    const [finding, ...rest] = parseNucleiOutput(JSON.stringify([entry("low", "cve-2024-1111", "a"), entry("critical", "CVE-2024-2222", "b"), entry("unknown", "CVE-2024-1111", "c")]), "https://example.com");
+    expect(rest).toEqual([]);
+    expect(finding).toMatchObject({ severity: "critical", cveIds: ["CVE-2024-1111", "CVE-2024-2222"] });
+    expect(finding.matchedAt).toHaveLength(3);
+  });
+
+  it("keeps different templates apart, and results that name no template", () => {
+    const findings = parseNucleiOutput(JSON.stringify([{ "template-id": "a", info: { name: "A" } }, { "template-id": "b", info: { name: "B" } }, { info: { name: "C" } }, { info: { name: "D" } }]), "https://example.com");
+    expect(findings.map((f) => f.title)).toEqual(["A", "B", "C", "D"]);
+  });
+
+  it("shortens a long list of addresses instead of printing all of them", () => {
+    const entries = Array.from({ length: 14 }, (_, i) => ({ "template-id": "t", info: { name: "T" }, "matched-at": `https://example.com/p${i}` }));
+    const [finding] = parseNucleiOutput(JSON.stringify(entries), "https://example.com");
+    expect(finding.matchedAt).toHaveLength(10);
+    expect(finding.detail).toMatch(/p9 and 4 more$/);
+  });
+
+  // The report is stored and shared: a query string can carry a test payload,
+  // and extracted-results can carry the very secret the template found.
+  it("never repeats query strings, sign-in details or extracted values", () => {
+    const [finding] = parseNucleiOutput(
+      JSON.stringify([{ "template-id": "t", info: { name: "T" }, "matched-at": "https://user:hunter2@example.com/a?token=abc123#frag", "extracted-results": ["AKIAEXAMPLESECRET"] }]),
+      "https://example.com",
+    );
+    expect(finding.matchedAt).toEqual(["https://example.com/a"]);
+    expect(JSON.stringify(finding)).not.toMatch(/hunter2|abc123|AKIA|user:/);
+  });
+
+  it("accepts the host and port that TLS and network templates report", () => {
+    const [finding] = parseNucleiOutput(JSON.stringify([{ "template-id": "deprecated-tls", info: { name: "Deprecated TLS" }, "matched-at": "example.com:443" }]), "https://example.com");
+    expect(finding.matchedAt).toEqual(["example.com:443"]);
+  });
+});
+
+// Measured with nuclei 3.11.1: templates that write {{BaseURL}}{{paths}} asked a
+// target ending in "/" for "//.env", so an exposed /.env went unreported.
+describe("nucleiTarget", () => {
+  it.each([
+    ["https://t.example/", "https://t.example"],
+    ["https://t.example", "https://t.example"],
+    ["http://127.0.0.1:8099/", "http://127.0.0.1:8099"],
+    // A folder's own slash stays: without it many servers answer with a redirect.
+    ["https://t.example/shop/", "https://t.example/shop/"],
+    ["https://t.example/?a=/", "https://t.example/?a=/"],
+    ["not a url/", "not a url/"],
+  ])("%s becomes %s", (from, to) => {
+    expect(nucleiTarget(from)).toBe(to);
+  });
+
+  it("is what nuclei is given", () => {
+    const args = buildNucleiArgs("https://t.example/", "cve", "/tmp/o.json", {});
+    expect(args[args.indexOf("-target") + 1]).toBe("https://t.example");
   });
 });
 
@@ -86,9 +171,25 @@ describe("buildInteractshArgs", () => {
 });
 
 describe("buildNucleiArgs", () => {
+  // Without -duc nuclei checks for newer templates as it starts and replaces
+  // the pinned, SHA-256-checked set with whatever is newest.
+  it("always keeps nuclei from updating itself or its pinned templates", () => {
+    for (const options of [{}, { nonIntrusive: true }]) expect(buildNucleiArgs("https://t.example", "cve", "/tmp/o.json", {}, options)).toContain("-duc");
+  });
+
+  // nuclei's own default is 150 a second, and it reached 258 against one site.
+  it("caps the speed, and allows long enough to finish at that speed", () => {
+    const args = buildNucleiArgs("https://t.example", "cve", "/tmp/o.json", {}, { nonIntrusive: true });
+    const perSecond = Number(args[args.indexOf("-rl") + 1]);
+    expect(perSecond).toBe(NUCLEI_REQUESTS_PER_SECOND);
+    expect(perSecond).toBeLessThanOrEqual(50);
+    // 7,448 requests: the measured run for a site with WordPress, PHP and Apache.
+    expect(NUCLEI_TIMEOUT_MS / 1000).toBeGreaterThan((7_448 / perSecond) * 2);
+  });
+
   it("keeps the existing arguments and appends the out-of-band ones", () => {
     expect(buildNucleiArgs("https://t.example", "cve,ssrf", "/tmp/o.json", {})).toEqual([
-      "-target", "https://t.example", "-tags", "cve,ssrf", "-json-export", "/tmp/o.json", "-silent", "-timeout", "10",
+      "-target", "https://t.example", "-tags", "cve,ssrf", "-json-export", "/tmp/o.json", "-silent", "-duc", "-rl", "50", "-timeout", "10",
     ]);
     expect(buildNucleiArgs("https://t.example", "cve", "/tmp/o.json", { INTERACTSH_SERVER: "oast.example.co.uk" }).slice(-2)).toEqual(["-iserver", "oast.example.co.uk"]);
   });
