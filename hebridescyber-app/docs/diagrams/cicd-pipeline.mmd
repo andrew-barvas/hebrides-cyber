@@ -10,12 +10,13 @@ flowchart TD
     G1 --> G2[type check - tsc --noEmit]:::gate
     G2 --> G3[unit + coverage floor 71/64/72/72]:::gate
     G3 --> G4[e2e - Playwright hermetic]:::gate
-    G4 --> G5[apply migrations + drift check]:::gate
+    G4 --> G5B[database tests, on release]:::gate
+    G5B --> G5[apply migrations + drift check]:::gate
     G5 --> DEP[deploy.yml -> Azure SWA]:::deploy
     DEP --> HC[health check /api/health]:::deploy
 
     subgraph OTHER[Other CI workflows]
-        W1[db-tests.yml - real Postgres RLS tests]:::gate
+        W1[db-tests.yml - real Postgres RLS tests, also part of a release]:::gate
         W2[benchmark.yml - precision/recall, weekly]:::gate
         W3[sast-rules.yml - opengrep validate/test]:::gate
         W4[terraform-security-scan.yml - Checkov]:::gate
