@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const LAST_UPDATED = "December 2026";
+const LAST_UPDATED = "January 2027";
 const CONTACT_EMAIL = "admin@hebridescyber.co.uk";
 const COMPANY = "Hebrides Cyber";
 const COMPANY_LOCATION = "Scotland, UK";
@@ -56,6 +56,11 @@ export default function PrivacyPage() {
             <li>The email addresses you ask us to send scheduled reports to</li>
             <li>Comments you write and files you attach to a finding, and who added them. Files are stored encrypted, and are shown only to your account and its team</li>
           </ul>
+          <p>
+            If you join someone&apos;s team, its owner can see your email address, your role, whether you use
+            two-factor sign-in and the day you last used Hebrides Cyber. When they review who has access, those
+            details are kept in their activity log for 12 months.
+          </p>
 
           <h3>2b. Scan data</h3>
           <p>
