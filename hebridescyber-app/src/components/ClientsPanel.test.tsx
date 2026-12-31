@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import ClientsPanel from "./ClientsPanel";
+import ClientsPanel, { softwareLine } from "./ClientsPanel";
 
 const none = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
 const site = (host: string, over: object = {}) => ({ host, scanId: `scan-${host}`, completedAt: "2026-12-20T00:00:00Z", score: 80, counts: none, exploited: 0, stale: false, ...over });
-const NO_REPORT = { report: null };
+const NO_REPORT = { report: null, software: null };
 const GARAGE = { ...NO_REPORT, id: "c-garage", name: "Garage", score: 60, counts: { ...none, critical: 1, high: 2 }, exploited: 1, notScanned: 1, outOfDate: 0, sites: [site("garage.test", { score: 60 }), site("new.test", { scanId: null, score: null, completedAt: null, stale: true })] };
 const BAKERY = { ...NO_REPORT, id: "c-bakery", name: "Bakery", score: 90, counts: none, exploited: 0, notScanned: 0, outOfDate: 0, sites: [site("bakery.test")] };
-const ANSWER = { clients: [GARAGE, BAKERY], archived: [{ id: "c-old", name: "Old Ltd", hosts: ["old.test"] }, { id: "c-gone", name: "Gone Ltd", hosts: [] }], unassigned: [site("spare.test")] };
+const ANSWER = { clients: [GARAGE, BAKERY], archived: [{ id: "c-old", name: "Old Ltd", hosts: ["old.test"] }, { id: "c-gone", name: "Gone Ltd", hosts: [] }], unassigned: [site("spare.test")], softwareKnown: true };
 
 type Reply = { status?: number; body?: unknown };
 let replies: Record<string, Reply>;
@@ -52,6 +52,24 @@ describe("ClientsPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Download report for Bakery" }));
     await waitFor(() => expect(calls.map((c) => c.url)).toContain("/api/portfolio-report?client=c-bakery&account=o1"));
     expect(calls.every((c) => c.url.includes("account=o1"))).toBe(true);
+  });
+
+  describe("a client's software parts lists", () => {
+    const software = { lists: 2, openParts: 3, exploited: 1, notChecked: 0 };
+    it("are counted on their card, with a way to see them", async () => {
+      replies["GET /api/clients?account=o1"] = { body: { ...ANSWER, clients: [{ ...BAKERY, software }, GARAGE] } };
+      render(<ClientsPanel token="t" account="o1" />);
+      expect(within(await card("Bakery")).getByRole("link", { name: "2 software parts lists: 3 parts with known flaws, 1 flaw being exploited" })).toHaveAttribute("href", "/dashboard/threats/software?account=o1&client=c-bakery");
+      expect(await card("Garage")).not.toHaveTextContent(/parts list/);
+    });
+
+    it("never read as clean when they weren't checked or couldn't be read", async () => {
+      expect(softwareLine({ lists: 1, openParts: 0, exploited: 0, notChecked: 1 })).toBe("1 software parts list: 1 not checked yet");
+      expect(softwareLine({ lists: 2, openParts: 0, exploited: 0, notChecked: 1 })).toBe("2 software parts lists: no known flaws left to look at; 1 not checked yet");
+      replies["GET /api/clients"] = { body: { ...ANSWER, softwareKnown: false } };
+      render(<ClientsPanel token="t" />);
+      expect(await card("Bakery")).toHaveTextContent("Their software parts lists couldn't be read just now");
+    });
   });
 
   describe("a client's logo", () => {
@@ -175,7 +193,9 @@ describe("ClientsPanel", () => {
       await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
       fireEvent.click(within(panel).getByRole("button", { name: "Download scans" }));
       await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-      expect(sent("GET").slice(1).map((c) => c.url)).toEqual(["/api/clients/c-garage/handover?file=findings", "/api/clients/c-garage/handover?file=scans"]);
+      fireEvent.click(within(panel).getByRole("button", { name: "Download parts lists" }));
+      await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+      expect(sent("GET").slice(1).map((c) => c.url)).toEqual(["findings", "scans", "software"].map((f) => `/api/clients/c-garage/handover?file=${f}`));
       save.mockRestore();
     });
 
@@ -236,7 +256,7 @@ describe("ClientsPanel", () => {
   });
 
   it("explains itself before there are any clients", async () => {
-    replies["GET /api/clients"].body = { clients: [], archived: [], unassigned: [site("spare.test")] };
+    replies["GET /api/clients"].body = { clients: [], archived: [], unassigned: [site("spare.test")], softwareKnown: true };
     render(<ClientsPanel token="t" />);
     expect(await screen.findByText("Add your first client")).toBeInTheDocument();
   });

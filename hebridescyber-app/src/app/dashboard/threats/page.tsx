@@ -33,9 +33,8 @@ function Board() {
             <Link href={`${BOARD_PATH}/report${account ? `?account=${encodeURIComponent(account)}` : ""}`} className="inline-flex min-h-6 items-center max-md:min-h-11 text-sm font-medium text-neon hover:underline">
               Reports
             </Link>
-            {/* Your own lists only, so not while looking at a team's board. */}
-            {account === "" && planIncludes(plan, THREAT_EXPOSURES_TIER) && (
-              <Link href={`${BOARD_PATH}/software`} className="inline-flex min-h-6 items-center max-md:min-h-11 text-sm font-medium text-neon hover:underline">
+            {(account !== "" || planIncludes(plan, THREAT_EXPOSURES_TIER)) && (
+              <Link href={`${BOARD_PATH}/software${account ? `?account=${encodeURIComponent(account)}` : ""}`} className="inline-flex min-h-6 items-center max-md:min-h-11 text-sm font-medium text-neon hover:underline">
                 Software parts lists
               </Link>
             )}

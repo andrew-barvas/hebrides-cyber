@@ -14,6 +14,7 @@ import { advisoryItem } from "@/lib/threatWatch/publicItems";
 import { autoListEnabled, listIsLate, listVulns, reviewedByCve, vulnItem } from "@/lib/threatWatch/publicVulns";
 import { NVD_NOTICE } from "@/lib/threatWatch/nvdNotice";
 import { filterFromParams } from "@/lib/threatWatch/vulnFilter";
+import RefreshWhenStale from "@/components/RefreshWhenStale";
 import ThreatBrowser from "@/components/threatWatch/ThreatBrowser";
 import { KEV_CATALOG_URL } from "@/components/threatWatch/VulnPage";
 
@@ -51,6 +52,7 @@ export default async function ThreatAdvisoriesPage({ searchParams }: Props) {
 
   return (
     <div className="bg-slatelight dark:bg-cyberbg min-h-screen">
+      <RefreshWhenStale minutes={30} />
       <div className="mx-auto max-w-3xl px-6 pt-14 pb-16">
         <h1 className="text-3xl font-bold text-slatedark dark:text-cybertext sm:text-4xl">Threat advisories</h1>
         <p className="mt-3 text-slatedark/80 dark:text-cybermuted">Serious software vulnerabilities, including the ones attackers are using now, with what to do about each.</p>

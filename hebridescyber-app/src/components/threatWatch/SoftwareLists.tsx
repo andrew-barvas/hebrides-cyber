@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { MAX_LIST_BYTES, parseSoftwareList, type ParsedSoftwareList, type SkippedParts } from "@/lib/softwareListParse";
 import { placeFlaws, type FlawStatement, type PlacedFlaw } from "@/lib/softwareFlawStatements";
+import type { SiteClients } from "@/lib/clients";
 import type { AffectedPart, SoftwareListResult, SoftwareListRow } from "@/lib/softwareLists";
 import { SoftwareFlaw, type FlawCall } from "./SoftwareFlaw";
 
@@ -43,7 +44,7 @@ function PartRow({ part, list, place, call, onSaid, onWithdrawn }: { part: Affec
   );
 }
 
-type FlawHandlers = { call: FlawCall; onSaid: (s: FlawStatement) => void; onWithdrawn: (id: string) => void };
+type FlawHandlers = { /** null: may only read. */ call: FlawCall | null; onSaid: (s: FlawStatement) => void; onWithdrawn: (id: string) => void };
 
 function Result({ list, statements, ...handlers }: { list: SoftwareListRow; statements: readonly FlawStatement[] } & FlawHandlers) {
   const [all, setAll] = useState(false);
@@ -62,7 +63,7 @@ function Result({ list, statements, ...handlers }: { list: SoftwareListRow; stat
         {r.affected.length === 0
           ? `No known flaws in the ${parts(r.checked)} we could check.`
           : openParts === 0
-            ? `Every known flaw in the ${parts(r.checked)} checked is one you said doesn't affect you.`
+            ? `Every known flaw in the ${parts(r.checked)} checked is set aside as not affecting you.`
             : `${openParts.toLocaleString("en-GB")} of the ${parts(r.checked)} checked ${openParts === 1 ? "has" : "have"} known flaws.`}
         {exploited > 0 && <strong className="text-danger"> {exploited === 1 ? "One flaw is" : `${exploited} flaws are`} being exploited.</strong>}
         {setAside.length > 0 && openParts > 0 && <span className="text-cybermuted"> {setAside.length === 1 ? "One more flaw is" : `${setAside.length} more flaws are`} set aside.</span>}
@@ -76,7 +77,7 @@ function Result({ list, statements, ...handlers }: { list: SoftwareListRow; stat
       )}
       {quiet.length > 0 && (
         <details>
-          <summary className="cursor-pointer text-cybermuted">{parts(quiet.length)} with nothing left to look at, set aside by you</summary>
+          <summary className="cursor-pointer text-cybermuted">{parts(quiet.length)} with nothing left to look at, all set aside</summary>
           <ul className="mt-2 divide-y divide-cyberborder rounded-lg border border-cyberborder">{quiet.map(row)}</ul>
         </details>
       )}
@@ -84,10 +85,19 @@ function Result({ list, statements, ...handlers }: { list: SoftwareListRow; stat
   );
 }
 
-export function SoftwareLists({ token }: { token: string }) {
+type ClientName = SiteClients["clients"][number];
+const SELECT = "h-9 w-full min-w-0 rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40 max-md:h-11";
+const NOBODY = "none";
+
+/** `account`: a team's you're on. `client`: the one to start with, from the address. */
+export function SoftwareLists({ token, account = "", client = "" }: { token: string; account?: string; client?: string }) {
   const id = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const [lists, setLists] = useState<SoftwareListRow[] | "failed" | null>(null);
+  // The server decides on every request; these only leave out what would fail.
+  const [canAct, setCanAct] = useState(false);
+  const [clients, setClients] = useState<ClientName[] | null>(null);
+  const [only, setOnly] = useState(client);
   const [statements, setStatements] = useState<FlawStatement[]>([]);
   const [chosen, setChosen] = useState<ParsedSoftwareList | null>(null);
   const [name, setName] = useState("");
@@ -96,11 +106,11 @@ export function SoftwareLists({ token }: { token: string }) {
   const [confirming, setConfirming] = useState<string | null>(null);
 
   const call = useCallback(
-    async (path: string, method: string, body?: unknown): Promise<{ ok: boolean; body: { lists?: SoftwareListRow[]; list?: SoftwareListRow; statements?: FlawStatement[]; statement?: FlawStatement; error?: string } }> => {
-      const r = await fetch(`/api/threats/software${path}`, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).catch(() => null);
+    async (path: string, method: string, body?: unknown): Promise<{ ok: boolean; body: { lists?: SoftwareListRow[]; list?: SoftwareListRow; statements?: FlawStatement[]; statement?: FlawStatement; canAct?: boolean; clients?: ClientName[] | null; error?: string } }> => {
+      const r = await fetch(`/api/threats/software${path}${account ? `?account=${encodeURIComponent(account)}` : ""}`, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).catch(() => null);
       return { ok: Boolean(r?.ok), body: (await r?.json().catch(() => null)) ?? {} };
     },
-    [token]
+    [token, account]
   );
 
   useEffect(() => {
@@ -108,6 +118,8 @@ export function SoftwareLists({ token }: { token: string }) {
     void call("", "GET").then((r) => {
       if (cancelled) return;
       setStatements(r.body.statements ?? []);
+      setCanAct(r.body.canAct === true);
+      setClients(r.body.clients ?? null);
       setLists(r.ok && r.body.lists ? r.body.lists : "failed");
     });
     return () => {
@@ -138,6 +150,7 @@ export function SoftwareLists({ token }: { token: string }) {
     setBusy(null);
     if (!r.ok || !r.body.list) return setMessage({ ok: false, text: r.body.error ?? "That list couldn't be saved. Try again in a minute." });
     put(r.body.list);
+    setOnly(""); // a new list is nobody's yet, so a filter could hide it
     setChosen(null);
     setName("");
     if (fileRef.current) fileRef.current.value = "";
@@ -154,6 +167,16 @@ export function SoftwareLists({ token }: { token: string }) {
     setMessage(r.body.list.check_failed_at ? { ok: false, text: `${l.name} couldn't be checked just now.` } : { ok: true, text: `${l.name} is checked.` });
   }
 
+  async function chooseClient(l: SoftwareListRow, clientId: string | null) {
+    setBusy(l.id);
+    setMessage(null);
+    const r = await call(`/${l.id}`, "PATCH", { clientId });
+    setBusy(null);
+    if (!r.ok || !r.body.list) return setMessage({ ok: false, text: r.body.error ?? "That couldn't be saved. Try again in a minute." });
+    put(r.body.list);
+    setMessage({ ok: true, text: clientId ? `${l.name} is now kept for ${clients?.find((c) => c.id === clientId)?.name ?? "that client"}.` : `${l.name} is no longer kept for a client.` });
+  }
+
   async function remove(l: SoftwareListRow) {
     setBusy(l.id);
     setMessage(null);
@@ -165,9 +188,11 @@ export function SoftwareLists({ token }: { token: string }) {
     setMessage({ ok: true, text: `${l.name} is deleted.` });
   }
 
+  const shown = Array.isArray(lists) ? lists.filter((l) => !clients || !only || (only === NOBODY ? !l.client_id : l.client_id === only)) : [];
+
   return (
     <div className="space-y-6">
-      <Card className="p-5">
+      {canAct && <Card className="p-5">
         <form onSubmit={upload} className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-1">
@@ -192,7 +217,8 @@ export function SoftwareLists({ token }: { token: string }) {
             {busy === "upload" ? "Checking…" : "Upload and check"}
           </Button>
         </form>
-      </Card>
+      </Card>}
+      {Array.isArray(lists) && !canAct && <p className="text-sm text-cybermuted">Your team role can read these lists but not change them. A list kept for one of the account&apos;s clients isn&apos;t shown to you.</p>}
 
       {message && (
         <p role={message.ok ? "status" : "alert"} className={`text-sm ${message.ok ? "text-cybermuted" : "text-danger"}`}>
@@ -201,10 +227,20 @@ export function SoftwareLists({ token }: { token: string }) {
       )}
 
       {lists === null && <p className="text-sm text-cybermuted">Loading…</p>}
-      {lists === "failed" && <p className="text-sm text-danger">Your lists couldn&apos;t be loaded just now.</p>}
-      {Array.isArray(lists) && lists.length === 0 && <p className="text-sm text-cybermuted">No lists yet. Ask a software supplier for their SBOM, or export one from your own build.</p>}
-      {Array.isArray(lists) &&
-        lists.map((l) => {
+      {lists === "failed" && <p className="text-sm text-danger">The lists couldn&apos;t be loaded just now.</p>}
+      {Array.isArray(lists) && lists.length === 0 && <p className="text-sm text-cybermuted">No lists yet.{canAct && " Ask a software supplier for their SBOM, or export one from your own build."}</p>}
+      {clients && clients.length > 0 && Array.isArray(lists) && lists.length > 0 && (
+        <div className="max-w-xs space-y-1">
+          <Label htmlFor={`${id}-only`}>Show lists for</Label>
+          <select id={`${id}-only`} value={only} onChange={(e) => setOnly(e.target.value)} className={SELECT}>
+            <option value="">Everyone</option>
+            <option value={NOBODY}>No client</option>
+            {clients.map((c) => <option key={c.id} value={c.id}>{c.archived ? `${c.name} (archived)` : c.name}</option>)}
+          </select>
+        </div>
+      )}
+      {Array.isArray(lists) && lists.length > 0 && shown.length === 0 && <p className="text-sm text-cybermuted">No lists here. Upload one, or choose this client on a list you have.</p>}
+      {shown.map((l) => {
           const skipped = SKIPPED_LABELS.filter(([k]) => l.skipped[k] > 0);
           return (
             <Card key={l.id} className="space-y-3 p-5" role="region" aria-label={l.name}>
@@ -216,7 +252,7 @@ export function SoftwareLists({ token }: { token: string }) {
                     {l.checked_at && `, checked ${when(l.checked_at)}`}
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                {canAct && <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="secondary" disabled={busy !== null} aria-label={`Check ${l.name} again`} onClick={() => void check(l)}>
                     {busy === l.id ? "Working…" : "Check again"}
                   </Button>
@@ -234,16 +270,25 @@ export function SoftwareLists({ token }: { token: string }) {
                       Delete
                     </Button>
                   )}
-                </div>
+                </div>}
               </div>
+              {canAct && clients && (clients.length > 0 || l.client_id) && (
+                <div className="max-w-xs space-y-1">
+                  <Label htmlFor={`${id}-client-${l.id}`}>Client<span className="sr-only"> for {l.name}</span></Label>
+                  <select id={`${id}-client-${l.id}`} value={l.client_id ?? ""} disabled={busy !== null} onChange={(e) => void chooseClient(l, e.target.value || null)} className={SELECT}>
+                    <option value="">No client</option>
+                    {clients.filter((c) => !c.archived || c.id === l.client_id).map((c) => <option key={c.id} value={c.id}>{c.archived ? `${c.name} (archived)` : c.name}</option>)}
+                  </select>
+                </div>
+              )}
               {l.check_failed_at && l.checked_at && <p className="text-sm text-warning">The latest check, {when(l.check_failed_at)}, couldn&apos;t be completed. This is the result from {when(l.checked_at)}.</p>}
               <Result
                 list={l}
                 statements={statements}
-                call={async (method, body) => {
+                call={canAct ? async (method, body) => {
                   const r = await call(`/${l.id}/flaws`, method, body);
                   return { ok: r.ok, statement: r.body.statement, error: r.body.error };
-                }}
+                } : null}
                 onSaid={(said) => setStatements((now) => [...now.filter((x) => x.id !== said.id), said])}
                 onWithdrawn={(gone) => setStatements((now) => now.filter((x) => x.id !== gone))}
               />

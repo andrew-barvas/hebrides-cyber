@@ -13,7 +13,7 @@ export const SECTION_LABELS: Record<ReportSection, string> = {
   mitigations: "Mitigations",
   coverage: "Coverage gaps",
   trends: "Trends",
-  software: "Software parts lists (account owner only)",
+  software: "Software parts lists",
 };
 export const DEFAULT_SECTIONS: ReportSection[] = ["headline", "by_threat", "by_asset", "overdue", "approvals", "mitigations", "coverage", "trends"];
 export const REPORT_FORMATS = ["pdf", "csv", "json"] as const;
