@@ -1,3 +1,4 @@
+import { summariseCeDevices } from "../../src/lib/deviceAgent/ceEvidence";
 import { test, expect, type Page } from "@playwright/test";
 import { attentionList, type PulseParts } from "../../src/lib/pulse";
 import type { WorkItem } from "../../src/lib/workList";
@@ -75,6 +76,11 @@ const softwareLists = [{
 const listClients = [{ id: "c1", name: "The Harbour and Islands Community Trading Partnership Ltd", archived: false }];
 const lookalike = { target_domain: "example-holdings-group.co.uk", candidate_domain: "example-ho1dings-group.co.uk", technique: "homoglyph", first_seen_at: "2026-12-01T09:00:00Z", notified_at: "2026-12-02T09:00:00Z", case_status: "reported", reported_to: ["registrar"], reported_at: "2026-12-03T09:00:00Z", case_note: "Case 4471 with the registrar", case_updated_at: "2026-12-03T09:00:00Z", reopened_at: null };
 
+const ceDevices = summariseCeDevices(
+  ["accounts-department-laptop-01.example-holdings-group.co.uk", "Reception"].map((name, i) => ({ name, last_seen_at: "2026-12-31T08:00:00Z", token_expires_at: "2027-06-01T00:00:00Z", patch_status: "passes", posture: { items: [{ id: "firewall", state: i ? "ok" : "problem", detail: null }, { id: "antivirus", state: "ok", detail: null }], administrators: 1 + i }, last_match: null })),
+  new Date("2026-12-31T12:00:00Z"),
+);
+
 type Screen = { name: string; path: string; ready: (page: Page) => ReturnType<Page["getByText"]>; api?: Parameters<typeof mockApi>[1] };
 const SCREENS: Screen[] = [
   { name: "Overview", path: "/dashboard", ready: (p) => p.getByText("2 found, 5 fixed in the last 7 days"), api: { "GET /api/emerging-threats": { json: { available: true, alerts: [] } }, "GET /api/pulse": { json: { generatedAt: "2026-12-24T09:00:00.000Z", ...pulse, attention: attentionList(pulse) } } } },
@@ -90,7 +96,10 @@ const SCREENS: Screen[] = [
     "GET /api/lookout/contacts": { json: { contacts: [{ id: "c1", name: "Infrastructure and operations duty manager", role: "Information technology", email: EMAIL, phone: "+44 1851 000000", gets_reports: true, urgent_order: 1 }], limit: 10 } },
   } },
   { name: "SLAs", path: "/dashboard/sla", ready: (p) => p.getByText("Exposed .env file").first(), api: { "GET /api/account/sla": { json: sla } } },
-  { name: "Cyber Essentials", path: "/dashboard/cyber-essentials", ready: (p) => p.getByRole("button", { name: "Download evidence pack" }) },
+  { name: "Cyber Essentials", path: "/dashboard/cyber-essentials", ready: (p) => p.getByText(/This doesn't match your answer/).first(), api: {
+    "GET /api/account/ce-devices": { json: { evidence: ceDevices } },
+    "GET /api/account/ce-assessment": { json: { available: true, answers: [{ questionKey: "firewalls.host", answer: "yes" }] } },
+  } },
   { name: "Integrations", path: "/dashboard/integrations", ready: (p) => p.getByRole("button", { name: "Save preferences" }), api: { "GET /api/account/notification-prefs": { json: { notify_email: true, notify_score_threshold: null, notify_severity_min: null, notify_weekly_fix: true, alerts_off: [] } } } },
   { name: "Notices", path: "/dashboard/notices", ready: (p) => p.getByText("Assigned to you").first(), api: { "GET /api/notices": { json: { unread: 1, more: true, as_of: "2026-12-24T09:00:00Z", notices: [
     { id: "1", kind: "threat-exposure", title: "Urgent: Exposed: Remote-access-gateway-authentication-bypass (12 assets)", path: "/dashboard/threats/x", created_at: "2026-12-24T09:00:00Z", read: false, account: EMAIL },

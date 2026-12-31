@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { classifyQuestion, draftFromEvidence, evidenceSuggestion, TOPICS } from "./topics";
 import { EMPTY_FACTS, type EvidenceFacts, type SiteEvidence } from "./evidence";
+import { summariseCeDevices, type CeDeviceRow } from "../deviceAgent/ceEvidence";
 import { NEEDS_YOUR_ANSWER } from "./types";
 
 const site = (over: Partial<SiteEvidence> = {}): SiteEvidence => ({
@@ -13,7 +14,7 @@ const site = (over: Partial<SiteEvidence> = {}): SiteEvidence => ({
 const facts = (over: Partial<EvidenceFacts> = {}): EvidenceFacts => ({ ...EMPTY_FACTS, ...over });
 const finding = (checkId: string, title = checkId, host = "acme.co.uk", knownExploited = false) => ({ checkId, title, host, knownExploited });
 const declared = (questionKey: string, answer: "yes" | "no" | "partial" | "na" = "yes") => ({ questionKey, answer, updatedAt: "2026-11-10T00:00:00Z" });
-const devices = (over: Partial<NonNullable<EvidenceFacts["devices"]>> = {}) => ({ total: 4, reporting: 4, passes: 4, atRisk: 0, fails: 0, unsupportedOs: 0, lastSeenAt: "2026-11-25T08:00:00Z", ...over });
+const devices = (over: Partial<NonNullable<EvidenceFacts["devices"]>> = {}) => ({ total: 4, reporting: 4, passes: 4, atRisk: 0, fails: 0, unsupportedOs: 0, lastSeenAt: "2026-11-25T08:00:00Z", settings: null, ...over });
 const doc = (kind: "cyber_essentials" | "insurance" | "policy" | "penetration_test" | "other", title: string) => ({ kind, title, uploadedAt: "2026-09-01T00:00:00Z", host: "acme.co.uk" });
 
 describe("evidenceSuggestion", () => {
@@ -265,6 +266,34 @@ describe("accounts and configuration", () => {
     expect(policy.note).toMatch(/known breaches/);
     expect(draftFromEvidence("Is the default password changed?", EMPTY_FACTS).status).toBe("needs_answer");
     expect(draftFromEvidence("What are your password requirements?", EMPTY_FACTS).evidence).toEqual([]);
+  });
+});
+
+const pc = (name: string, items: Record<string, string>, over: Partial<CeDeviceRow> = {}): CeDeviceRow => ({ name, last_seen_at: "2026-11-26T08:00:00Z", token_expires_at: "2027-06-01T00:00:00Z", patch_status: "passes", posture: { items: Object.entries(items).map(([id, state]) => ({ id, state, detail: null })) }, last_match: { osEol: { state: "supported" } }, ...over });
+const withSettings = (...rows: CeDeviceRow[]) => devices({ total: rows.length, settings: summariseCeDevices(rows, new Date("2026-11-27T00:00:00Z")) });
+
+describe("device settings", () => {
+  const q = "Is anti-malware software running on all devices?";
+  const on = { antivirus: "ok", antivirus_current: "ok", firewall: "ok" };
+
+  it("beats a declared Yes when a device says otherwise, without naming the device", () => {
+    const d = draftFromEvidence(q, facts({ declared: [declared("malware.protection")], devices: withSettings(pc("ANNA-LAPTOP", { ...on, antivirus: "problem" }), pc("B", on)) }));
+    expect(d).toMatchObject({ confidence: "high", answer: "No, not on every device. Malware protection isn't running on 1 of your 2 devices." });
+    expect(d.evidence.map((e) => e.source)).toEqual(["device_agent", "ce_self_assessment"]);
+    expect(JSON.stringify(d)).not.toContain("ANNA-LAPTOP");
+  });
+
+  it("backs up a declared Yes, and never turns one into more than the customer said", () => {
+    const d = draftFromEvidence(q, facts({ declared: [declared("malware.protection")], devices: withSettings(pc("A", on)) }));
+    expect(d).toMatchObject({ confidence: "medium", note: expect.stringContaining("agree, but you may have others") });
+    expect(d.evidence.map((e) => e.source)).toEqual(["ce_self_assessment", "device_agent"]);
+    expect(draftFromEvidence(q, facts({ declared: [declared("malware.protection", "no")], devices: withSettings(pc("A", on)) })).answer).toMatch(/^No\./);
+  });
+
+  it("drafts a weak Yes from devices alone, and none from devices that couldn't tell", () => {
+    expect(draftFromEvidence(q, facts({ devices: withSettings(pc("A", on), pc("B", {})) }))).toMatchObject({ confidence: "low", answer: "Yes, on 1 of our 2 enrolled devices: malware protection is running." });
+    expect(draftFromEvidence("Is a firewall enabled on every laptop?", facts({ devices: withSettings(pc("A", on)) }))).toMatchObject({ confidence: "low", answer: "Yes, on 1 of our 1 enrolled device: the firewall is on." });
+    expect(draftFromEvidence(q, facts({ devices: withSettings(pc("B", {})) })).status).toBe("needs_answer");
   });
 });
 
