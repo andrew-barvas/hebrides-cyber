@@ -36,6 +36,7 @@ import { planGate, profileAllowedForPlan } from "../lib/planAccess";
 import { logAuditEvent } from "../lib/audit";
 import { activeToolsRefusal, auditActiveToolsRefusal, auditOffensiveGate, describeRefusal, evaluateOffensiveGate, isEngagementRefusal } from "../lib/offensiveGate";
 import { limitedTestOn } from "../lib/limitedTest";
+import { readAllRows } from "../lib/pagedRead";
 import { scopeHostFromUrl } from "../lib/exploitability/scope/scopeGuard";
 import { runActiveScan, runOffensiveScan } from "../lib/offensiveWatchdog";
 import { enablesOffensiveTools, toolsSendTestInput, usesActiveTools } from "../lib/scanProfiles";
@@ -372,9 +373,9 @@ async function mustWaitForAnotherRun(supabaseAdmin: SupabaseClient, job: QueuedJ
   const read = await limitedTestOn(supabaseAdmin, job.owner, scopeHostFromUrl(job.target_url) ?? "", now);
   const test = read.ok ? read.test : null;
   if (read.ok && !test) return false;
-  const { data, error } = await supabaseAdmin.from("scan_jobs").select("id, target_url, claimed_at").eq("owner", job.owner).eq("status", "running");
-  if (error) return "error";
-  const running = (data ?? []) as Array<{ id: string; target_url: string; claimed_at: string | null }>;
+  const jobs = await readAllRows<{ id: string; target_url: string; claimed_at: string | null }>(() => supabaseAdmin.from("scan_jobs").select("id, target_url, claimed_at").eq("owner", job.owner).eq("status", "running"));
+  if (!jobs.ok) return "error";
+  const running = jobs.rows;
   // The limit can't be read. Alone, there is nothing to run beside, and a run that
   // sends test input is stopped by its own check of the limit (offensiveWatchdog.ts).
   if (!test) return running.some((r) => r.id !== job.id) ? "error" : false;
