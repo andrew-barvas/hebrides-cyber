@@ -29,6 +29,7 @@ service-role key. Isolation is tested on real Postgres in
 | `176_engagement_records.sql` | Dec 2026 | Engagement edits in one transaction each, with a version an approval must name; everyone who edited an engagement or report since it was last approved; the terms a customer agreed to (`offensive_scan_authorizations.agreed`); published report versions can't be deleted by themselves; staff ids, approval columns and re-check plans hidden from accounts |
 | `185_scope_additions.sql` | Dec 2026 | Adding a system to a running test: `engagement_scope_requests` (asked, signed, approved), `engagement_scope_versions` (the whole scope after each change, kept as written) and `engagement_scope_hosts.joined_at`, with one function for each step. Both tables are service role only |
 | `188_notices.sql` | Dec 2026 | New `notices`: one row for each person an alert was sent to, for the Notices page. Service role only |
+| `194_engagement_speed_limit.sql` | Dec 2026 | A speed limit for a test: `engagements.max_requests_per_second` (1 to 50, or none), changed only through `set_engagement_speed_limit()`, and `speed_checks_not_run`, the checks left out to keep to it. |
 
 ## Device agent tables (migration 086, P1-5)
 
@@ -150,23 +151,23 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.4, §3.5, §5.5, §6.3. Written
 
 All cascade from `threat_exposures`.
 
-## Threat Watch deadline reminders and notes (migrations 194, 195)
+## Threat Watch deadline reminders and notes (migrations 196, 197)
 
 Written by the service role only.
 
 | Table | What | Access |
 |---|---|---|
-| `threat_exposures` (194, extended) | Which fix deadline, and which end of an accepted risk, the account has been told about, so each date is told once per stage | Unchanged |
+| `threat_exposures` (196, extended) | Which fix deadline, and which end of an accepted risk, the account has been told about, so each date is told once per stage | Unchanged |
 | `threat_exposure_notes` | What people wrote about one exposure: author, words (2,000 characters at most), when. Its author can delete it. Goes with the exposure | The account and its team read. No client writes |
 
-## Exploit: findings, pauses and retests (migrations 193, 196, 197)
+## Exploit: findings, pauses and retests (migrations 195, 198, 199)
 
 | Table | What | Access |
 |---|---|---|
-| `engagement_findings` (193, extended) | `cve_ids`: the CVEs a finding is about. The key that joins it to Threat Watch, with the host | Unchanged |
-| `engagements` (196, extended) | `customer_paused_at`, `team_paused_at` and a reason for each. While either is set, nothing may be tested | Unchanged |
-| `engagement_retests` (197, extended) | `planned_for`: when we plan to test again, never after the customer's permission ends | Unchanged |
-| `engagement_retest_items`, `engagement_report_items` (197, extended) | Two more results: `partly_fixed` and `could_not_retest`. Only `fixed` counts as fixed. `prior_status` and `prior_at` on a retest's item keep what stood before it, for when it couldn't look | Unchanged |
+| `engagement_findings` (195, extended) | `cve_ids`: the CVEs a finding is about. The key that joins it to Threat Watch, with the host | Unchanged |
+| `engagements` (198, extended) | `customer_paused_at`, `team_paused_at` and a reason for each. While either is set, nothing may be tested | Unchanged |
+| `engagement_retests` (199, extended) | `planned_for`: when we plan to test again, never after the customer's permission ends | Unchanged |
+| `engagement_retest_items`, `engagement_report_items` (199, extended) | Two more results: `partly_fixed` and `could_not_retest`. Only `fixed` counts as fixed. `prior_status` and `prior_at` on a retest's item keep what stood before it, for when it couldn't look | Unchanged |
 
 ## Threat Watch views, tags and mitigations (migration 101)
 

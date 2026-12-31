@@ -327,6 +327,20 @@ describe("loadEngagementReportForPdf", () => {
     expect(await load(seeded(), "none")).toBeNull();
   });
 
+  it("gives the agreed speed limit, and names what was left out to keep to it as not run", async () => {
+    const db = seeded();
+    Object.assign(db.tables.engagements[0], { max_requests_per_second: 5, speed_checks_not_run: ["nmap", "sqlmap", "zap"] });
+    const { engagement } = (await load(db))!;
+    const html = renderEngagementReportHtml(input({ engagement: { ...input().engagement, max_requests_per_second: engagement.max_requests_per_second, speed_checks_not_run: engagement.speed_checks_not_run } }));
+    expect(html).toContain("no more than 5 requests a second to each system");
+    expect(html).toMatch(/Not run, because they can&#39;t be held to that speed/);
+    for (const name of ["Network services", "Database injection check", "Web application scan"]) expect(html).toContain(`<li>${name}</li>`);
+    expect(html).toContain("doesn&#39;t mean they found nothing");
+    const none = renderEngagementReportHtml(input({ engagement: { ...input().engagement, max_requests_per_second: 5, speed_checks_not_run: [] } }));
+    expect(none).not.toContain("Not run, because");
+    expect(renderEngagementReportHtml(input())).not.toContain("requests a second");
+  });
+
   it("says a system was taken out part-way and when, never that it wasn't tested", async () => {
     const db = seeded();
     db.tables.engagement_scope_hosts.push({ engagement_id: "e1", host: "out.example", included: false, removed_at: null, taken_out_at: "2026-12-03T10:00:00Z" });

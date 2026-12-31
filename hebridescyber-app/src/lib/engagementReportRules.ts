@@ -6,7 +6,7 @@ import type { EngagementState } from "./exploitability/types";
 
 export const ENGAGEMENT_OUTCOMES = ["confirmed", "not_confirmed", "not_tested", "false_positive"] as const;
 export type EngagementOutcome = (typeof ENGAGEMENT_OUTCOMES)[number];
-/** Only `fixed` counts as fixed, anywhere. `could_not_retest` says nothing about the flaw (migration 197). */
+/** Only `fixed` counts as fixed, anywhere. `could_not_retest` says nothing about the flaw (migration 199). */
 export const RETEST_STATUSES = ["not_retested", "fixed", "partly_fixed", "still_present", "could_not_retest"] as const;
 export type RetestStatus = (typeof RETEST_STATUSES)[number];
 /** What a retest can find. */

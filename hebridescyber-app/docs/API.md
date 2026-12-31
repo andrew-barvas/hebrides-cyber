@@ -69,6 +69,7 @@ Each key carries scopes, chosen when you create it and changeable later under
 | `sites:read` | `GET /api/v1/sites` (opt-in, never a default) |
 | `sites:write` | `POST /api/v1/sites` (opt-in, never a default) |
 | `devices:read` | `GET /api/v1/devices` (Pro and up; opt-in, never a default) |
+| `activity:read` | `GET /api/v1/activity` (every plan; opt-in, never a default) |
 | `assistant:read` | `POST /api/mcp`, with the read scopes above for each tool (opt-in, never a default) |
 
 A new key gets `scans:read`, `scans:write`, `findings:read` and `threats:read`
@@ -308,6 +309,45 @@ do that, so a leaked one can't point the scanner at somewhere new.
 
 Adding one is recorded in the activity log. There's no route to remove a site:
 do that in the dashboard.
+
+### `GET /api/v1/activity`
+
+The account's activity log, oldest first, for its own log or security
+monitoring tools to collect. Needs `activity:read` (migration 193). Every plan.
+120 requests an hour. A key reads its own account only.
+
+| Parameter | What it does |
+|---|---|
+| `from` | Where to start the first time: an ISO time, at most 366 days ago. 30 days ago if left out |
+| `cursor` | `next_cursor` from the last visit. Not with `from` |
+| `area` | One part of the log, such as `team`, `keys` or `sites` |
+| `limit` | 1 to 500, default 100 |
+
+```json
+{
+  "events": [
+    { "id": "5b1e…", "created_at": "2026-12-31T09:12:04.51+00:00", "action": "api_key.created",
+      "area": "keys", "what": "API key created", "who": "sam@example.com",
+      "actor": "9c0d…", "actor_email": "sam@example.com",
+      "resource_type": "api_key", "resource_id": "71aa…", "metadata": null }
+  ],
+  "next_cursor": "WyIyMDI2…",
+  "has_more": false
+}
+```
+
+**To collect it,** ask with no cursor once, keep `next_cursor`, and send it on
+the next visit. While `has_more` is `true`, ask again at once. Every event comes
+once, in order. A `next_cursor` of `null` means there's nothing yet: send the
+same request again.
+
+- An event is given about a minute after it happens (`ACTIVITY_SETTLE_SECONDS`),
+  so one still being saved is never passed over.
+- It holds what the activity page shows, in the same words, and leaves out what
+  the page leaves out. Our staff are never named.
+- Match on `action`: the wording of `what` and `who` can change.
+- Asking without a cursor is noted in the log as a download, at most once an
+  hour. Carrying on from one isn't.
 
 ### `GET /api/v1/devices`
 
@@ -2003,6 +2043,12 @@ Reads are limited to 600 an hour, edits to 120.
   the provider turned the details away; or `{ status: "skipped" }` for an
   account only the daily job can check. `502` means it didn't finish, and
   nothing was removed.
+- `GET|POST /api/asset-register/views` and `PATCH|DELETE
+  /api/asset-register/views/{id}`: saved views of the register, on the same
+  terms as [`/api/findings/views`](#apifindingsviews). A view is `{ name,
+  filters, columns, shared?, is_default? }`: `filters` takes the names below
+  plus `q` and `sort`, one value each, and `columns` lists those shown beside
+  the name. Also `404` while the register is off.
 - `GET /api/asset-register` returns `{ assets, nextCursor, summary, kinds, role, readOnly, kindsComplete }`.
   Filters: `kind`, `status` (default active and unknown), `criticality`,
   `environment` (or `none`), `internet_facing` (`yes`/`no`/`unknown`),

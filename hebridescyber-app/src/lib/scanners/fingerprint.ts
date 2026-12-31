@@ -42,6 +42,8 @@ export type RiskyTech = {
   name: string;
   version: string;
   reason: string;
+  /** As DetectedTech.packagedBy: this distribution may have fixed it already. */
+  packagedBy?: string;
 };
 
 // ---- Detection patterns ---------------------------------------------------
@@ -271,7 +273,7 @@ export async function checkFingerprint(targetUrl: string): Promise<FingerprintRe
       const major = parseInt(tech.version.split(".")[0], 10);
       const risky = KNOWN_RISKY.find((r) => r.name === tech.name && major < r.maxSafeMajor);
       if (risky) {
-        riskySoftware.push({ name: tech.name, version: tech.version, reason: risky.reason });
+        riskySoftware.push({ name: tech.name, version: tech.version, reason: risky.reason, ...(tech.packagedBy ? { packagedBy: tech.packagedBy } : {}) });
       }
     }
 

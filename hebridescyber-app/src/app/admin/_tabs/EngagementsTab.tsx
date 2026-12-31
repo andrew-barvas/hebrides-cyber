@@ -37,6 +37,7 @@ import RepeatEngagementPanel from "./RepeatEngagementPanel";
 import ScopePicker from "./ScopePicker";
 import ExploitReadinessPanel from "./ExploitReadinessPanel";
 import { ScopeRequests } from "@/components/engagements/ScopeRequests";
+import { SpeedLimit } from "@/components/engagements/SpeedLimit";
 import { TakeSystemOut } from "@/components/engagements/TakeSystemOut";
 import TestersPanel, { EngagementTesters } from "./TestersPanel";
 
@@ -461,6 +462,10 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
       <ContactsSection key={`c-${view.contacts.map((c) => c.id).join()}`} view={view} editable={editable} busy={busy} send={send} id={id} onDirty={markDirty} />
 
       <WindowsSection key={`w-${view.testingWindows.map((w) => w.id).join()}`} view={view} editable={editable} busy={busy} send={send} id={id} onDirty={markDirty} />
+
+      <Section title="Speed limit">
+        <SpeedLimit engagementId={id} state={e.state} perSecond={e.max_requests_per_second ?? null} accessToken={token} asTeam onDone={scopeChanged} />
+      </Section>
 
       <Section title="Who is testing">
         <EngagementTesters engagementId={id} ended={e.state === "closed" || e.state === "aborted"} token={token} />

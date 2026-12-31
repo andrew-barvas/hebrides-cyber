@@ -87,7 +87,7 @@ export type TrackerView = {
     active: Array<{ id: string; description: string; by: string | null; at: string }>;
     canEdit: boolean;
   };
-  /** What people wrote while looking into it, oldest first. False before migration 195. */
+  /** What people wrote while looking into it, oldest first. False before migration 197. */
   notes: { available: boolean; items: NoteView[] };
   /**
    * What a security test found about this threat on this asset. For the account

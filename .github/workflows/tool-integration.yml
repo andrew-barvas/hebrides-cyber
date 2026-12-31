@@ -277,6 +277,7 @@ jobs:
           src/worker/tools/nmap.integration.test.ts
           src/worker/tools/arjun.integration.test.ts
           src/worker/tools/zap.integration.test.ts
+          src/worker/tools/speedLimit.integration.test.ts
           src/lib/scanners/deepTls.integration.test.ts
 
       - name: Stop ZAP daemon
@@ -379,7 +380,7 @@ jobs:
           RUN_TOOL_INTEGRATION: "1"
         run: npx vitest run src/worker/tools/wpscan.integration.test.ts
 
-      - name: Check the pinned subfinder, gitleaks, trivy, zizmor and prowler installs
+      - name: Check the pinned subfinder, gitleaks, trivy, zizmor, prowler, cdncheck, dnsx, tlsx and ssh-audit installs
         # These are pinned only in scheduled-scans.yml, whose installs fail soft
         # (a broken install there just reports not_configured). This hard check,
         # on the same pins, is what a version bump from scanner-tool-updates.yml
@@ -395,9 +396,30 @@ jobs:
           TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
           PROWLER_VERSION: 5.54.0
           PROWLER_SHA256: b3c91cf9a9e4364cbfcb2a1ff8acc65d482727ac4061866d16d9317b6b94b1b2
+          CDNCHECK_VERSION: v1.4.0
+          CDNCHECK_SHA256: 88ea978937c2e8e8c658053c46800010a29a7747f4b6b9335355de62f41f4977
+          DNSX_VERSION: v1.3.1
+          DNSX_SHA256: 438b964653056dd51dcfe614b1a16f8bced3cc48a1d27bc07cc6fdf2ef2a9533
+          TLSX_VERSION: v1.5.0
+          TLSX_SHA256: 9458e2066d311f9d96973a6a103922fe2529ee98f1061eff464917f6f22809d4
         run: |
           set -euo pipefail
           mkdir -p /tmp/capture /tmp/pins
+          # The three small helpers networkExposure.ts's exposureHelpers.ts runs.
+          helper() {
+            curl -fsSL -o "/tmp/pins/$1.zip" "https://github.com/projectdiscovery/$1/releases/download/$2/$1_${2#v}_linux_amd64.zip"
+            echo "$3  /tmp/pins/$1.zip" | sha256sum -c -
+            unzip -o -q "/tmp/pins/$1.zip" "$1" -d /tmp/pins
+            "/tmp/pins/$1" -version 2>&1 | tee "/tmp/capture/$1.version.txt" | grep -F "${2#v}"
+          }
+          helper cdncheck "$CDNCHECK_VERSION" "$CDNCHECK_SHA256"
+          helper dnsx "$DNSX_VERSION" "$DNSX_SHA256"
+          helper tlsx "$TLSX_VERSION" "$TLSX_SHA256"
+
+          python3 -m venv /tmp/pins/ssh-audit
+          /tmp/pins/ssh-audit/bin/pip install --quiet ssh-audit==3.9.0
+          /tmp/pins/ssh-audit/bin/ssh-audit -h > /tmp/capture/ssh-audit.help.txt
+
           curl -fsSL -o /tmp/pins/subfinder.zip \
             "https://github.com/projectdiscovery/subfinder/releases/download/${SUBFINDER_VERSION}/subfinder_${SUBFINDER_VERSION#v}_linux_amd64.zip"
           echo "${SUBFINDER_SHA256}  /tmp/pins/subfinder.zip" | sha256sum -c -

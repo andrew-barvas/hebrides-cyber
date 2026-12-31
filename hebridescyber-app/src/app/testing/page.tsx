@@ -16,6 +16,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Label } from "@/components/ui/input";
 import { CONTACT_LABEL, STATE_LABEL, formatWhen } from "@/lib/engagementStatus";
 import { isTestable } from "@/lib/engagementPauseRules";
+import { speedText } from "@/lib/speedLimit";
 import type { TesterEngagement, TesterView } from "@/lib/testerView";
 import { useSessionToken } from "@/lib/useSessionToken";
 
@@ -148,6 +149,7 @@ function Work({ id, token, onStopped }: { id: string; token: string; onStopped: 
             </ul>
           </Fact>
         )}
+        {e.max_requests_per_second != null && <Fact label="Speed limit">Send {speedText(e.max_requests_per_second)}, by hand as well as with tools.</Fact>}
         {contacts.map((c, i) => (
           <Fact key={i} label={CONTACT_LABEL[c.kind]}>
             {[c.name, c.role, c.phone, c.email].filter(Boolean).join(", ")}

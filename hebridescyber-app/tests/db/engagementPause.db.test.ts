@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Migrations 193 to 196 on real Postgres: what each new column accepts, and that an
+// Migrations 195 to 198 on real Postgres: what each new column accepts, and that an
 // account can't lift a pause by writing to its own engagement.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, asActor, attempt, createTestDb, type TestDb } from "./harness";

@@ -83,6 +83,7 @@ import { hostOf, syncFindingLifecycle } from "./findingLifecycle";
 import { assessFindings, attachExploitability, type ExploitabilityAssessment } from "./exploitability";
 import { persistAssessments, supersedeAssessments } from "./exploitability/persist";
 import { consolidateFindings } from "./findingConsolidation";
+import { readToolchain } from "./toolchain";
 import { redirectOnlyFindings } from "./scanners/redirectOnlyTarget";
 import { enrichWithProofOfExploit } from "./scanners/proofOfExploit";
 import { applyExploitability } from "./scanners/exploitabilityVerdict";
@@ -98,7 +99,8 @@ import { sendSlaAlerts } from "./slaAlerts";
 import { triggerOncallAlerts, resolveOncallAlerts } from "./oncallAlerts";
 import { pushNewCriticals } from "./pushAlerts";
 import { logAuditEvent } from "./audit";
-import { assertNotHalted } from "./toolHalt";
+import { assertNotHalted, currentHalt } from "./toolHalt";
+import type { SpeedLimitResult } from "./checkGaps";
 import { forwardToSiem } from "./siemIntegration";
 import { runCloudPostureChecks } from "./scanners/cloudPosture";
 import { runProwlerIam } from "../worker/tools/prowlerIam";
@@ -534,6 +536,7 @@ export async function runExtendedTools(
         detail: f.detail,
         remediation: nucleiRemediation(f.templateId),
         cveIds: f.cveIds,
+        ...(f.matchedAt || f.matchers ? { metadata: { ...(f.matchedAt ? { matchedAt: f.matchedAt } : {}), ...(f.matchers ? { matchers: f.matchers } : {}) } } : {}),
       });
     }
   }
@@ -1404,12 +1407,24 @@ export async function executeScan(
       results: { fingerprint: results.fingerprint, webapp: results.webapp, extended } as StoredScanResults,
     });
 
+    // Which tool and template versions this scan ran with. Absent when unknown.
+    const toolchain = extended ? await readToolchain({ zapRan: (extended.zap as { status?: string } | undefined)?.status === "completed" }) : null;
+
+    // A run held to an agreed speed limit leaves out what can't keep to it. Said
+    // here and in the test's report, so it never passes for a clean result.
+    const pace = currentHalt()?.pace;
+    if (pace) {
+      const speedLimit: SpeedLimitResult = { perSecond: pace.perSecond, engagementId: pace.engagementId, notRun: [...pace.notRun].sort() };
+      extended = { ...extended, speedLimit };
+      if (speedLimit.notRun.length) await saveForSure("what the speed limit left out", () => supabaseAdmin.rpc("note_speed_checks_not_run", { p_engagement_id: pace.engagementId, p_checks: speedLimit.notRun }));
+    }
+
     const { error: clearError } = await supabaseAdmin.from("scan_results").delete().eq("scan_id", scanId);
     if (clearError) throw new Error(clearError.message);
 
     const { error: resultsError } = await supabaseAdmin.from("scan_results").insert({
       scan_id: scanId,
-      results: { ...results, ...(extended ? { extended } : {}), findings, threat_watch: threatWatch, ...(written.aiWritten ? { summary_by_ai: true } : {}) },
+      results: { ...results, ...(extended ? { extended } : {}), findings, threat_watch: threatWatch, ...(written.aiWritten ? { summary_by_ai: true } : {}), ...(toolchain ? { toolchain } : {}) },
       summary,
       score,
     });

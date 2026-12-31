@@ -1,4 +1,4 @@
-// Pausing a test and restarting it (migration 196). A pause holds testing and
+// Pausing a test and restarting it (migration 198). A pause holds testing and
 // changes nothing else: authorisations stand, and no date moves. Lifting one gives
 // no permission: every check in checkScope is still made before anything runs.
 //

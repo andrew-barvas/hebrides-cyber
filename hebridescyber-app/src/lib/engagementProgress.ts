@@ -71,7 +71,7 @@ export type LiveFinding = {
   business_impact: string;
   remediation: string;
   attack_refs: Array<{ id: string; name: string }>;
-  /** What ties it to Threat Watch (migration 193, engagementThreats.ts). */
+  /** What ties it to Threat Watch (migration 195, engagementThreats.ts). */
   cve_ids: string[];
   status: "draft" | "confirmed" | "withdrawn";
   withdrawn_reason: string | null;

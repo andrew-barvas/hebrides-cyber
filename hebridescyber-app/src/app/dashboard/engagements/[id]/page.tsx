@@ -29,6 +29,7 @@ import EngagementComparisonSection from "./EngagementComparisonSection";
 import { PauseTesting } from "@/components/engagements/PauseTesting";
 import { isTestable, pausesOn } from "@/lib/engagementPauseRules";
 import { ScopeRequests } from "@/components/engagements/ScopeRequests";
+import { SpeedLimit } from "@/components/engagements/SpeedLimit";
 import { TakeSystemOut } from "@/components/engagements/TakeSystemOut";
 import EngagementFollowUpSection from "./EngagementFollowUpSection";
 import EngagementHandlingSection from "./EngagementHandlingSection";
@@ -278,6 +279,22 @@ export default function EngagementStatusPage() {
           <p className="text-sm text-cybermuted">Testing may run at any time inside the window.</p>
         )}
       </section>
+
+      {accessToken && (
+        <section className="mt-6 space-y-2">
+          <h2 className="text-lg font-semibold">How fast testing may go</h2>
+          <SpeedLimit
+            engagementId={engagement.id}
+            state={engagement.state}
+            perSecond={engagement.max_requests_per_second ?? null}
+            accessToken={accessToken}
+            onDone={async (message) => {
+              setNotice(message);
+              await load();
+            }}
+          />
+        </section>
+      )}
 
       <section className="mt-6 space-y-2">
         <h2 className="text-lg font-semibold">In scope</h2>

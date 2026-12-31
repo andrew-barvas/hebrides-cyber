@@ -13,6 +13,8 @@ vi.mock("node:dns/promises", () => {
 });
 vi.mock("./execTool", () => ({ execTool: m.exec }));
 vi.mock("./audit", () => ({ logAuditEvent: vi.fn() }));
+// No speed limit here; testPace.test.ts and offensiveWatchdog.test.ts cover runs with one.
+vi.mock("./limitedTest", () => ({ limitedTestOn: async () => ({ ok: true, test: null }) }));
 vi.mock("./exploitability/load", () => ({ loadEngagementScopeFacts: m.facts }));
 vi.mock("node:fs/promises", async (original) => {
   const real = await original<typeof import("node:fs/promises")>();
