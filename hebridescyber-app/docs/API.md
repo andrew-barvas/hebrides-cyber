@@ -955,6 +955,23 @@ curl -X POST https://www.hebridescyber.co.uk/api/findings/comments \
 - Audited as `finding.comment_added` / `finding.comment_deleted`. Before
   migration 091 `GET` returns `available: false` and writes answer `503`.
 
+### `GET /POST /DELETE /api/findings/files`
+
+Files attached to one finding: pictures, PDFs and plain text (`.txt`, `.log`,
+`.csv`, `.json`, `.md`). Signed-in session only.
+
+- `GET ?host=&checkId=` returns `{ available, canAct, items }`, oldest first. Each
+  item has `id`, `name`, `size`, `createdAt`, `addedByEmail` and `canDelete`.
+- `GET ?id=<file id>` returns the file, always as a download.
+- `POST { targetHost, checkId, name, dataUrl }`: `201 { item }`. Pro and above.
+  2 MB a file, 10 a finding and 50 MB an account; `409` says which is in the way.
+  A picture has to be a JPEG with no hidden data, which the page makes.
+- `DELETE ?id=<file id>`: whoever added it, or the account's owner.
+- `account` works as for comments: any team member can read, the admin and
+  developer roles can add.
+- Audited as `finding.file_added` / `finding.file_deleted`, without the name.
+  Before migration 192 `GET` returns `available: false` and writes answer `503`.
+
 ### `GET /api/findings/history`
 
 What has happened to one finding, newest first: scans that found it, stopped

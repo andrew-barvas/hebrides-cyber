@@ -72,14 +72,14 @@ export function readJpeg(bytes: Buffer): { ok: true; picture: Picture } | { ok: 
 const ALGO = "aes-256-gcm";
 
 /** Nonce, tag, then the picture. */
-function sealFile(bytes: Buffer, key: Buffer): Buffer {
+export function sealFile(bytes: Buffer, key: Buffer): Buffer {
   const iv = randomBytes(12);
   const cipher = createCipheriv(ALGO, key, iv);
   const data = Buffer.concat([cipher.update(bytes), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), data]);
 }
 
-function openFile(file: Buffer, key: Buffer): Buffer {
+export function openFile(file: Buffer, key: Buffer): Buffer {
   const decipher = createDecipheriv(ALGO, key, file.subarray(0, 12), { authTagLength: 16 });
   decipher.setAuthTag(file.subarray(12, 28));
   return Buffer.concat([decipher.update(file.subarray(28)), decipher.final()]);

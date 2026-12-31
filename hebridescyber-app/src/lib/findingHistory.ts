@@ -78,6 +78,12 @@ export async function loadFindingHistory(supabase: SupabaseClient, ownerId: stri
       case "finding.comment_deleted":
         add("Comment deleted");
         break;
+      case "finding.file_added":
+        add("File attached");
+        break;
+      case "finding.file_deleted":
+        add("File deleted");
+        break;
       case "finding.reopened":
         entries.push({ at: item?.found_at ?? row.created_at, text: "Found again by a scan", by: null });
         if (item?.resolved_at) entries.push({ at: item.resolved_at, text: GONE, by: null });
