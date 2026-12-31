@@ -32,10 +32,21 @@ describe.skipIf(!DB_TESTS_ENABLED)("clients (real Postgres)", () => {
     await expect(q("insert into client_sites (owner, host, client_id) values ($1, 'b.test', $2)", [ANN, theirs])).rejects.toMatchObject({ code: "23503" });
   });
 
+  it("keeps a software parts list when its client goes, and never lets one point at another account's (189)", async () => {
+    const [mine, theirs] = [await add(ANN, "Cafe"), await add(BOB, "Cafe")];
+    const put = (client: string) => q("insert into software_lists (owner, name, format, client_id) values ($1, 'till', 'spdx', $2)", [ANN, client]);
+    await expect(put(theirs)).rejects.toMatchObject({ code: "23503" });
+    await put(mine);
+    await q("delete from clients where id = $1", [mine]);
+    expect((await q("select owner, client_id from software_lists where name = 'till'")).rows).toEqual([{ owner: ANN, client_id: null }]);
+    await q("update software_lists set client_id = $1 where name = 'till'", [await add(ANN, "Cafe")]);
+  });
+
   it("goes with the account, and takes its links with it", async () => {
     await q("delete from auth.users where id = $1", [ANN]);
     expect((await q("select 1 from clients where owner = $1", [ANN])).rowCount).toBe(0);
     expect((await q("select 1 from client_sites where owner = $1", [ANN])).rowCount).toBe(0);
-    expect((await q("select 1 from clients where owner = $1", [BOB])).rowCount).toBe(2);
+    expect((await q("select 1 from software_lists where owner = $1", [ANN])).rowCount).toBe(0);
+    expect((await q("select 1 from clients where owner = $1", [BOB])).rowCount).toBe(3);
   });
 });

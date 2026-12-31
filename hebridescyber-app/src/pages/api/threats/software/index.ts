@@ -1,6 +1,7 @@
-// /api/threats/software: the caller's software parts lists (src/lib/softwareLists.ts).
-// Pro and up, from a logged-in session.
-//   GET  → { lists, statements, limit }: statements are the flaws said not to affect them ([id]/flaws.ts)
+// /api/threats/software: software parts lists (src/lib/softwareLists.ts). Your
+// own, or with ?account= a team's you're on. Pro and up, from a logged-in session.
+//   GET  → { lists, statements, canAct, clients, limit }: statements are the flaws
+//        set aside ([id]/flaws.ts); clients the names to choose from, or null
 //   POST { name, format, parts: [{ e, n, v }], total, skipped } → 201 { list }
 //        The page reads the file in the browser, so only names and versions
 //        arrive. A list with the same name is replaced. It is checked straight
