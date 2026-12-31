@@ -1064,7 +1064,7 @@ async function loadSiteSettings(
 
   const { data: credRow, error: credError } = await supabaseAdmin
     .from("target_auth_credentials")
-    // Everything, so a scan that starts just before migration 188 reaches the database still reads the row.
+    // Everything, so a scan that starts just before migration 189 reaches the database still reads the row.
     .select("*")
     .eq("monitored_target_id", monitoredTarget.id)
     .maybeSingle();

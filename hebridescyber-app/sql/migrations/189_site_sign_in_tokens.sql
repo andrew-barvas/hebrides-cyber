@@ -1,4 +1,4 @@
--- Migration 188: more ways for a scan to sign in to a site (SC-31).
+-- Migration 189: more ways for a scan to sign in to a site (SC-31).
 --
 -- target_auth_credentials held a session cookie or a Basic Auth password. It can
 -- now also hold an access token or API key ("bearer", sent in header_name, or as

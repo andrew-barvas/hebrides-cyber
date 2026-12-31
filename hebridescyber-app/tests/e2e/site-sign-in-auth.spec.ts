@@ -30,14 +30,14 @@ for (const width of [1280, 360]) {
       await page.getByRole("button", { name: "Add a sign-in for scans" }).click();
       await page.getByLabel("How should we sign in?").selectOption({ label: "OAuth2 client" });
       await page.getByLabel("Token address").fill("https://login.example.com/oauth2/token");
-      await page.getByLabel("Client ID").fill("scanner");
-      await page.getByLabel("Client secret").fill("not-a-real-secret");
+      await page.getByLabel("Client ID", { exact: true }).fill("scanner");
+      await page.getByLabel("Client secret", { exact: true }).fill("not-a-real-secret");
       await page.getByRole("button", { name: "Try and save" }).click();
       const problem = page.getByText("Nothing was saved.");
       await expect(problem).toBeVisible();
       expect(api.to("POST", "/api/account/target-auth").map((c) => c.body)).toEqual([{ monitoredTargetId: "t1", authType: "oauth2", tokenUrl: "https://login.example.com/oauth2/token", clientId: "scanner", clientSecret: "not-a-real-secret", clientAuth: "basic" }]);
       if (width === 360) expect(await phoneProblems(page, "form:has(#sign-in-t1-kind)")).toEqual([]);
-      await page.getByLabel("Client ID").evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      await page.getByLabel("Client ID", { exact: true }).evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/sign-in-${width}-${theme}.png` });
     });
   }

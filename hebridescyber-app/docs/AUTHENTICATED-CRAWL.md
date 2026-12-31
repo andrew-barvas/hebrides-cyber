@@ -40,7 +40,7 @@ hand.
   login) is also still owed before this is promoted beyond the dashboard's own in-form copy.
 
 ## Tokens, OAuth2 and APIs (SC-31, shipped 2026-12-31)
-`siteLogin.ts` is the one place a saved sign-in is read and turned into request headers. Migration 188 adds two
+`siteLogin.ts` is the one place a saved sign-in is read and turned into request headers. Migration 189 adds two
 kinds to cookie and basic: `bearer` (an access token or API key, sent as `Authorization: Bearer` or in a named
 header) and `oauth2` (client credentials).
 

@@ -31,7 +31,7 @@ export type SavedLogin = AuthCredential | OAuthClient | { type: "unreadable" };
 
 export type SiteLogin = { state: "none" } | { state: "ready"; credential: AuthCredential } | { state: "failed"; note: string };
 
-/** A target_auth_credentials row, as stored. Older rows, and databases before migration 188, lack the later columns. */
+/** A target_auth_credentials row, as stored. Older rows, and databases before migration 189, lack the later columns. */
 export type SavedLoginRow = Partial<
   Record<
     | "auth_type"

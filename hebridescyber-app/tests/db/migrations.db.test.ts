@@ -155,9 +155,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("migrations (real Postgres)", () => {
     expect(rows.map((r) => r.proname)).toEqual([]);
   });
 
-  it("takes the four ways a scan can sign in to a site, and no others (migration 188)", async () => {
-    const owner = "eeeeeeee-0000-0000-0000-000000000188";
-    await db.pool.query("insert into auth.users (id, email) values ($1, 'm188@x.test')", [owner]);
+  it("takes the four ways a scan can sign in to a site, and no others (migration 189)", async () => {
+    const owner = "eeeeeeee-0000-0000-0000-000000000189";
+    await db.pool.query("insert into auth.users (id, email) values ($1, 'm189@x.test')", [owner]);
     const { rows } = await db.pool.query<{ id: string }>("insert into monitored_targets (owner, target_url) values ($1, 'https://m188.test') returning id", [owner]);
     const save = (columns: string, values: string) => db.pool.query(`insert into target_auth_credentials (owner, monitored_target_id, ${columns}) values ($1, $2, ${values}) on conflict (monitored_target_id) do update set auth_type = excluded.auth_type`, [owner, rows[0].id]);
     await save("auth_type, cookie_value", "'cookie', 'x'");

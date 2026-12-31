@@ -159,7 +159,7 @@ export default function MonitoredTargets({ clients = false }: { clients?: boolea
     }
 
     // Only what says how it signs in and when a token ends: the rest of the
-    // row is never asked for once saved (sql/migrations/014 and 188).
+    // row is never asked for once saved (sql/migrations/014 and 189).
     if (list.length > 0) {
       const { data: creds } = await supabase
         .from("target_auth_credentials")
