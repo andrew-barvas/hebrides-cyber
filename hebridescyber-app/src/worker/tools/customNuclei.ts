@@ -6,6 +6,8 @@
 // validator, must still not reach nuclei. The flags are a second fence: no
 // out-of-band server, no code or headless templates (nuclei leaves both off
 // unless asked), no local file access, no update check, and a low request rate.
+import { SpeedLimitError } from "../../lib/pace";
+import { currentHalt } from "../../lib/toolHalt";
 import { execTool } from "../../lib/execTool";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -117,6 +119,8 @@ export async function runCustomNuclei(targetUrl: string, templates: CustomTempla
     return { status: "completed", findings: findings.map(({ severity, title, detail, templateId }) => ({ severity, title, detail, templateId })), ran, skipped };
   } catch (err) {
     const error = err as NodeJS.ErrnoException;
+    // It shares its program with the built-in templates, which are listed separately.
+    if (err instanceof SpeedLimitError) currentHalt()?.pace?.refuse("customNuclei");
     if (error.code === "ENOENT") return { status: "not_configured", findings: [], skipped };
     return { status: "error", findings: [], skipped, note: `custom nuclei checks failed: ${error.message}` };
   } finally {

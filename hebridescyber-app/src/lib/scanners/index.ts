@@ -46,6 +46,7 @@ export { enrichFindingsWithThreatIntel } from "./threatIntel";
 import { scoreFromPenalties } from "./riskScore";
 import * as FIX from "./remediationText";
 import type { FindingExploitability } from "../exploitability/types";
+import { refuseIfPaced } from "../testPace";
 
 export type {
   TlsResult, HeadersResult, DnsResult, ExposureResult, FingerprintResult,
@@ -246,6 +247,7 @@ async function checkZap(targetUrl: string): Promise<ZapResult> {
     return { status: "not_configured", note: "ZAP_API_URL is not set — skipping active web application scan" };
   }
   try {
+    refuseIfPaced("zap");
     // Our own ZAP, which runs beside the worker.
     const res = await outsideGuard(() =>
       fetch(`${zapApiUrl}/JSON/spider/action/scan/?url=${encodeURIComponent(targetUrl)}`, { signal: AbortSignal.timeout(8000) })

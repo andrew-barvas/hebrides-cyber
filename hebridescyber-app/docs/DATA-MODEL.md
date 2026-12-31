@@ -29,6 +29,7 @@ service-role key. Isolation is tested on real Postgres in
 | `176_engagement_records.sql` | Dec 2026 | Engagement edits in one transaction each, with a version an approval must name; everyone who edited an engagement or report since it was last approved; the terms a customer agreed to (`offensive_scan_authorizations.agreed`); published report versions can't be deleted by themselves; staff ids, approval columns and re-check plans hidden from accounts |
 | `185_scope_additions.sql` | Dec 2026 | Adding a system to a running test: `engagement_scope_requests` (asked, signed, approved), `engagement_scope_versions` (the whole scope after each change, kept as written) and `engagement_scope_hosts.joined_at`, with one function for each step. Both tables are service role only |
 | `188_notices.sql` | Dec 2026 | New `notices`: one row for each person an alert was sent to, for the Notices page. Service role only |
+| `193_engagement_speed_limit.sql` | Dec 2026 | A speed limit for a test: `engagements.max_requests_per_second` (1 to 50, or none), changed only through `set_engagement_speed_limit()`, and `speed_checks_not_run`, the checks left out to keep to it. |
 
 ## Device agent tables (migration 086, P1-5)
 
