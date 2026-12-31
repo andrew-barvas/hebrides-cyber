@@ -25,7 +25,8 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/lib/siteLimits.ts": ["billing"],
   "src/lib/slaAlerts.ts": ["fix-deadline"],
   "src/lib/testFindingReturns.ts": ["test-finding-back"],
-  "src/lib/threatWatch/alerts.ts": ["threat-exposure", "threat-change"],
+  "src/lib/threatWatch/alerts.ts": ["threat-exposure", "threat-deadline", "threat-change"],
+
   "src/lib/threatWatch/threatSearches.ts": ["threat-search"],
   "src/lib/threatWatch/threatFollows.ts": { why: "to whoever asked on the public threats page, who may have no account. Each has its own link to stop it" },
   "src/lib/trial.ts": ["billing"],

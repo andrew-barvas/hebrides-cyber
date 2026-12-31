@@ -6,7 +6,7 @@ import { MESSAGE_GROUPS } from "./customerMessages";
 export const NOTICE_KINDS = [
   "urgent-finding", "scan-failed", "fix-deadline", "lookout-report", "assigned", "plan-item-done",
   ...ALERT_KINDS, "old-device-token", "site-down",
-  "threat-exposure", "threat-change", "emerging-threat", "kit-watch", "threat-search",
+  "threat-exposure", "threat-deadline", "threat-change", "emerging-threat", "kit-watch", "threat-search",
   "engagement", "test-finding-assigned", "test-finding-back",
   "billing", "ownership", "repository", "chat-broken", "webhook-off", "two-factor", "document-request",
 ] as const;
