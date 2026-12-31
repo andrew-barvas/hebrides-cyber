@@ -15,7 +15,7 @@ import { respondInternalError } from "@/lib/apiError";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { loadFlawStatements } from "@/lib/softwareFlawStatementStore";
 import { parseSoftwareList } from "@/lib/softwareListParse";
-import { MAX_SOFTWARE_LISTS, SOFTWARE_CHECK_POLICY, apiSoftwareList, loadSoftwareLists, saveSoftwareList } from "@/lib/softwareLists";
+import { SOFTWARE_CHECK_POLICY, apiSoftwareList, loadSoftwareLists, saveSoftwareList, softwareListLimit } from "@/lib/softwareLists";
 import { THREAT_API_RATE_LIMIT, threatsApiOpen } from "@/lib/threatWatch/apiV1";
 import { readThreatSwitches } from "@/lib/threatWatch/config";
 import { BOARD_PAUSED, threatExposuresGate } from "@/lib/threatWatch/http";
@@ -50,7 +50,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "GET") {
     const { lists, error } = await loadSoftwareLists(supabaseAdmin, ownerId);
     if (error) return respondInternalError(res, ROUTE, error);
-    return res.status(200).json({ lists: lists.map((l) => apiSoftwareList(l, said.rows)), limit: MAX_SOFTWARE_LISTS });
+    const limit = await softwareListLimit(supabaseAdmin, ownerId);
+    if (limit === null) return respondInternalError(res, ROUTE, { message: "plan check failed" });
+    return res.status(200).json({ lists: lists.map((l) => apiSoftwareList(l, said.rows)), limit });
   }
 
   const body = parseBody(bodySchema, req.body, res);

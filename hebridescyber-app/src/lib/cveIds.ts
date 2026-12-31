@@ -1,6 +1,6 @@
 // CVE ids as people type them and as tools write them. Pure, safe in the browser.
 
-/** The most one test finding may name (migration 190). */
+/** The most one test finding may name (migration 192). */
 export const MAX_FINDING_CVES = 20;
 const ONE = /^CVE-\d{4}-\d{4,}$/;
 

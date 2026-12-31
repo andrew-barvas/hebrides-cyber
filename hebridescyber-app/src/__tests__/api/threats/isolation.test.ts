@@ -82,7 +82,7 @@ const CASES: Case[] = [
   { route: "views/index", method: "GET" },
 ];
 /** Always the caller's own account, whatever ?account= says. */
-const OWN_ACCOUNT_ONLY = new Set(["alert-history", "alert-routes", "ce-evidence", "portfolio/index", "portfolio/metrics", "portfolio/schedules", "software/[id]/index", "software/[id]/flaws", "software/index"]);
+const OWN_ACCOUNT_ONLY = new Set(["alert-history", "alert-routes", "ce-evidence", "portfolio/index", "portfolio/metrics", "portfolio/schedules"]);
 
 const modules = import.meta.glob<{ default: (req: NextApiRequest, res: NextApiResponse) => unknown }>("../../../pages/api/threats/**/*.ts");
 let db: MemoryDb;

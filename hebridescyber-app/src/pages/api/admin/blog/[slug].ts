@@ -1,6 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 
+const MAX_CORRECTION = 1000;
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const adminId = await requireAdmin(req);
   if (!adminId) return res.status(403).json({ error: "Admin access required" });
@@ -48,11 +50,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       updates.published_at = new Date(t).toISOString();
     }
+    // A new or changed correction is dated now, saving it again unchanged keeps
+    // its date, and clearing it takes both away.
+    let correction: { correction?: string | null; corrected_at?: string | null } = {};
+    if ("correction" in req.body) {
+      const text = typeof req.body.correction === "string" ? req.body.correction.trim() : "";
+      if (text.length > MAX_CORRECTION) return res.status(400).json({ error: `Keep the correction to ${MAX_CORRECTION} characters` });
+      const { data: before, error: readError } = await supabaseAdmin.from("blog_posts").select("correction").eq("slug", slug).maybeSingle();
+      if (readError) return res.status(500).json({ error: readError.message });
+      if (text !== (before?.correction ?? "")) correction = { correction: text || null, corrected_at: text ? new Date().toISOString() : null };
+    }
     updates["updated_at" as Field] = new Date().toISOString();
 
     const { data, error } = await supabaseAdmin
       .from("blog_posts")
-      .update(updates)
+      .update({ ...updates, ...correction })
       .eq("slug", slug)
       .select("id, slug, status, updated_at")
       .single();

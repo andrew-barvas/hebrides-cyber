@@ -61,23 +61,42 @@ jobs:
     defaults:
       run:
         working-directory: hebridescyber-app
-    services:
-      postgres:
-        # Amazon's public mirror of the official image. Docker Hub limits downloads
-        # from GitHub's shared runners, which stopped every run on 2026-12-16.
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
+      # Not a service container: that can only be fetched from one registry, and each
+      # limits downloads from GitHub's shared runners (Docker Hub on 2026-12-16,
+      # Amazon's mirror from 2026-12-26), so no test ran. These three serve the same
+      # official image. Tested in src/lib/dbTestsWorkflow.test.ts.
+      - name: Start Postgres
+        working-directory: .
+        run: |
+          image=""
+          for _ in 1 2 3; do
+            for source in public.ecr.aws/docker docker.io mirror.gcr.io; do
+              if docker pull --quiet "$source/library/postgres:16"; then
+                image="$source/library/postgres:16"
+                break 2
+              fi
+            done
+            sleep 20
+          done
+          if [ -z "$image" ]; then
+            echo "::error::No registry would serve the Postgres image, so no test ran. This isn't a fault in the change: run the job again later."
+            exit 1
+          fi
+          docker run --detach --name postgres --env POSTGRES_PASSWORD=postgres --publish 5432:5432 "$image"
+          # Over TCP: while it sets itself up, Postgres answers on its socket only.
+          for _ in $(seq 1 60); do
+            if docker exec postgres pg_isready --quiet --host 127.0.0.1 --username postgres; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::Postgres didn't start within 60 seconds, so no test ran."
+          docker logs postgres
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

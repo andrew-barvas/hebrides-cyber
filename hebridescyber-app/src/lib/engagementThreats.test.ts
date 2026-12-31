@@ -137,7 +137,7 @@ describe("loadTestResults", () => {
     const got = await loadTestResults(client(db), { ...args, status: "verified_fixed" });
     expect(got.ok && got.data.map((t) => [t.reference, t.disagreement !== null])).toEqual([["REF-2", true], ["REF-1", false]]);
   });
-  it("says so when it can't be read, and is empty before migration 190", async () => {
+  it("says so when it can't be read, and is empty before migration 192", async () => {
     const db = seeded({ engagement_findings: [finding("f1")] });
     db.failing.engagement_reports = { message: "down" };
     expect(await loadTestResults(client(db), args)).toMatchObject({ ok: false });

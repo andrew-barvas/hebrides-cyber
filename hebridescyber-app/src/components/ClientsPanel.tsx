@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Building2 } from "lucide-react";
 import type { ClientReport, ClientsPage } from "@/lib/clientReports";
+import type { ClientSoftware } from "@/lib/softwareListClients";
 import type { ClientSummary, SiteSummary } from "@/lib/clients";
 import ClientHandover from "@/components/ClientHandover";
 import ClientReportForm from "@/components/ClientReportForm";
@@ -38,6 +39,13 @@ function urgent(counts: ClientSummary["counts"]): string | null {
 function reportLine(r: ClientReport, now: Date = new Date()): string {
   const when = !r.nextDue || Date.parse(r.nextDue) <= now.getTime() ? "Next: within a few hours" : `Next: ${day(r.nextDue)}`;
   return `Report emailed every ${r.frequency === "weekly" ? "week" : "month"} to ${plural(r.recipients.length, "person", "people")}. ${when}`;
+}
+
+/** "2 parts lists: 3 parts with known flaws, 1 being exploited". Never "no flaws" for a list with no check. */
+export function softwareLine(s: ClientSoftware): string {
+  const found = s.openParts > 0 ? `${plural(s.openParts, "part")} with known flaws${s.exploited > 0 ? `, ${plural(s.exploited, "flaw")} being exploited` : ""}` : s.notChecked < s.lists ? "no known flaws left to look at" : "";
+  const waiting = s.notChecked > 0 ? `${s.notChecked} not checked yet` : "";
+  return `${plural(s.lists, "software parts list")}: ${[found, waiting].filter(Boolean).join("; ")}`;
 }
 
 function SiteLine({ site }: { site: SiteSummary }) {
@@ -72,7 +80,7 @@ function ClientLogo({ client, token, query, call }: { client: ClientSummary; tok
   );
 }
 
-function EditClient({ client, choices, token, account, call, close }: { client: ClientSummary; choices: { host: string; now: string | null }[]; token: string | null; account: string; call: Call; close: () => void }) {
+function EditClient({ client, choices, token, account, call, close }: { client: Client; choices: { host: string; now: string | null }[]; token: string | null; account: string; call: Call; close: () => void }) {
   const own = !account;
   const [name, setName] = useState(client.name);
   const [hosts, setHosts] = useState(() => new Set(client.sites.map((s) => s.host)));
@@ -134,7 +142,7 @@ function EditClient({ client, choices, token, account, call, close }: { client: 
       </div>
       {asking && (
         <div className="space-y-2 text-sm text-cybertext">
-          <p>This removes {client.name} from your list. Their sites, scans and findings stay, without a client.</p>
+          <p>This removes {client.name} from your list. Their sites, scans and findings stay, without a client.{client.software && " So do their software parts lists, which everyone on the team can then see."}</p>
           <Button variant="danger" size="sm" aria-label={`Yes, delete ${client.name}`} onClick={() => void run("DELETE")} disabled={busy}>Yes, delete</Button>
         </div>
       )}
@@ -142,7 +150,7 @@ function EditClient({ client, choices, token, account, call, close }: { client: 
   );
 }
 
-function ClientCard({ client, choices, token, account, call }: { client: Client; choices: { host: string; now: string | null }[]; token: string | null; account: string; call: Call }) {
+function ClientCard({ client, softwareKnown, choices, token, account, call }: { client: Client; softwareKnown: boolean; choices: { host: string; now: string | null }[]; token: string | null; account: string; call: Call }) {
   const [open, setOpen] = useState<"edit" | "schedule" | "handover" | null>(null);
   const own = !account;
   const [busy, setBusy] = useState(false);
@@ -192,6 +200,12 @@ function ClientCard({ client, choices, token, account, call }: { client: Client;
           {client.sites.map((s) => <SiteLine key={s.host} site={s} />)}
         </ul>
       )}
+      {client.software && (
+        <Link href={`/dashboard/threats/software?${account ? `account=${encodeURIComponent(account)}&` : ""}client=${client.id}`} className={cn("mt-3 inline-flex min-h-11 items-center text-sm underline underline-offset-2 hover:text-neon sm:min-h-0", client.software.exploited > 0 ? "text-danger" : "text-cybertext")}>
+          {softwareLine(client.software)}
+        </Link>
+      )}
+      {!softwareKnown && <p className="mt-3 text-sm text-warning">Their software parts lists couldn&apos;t be read just now.</p>}
       {/* Nothing is sent while there is nothing to say, so don't promise a date. */}
       {client.report && <p className="mt-3 text-sm text-cybermuted">{scanned > 0 ? reportLine(client.report) : "Scheduled report waiting: none of their sites has been scanned yet."}</p>}
       {error && <Alert variant="danger" role="alert" className="mt-3">{error}</Alert>}
@@ -317,7 +331,7 @@ export default function ClientsPanel({ token, account = "" }: { token: string | 
         <section aria-labelledby="clients-list">
           <h2 id="clients-list" className="mb-3 text-lg font-semibold text-cybertext">Most in need of help first</h2>
           <ul className="space-y-4">
-            {data.clients.map((c) => <ClientCard key={c.id} client={c} choices={choicesFor(c)} token={token} account={account} call={call} />)}
+            {data.clients.map((c) => <ClientCard key={c.id} client={c} softwareKnown={data.softwareKnown !== false} choices={choicesFor(c)} token={token} account={account} call={call} />)}
           </ul>
         </section>
       )}

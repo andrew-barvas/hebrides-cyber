@@ -38,6 +38,8 @@ beforeEach(() => {
     users: [{ id: "o1", email: "o1@example.test", is_admin: false }],
     subscriptions: [{ id: "sub", owner: "o1", plan: "agency", status: "active", brand_name: null, brand_logo_url: null }],
     audit_logs: [],
+    software_lists: [],
+    software_flaw_statements: [],
     scheduled_reports: [],
     finding_triage: [],
     monitored_targets: [
@@ -80,6 +82,18 @@ describe("GET /api/clients", () => {
     expect(body.clients[1]).toMatchObject({ score: 90, notScanned: 1 });
     expect(body.unassigned.map((s: { host: string }) => s.host)).toEqual(["spare.test"]);
     expect(JSON.stringify(body)).not.toMatch(/other\.test|Not yours/);
+  });
+
+  it("counts the software parts lists kept for each, and says when they can't be read", async () => {
+    const skipped = { unidentified: 0, noVersion: 0, unsupported: 0, overLimit: 0 };
+    const row = { owner: "o1", format: "spdx", total_parts: 1, skipped, result: null, checked_at: null, check_failed_at: now };
+    db.rows("software_lists").push({ ...row, id: "l1", name: "Till", client_id: BAKERY }, { ...row, id: "l2", name: "Ours", client_id: null });
+    const { body } = await send("GET");
+    expect(body).toMatchObject({ softwareKnown: true, clients: [{ name: "Garage", software: null }, { name: "Bakery", software: { lists: 1, notChecked: 1, openParts: 0, exploited: 0 } }] });
+    db.fail({ table: "software_lists", op: "select", message: "down" });
+    const failed = await send("GET");
+    expect(failed.status).toBe(200);
+    expect(failed.body).toMatchObject({ softwareKnown: false, clients: [{ software: null }, { software: null }] });
   });
 
   it("keeps archived clients apart, and their sites off the to-assign list", async () => {

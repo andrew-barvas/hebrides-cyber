@@ -15,7 +15,7 @@ const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en
 
 export type FlawCall = (method: "PUT" | "DELETE", body: unknown) => Promise<{ ok: boolean; statement?: FlawStatement; error?: string }>;
 
-export function SoftwareFlaw({ part, flaw, placed, exploitedKnown, call, onSaid, onWithdrawn }: { part: AffectedPart; flaw: Flaw; placed: PlacedFlaw; exploitedKnown: boolean; call: FlawCall; onSaid: (s: FlawStatement) => void; onWithdrawn: (id: string) => void }) {
+export function SoftwareFlaw({ part, flaw, placed, exploitedKnown, call, onSaid, onWithdrawn }: { part: AffectedPart; flaw: Flaw; placed: PlacedFlaw; exploitedKnown: boolean; /** null: may only read. */ call: FlawCall | null; onSaid: (s: FlawStatement) => void; onWithdrawn: (id: string) => void }) {
   const ids = useId();
   const { state, statement } = placed;
   const [open, setOpen] = useState(false);
@@ -37,6 +37,7 @@ export function SoftwareFlaw({ part, flaw, placed, exploitedKnown, call, onSaid,
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (!call) return;
     setBusy(true);
     setError(null);
     const r = await call("PUT", { e: part.e, n: part.n, v: part.v, flaw: flaw.id, justification: why, detail: detail.trim(), reviewOn });
@@ -47,7 +48,7 @@ export function SoftwareFlaw({ part, flaw, placed, exploitedKnown, call, onSaid,
   }
 
   async function withdraw() {
-    if (!statement) return;
+    if (!statement || !call) return;
     setBusy(true);
     setError(null);
     const r = await call("DELETE", { statementId: statement.id });
@@ -68,19 +69,19 @@ export function SoftwareFlaw({ part, flaw, placed, exploitedKnown, call, onSaid,
           {exploitedKnown && flaw.exploited && <span className="ml-1 font-semibold text-danger">being exploited</span>}
           {flaw.summary && <span className="text-cybertext/80">: {flaw.summary}</span>}
         </span>
-        {!open && state !== "set_aside" && (
+        {call && !open && state !== "set_aside" && (
           <Button size="sm" variant="ghost" disabled={busy} aria-label={`${statement ? "Look again at" : "Doesn't affect us:"} ${where}`} onClick={start}>
             {statement ? "Look again" : "Doesn't affect us"}
           </Button>
         )}
-        {!open && statement && (
+        {call && !open && statement && (
           <Button size="sm" variant="ghost" disabled={busy} aria-label={`${state === "set_aside" ? "Count again" : "Clear the old answer for"} ${where}`} onClick={() => void withdraw()}>
             {state === "set_aside" ? "Count it again" : "Clear the old answer"}
           </Button>
         )}
       </div>
-      {state === "review_due" && <p className="text-warning">You said this doesn&apos;t affect you, to be looked at again by {day(statement!.review_on)}. That date has passed, so it counts again.</p>}
-      {state === "now_exploited" && <p className="text-danger">Used in attacks since you said it doesn&apos;t affect you, so it counts again.</p>}
+      {state === "review_due" && <p className="text-warning">This was set aside as not affecting you, to be looked at again by {day(statement!.review_on)}. That date has passed, so it counts again.</p>}
+      {state === "now_exploited" && <p className="text-danger">Used in attacks since it was set aside as not affecting you, so it counts again.</p>}
       {statement && (
         <p className="break-words text-cybermuted">
           {state === "set_aside" ? `Set aside until ${day(statement.review_on)}. ` : ""}

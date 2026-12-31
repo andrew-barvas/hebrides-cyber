@@ -300,7 +300,12 @@ during them:
   **Doesn't affect us**, say why and choose when to look again. It stops counting,
   but it isn't shown as fixed. It counts again after that date, for a new version
   of the part, or if the flaw starts being used in attacks. A Threat Watch report
-  you make for yourself can include your parts lists: tick that section.
+  can include parts lists: tick that section. Your team can open the lists too:
+  admins and developers can upload, check and set flaws aside, and auditors and
+  members can read. On the Agency plan you can keep up to 50 lists, choose which
+  client each is for, see each client's count on the Clients page, and download
+  a client's lists when you hand them over. Auditors and members never see a list
+  kept for a client.
 - **Threat Watch deadlines and notes** — we tell you three days before a fix
   deadline, when one is missed, and a week before a risk you accepted ends. Your
   team can write notes on each affected system, and only the person who wrote one

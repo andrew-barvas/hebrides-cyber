@@ -211,6 +211,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "threat_ticket.resolved": show("threats", "Exposure ticket resolved", "all"),
   "software_list.created": show("threats", "Software parts list added", ["name", "parts", "via"]),
   "software_list.replaced": show("threats", "Software parts list replaced", ["name", "parts", "via"]),
+  "software_list.client_chosen": show("threats", "Software parts list's client chosen", ["name", "client"]),
   "software_list.deleted": show("threats", "Software parts list deleted", ["name"]),
   "software_flaw.set_aside": show("threats", "Flaw in a parts list marked as not affecting you", ["part", "flaw", "justification", "review_on"]),
   "software_flaw.counted_again": show("threats", "Flaw in a parts list counted again", ["part", "flaw"]),

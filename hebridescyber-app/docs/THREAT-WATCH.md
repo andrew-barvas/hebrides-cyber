@@ -2313,7 +2313,8 @@ the version that fixes them.
 - **What can be checked:** parts with a package URL and a version, from npm,
   PyPI, Packagist, Go, Maven, RubyGems, crates.io and NuGet. The rest are counted
   by reason on the page, so a short list of flaws is never mistaken for a full
-  check. Up to 2,000 parts a list and 10 lists an account.
+  check. Up to 2,000 parts a list and 10 lists an account,
+  or 50 on the Agency plan.
 - **Checking** (`softwareLists.ts`): OSV.dev for each exact version, then CISA's
   exploited list. A failed check keeps the last good result and says it is old.
   With no earlier result, the page says it hasn't been checked.
@@ -2334,8 +2335,8 @@ the version that fixes them.
   build's upload alerts straight away, and can't leave it for the daily check:
   each upload resets `checked_at`, so a list sent every day would never be due.
   `told_flaws` is kept when a build replaces a list, so nobody is told twice.
-- **"Doesn't affect us"** (`softwareFlawStatements.ts`, migration 186): the owner
-  can set aside one flaw in one part, with one of the five VEX reasons, how they
+- **"Doesn't affect us"** (`softwareFlawStatements.ts`, migration 186): the owner,
+  or a team admin or developer, can set aside one flaw in one part, with one of the five VEX reasons, how they
   know, and a review date up to a year away. It covers that exact version only and
   survives the list being replaced. It never reads as fixed, and the flaw counts
   again after the review date, or if it is found on CISA's exploited list and
@@ -2343,10 +2344,23 @@ the version that fixes them.
   it. Nothing is sent when a review date passes: the page says so. Up to 500 in a
   list; past that, room is made from parts the list no longer has.
 - **In reports** (`softwareSection.ts`): an optional section of a Threat Watch
-  report, off unless chosen, with what counts and what was set aside and why. Only
-  a report made for the account owner has it, because the lists are theirs alone.
-  In the PDF and the JSON, not the CSV.
-- **Not built:** lists shared with a team or a client, SPDX 3, XML, and Linux distribution packages.
+  report, off unless chosen, with what counts and what was set aside and why. It
+  has the lists its maker can see. A scheduled report is read as whoever set it
+  up, so choose its recipients with that in mind. In the PDF and the JSON, not
+  the CSV.
+- **For a team** (`?account=`, `threatAccountAccess`): any role reads the lists;
+  admins and developers change them, under their own name in the activity log.
+  The owner still gets the alert when a teammate uploads or checks a list,
+  because the owner isn't the one looking at it (`tellOwnerNow`).
+- **For a client** (`softwareListClients.ts`, migration 190, Agency plan): a list
+  can be kept for one of the account's clients. It is a label, like a site's: the
+  client gets no access. Auditors and members never get such a list, or a
+  client's name, because a client may hold one of those roles. Deleting the
+  client keeps the list, for nobody, and the page says the team can then see it.
+  The Clients page counts each client's lists, and the handover has them as a
+  spreadsheet. An archived client's lists are still checked until deleted.
+- **Not built:** a client on lists sent through the API (choose it once on the
+  page; it stays when a build replaces the list), SPDX 3, XML, and Linux distribution packages.
 - **A match is not proof.** It says the part's version has a published flaw, not
   that the software uses the part in a way that can be attacked.
 

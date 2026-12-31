@@ -1,4 +1,4 @@
-// When an agency stops looking after a client: their records, as two
+// When an agency stops looking after a client: their records, as three
 // spreadsheets to give them, and stopping work on their sites. The records
 // themselves stay in the agency's account. Server-only (service role): every
 // read and write here names the account.
@@ -14,9 +14,10 @@ import { hostOf } from "./findingLifecycle";
 import { effectiveStatus, FINDING_STATUS_LABELS } from "./findingStatus";
 import { buildTriageIndex, loadTriageForOwner } from "./findingTriage";
 import { buildWorkStatusIndex, loadWorkStatuses } from "./findingWork";
+import { CLIENT_LIST_HEADER, clientListRows } from "./softwareListClients";
 import { chunk, readAllRows, type ReadError } from "./pagedRead";
 
-export const HANDOVER_FILES = ["findings", "scans"] as const;
+export const HANDOVER_FILES = ["findings", "scans", "software"] as const;
 export type HandoverFile = (typeof HANDOVER_FILES)[number];
 
 export type ClientRecords = { ok: true; name: string; csv: string; rows: number };
@@ -75,14 +76,19 @@ async function scanRows(db: SupabaseClient, ownerId: string, hosts: string[]): P
   return { ok: true, rows: scans.map((s) => [hostOf(s.target_url) ?? "", s.target_url, day(s.created_at), String(scores.get(s.id) ?? "")]) };
 }
 
-/** Every finding tracked, or every scan finished, on the sites that are this client's, still monitored or not. */
+const HEADERS: Record<HandoverFile, string[]> = {
+  findings: ["Site", "Severity", "Finding", "Status", "Reason given", "First seen", "Last seen", "Fixed", "Check"],
+  scans: ["Site", "Address", "Scanned", "Score out of 100"],
+  software: CLIENT_LIST_HEADER,
+};
+
+/** Every finding tracked, or every scan finished, on the sites that are this client's, still monitored or not; or their software parts lists. */
 export async function clientRecords(db: SupabaseClient, ownerId: string, clientId: string, file: HandoverFile, now: Date = new Date()): Promise<ClientRecords | ClientFailure> {
   const client = await clientWithHosts(db, ownerId, clientId);
   if (!client.ok) return client;
-  const read = file === "findings" ? await findingRows(db, ownerId, client.hosts, now) : await scanRows(db, ownerId, client.hosts);
+  const read = file === "findings" ? await findingRows(db, ownerId, client.hosts, now) : file === "scans" ? await scanRows(db, ownerId, client.hosts) : await clientListRows(db, ownerId, client.id, now);
   if (!read.ok) return read;
-  const header = file === "findings" ? ["Site", "Severity", "Finding", "Status", "Reason given", "First seen", "Last seen", "Fixed", "Check"] : ["Site", "Address", "Scanned", "Score out of 100"];
-  return { ok: true, name: client.name, csv: toCsv(header, read.rows), rows: read.rows.length };
+  return { ok: true, name: client.name, csv: toCsv(HEADERS[file], read.rows), rows: read.rows.length };
 }
 
 /**

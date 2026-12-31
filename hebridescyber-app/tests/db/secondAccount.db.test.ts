@@ -105,7 +105,9 @@ const CASES: Case[] = [
   c("threats/software/[id]/index", "POST", "softwareList"),
   c("threats/software/[id]/flaws", "PUT", "softwareList", () => ({ e: "npm", n: "left-pad", v: "1.0.0", flaw: "GHSA-1", justification: "component_not_present", detail: "Changed by the test", reviewOn: at(30).slice(0, 10) })),
   c("threats/software/[id]/flaws", "DELETE", "softwareList", (i) => ({ statementId: i.softwareStatement })),
+  c("threats/software/[id]/index", "PATCH", "softwareList", (i) => ({ clientId: i.client })),
   c("threats/software/[id]/index", "DELETE", "softwareList"),
+  // Someone else's client, on a list of your own, is in softwareTeam.test.ts.
   c("awareness/assignments/[id]", "POST", "assignment", () => ({ action: "waive", reason: "On long-term leave" })),
   c("awareness/campaigns/[id]", "GET", "campaign"),
   c("awareness/templates/[id]", "GET", "template"),
@@ -249,6 +251,8 @@ const ID_ELSEWHERE: Case[] = [
   account("threats/listed"),
   account("threats/report/index"),
   account("threats/report/schedules"),
+  account("threats/software/index"),
+  { route: "threats/software/index", method: "POST", query: () => ({ account: ANN }), body: () => ({ name: "Added", format: "spdx", parts: [{ e: "npm", n: "left-pad", v: "1.0.0" }], total: 1, skipped: { unidentified: 0, noVersion: 0, unsupported: 0, overLimit: 0 } }) },
   account("threats/trends"),
   account("threats/views/index"),
   account("clients/index"),
