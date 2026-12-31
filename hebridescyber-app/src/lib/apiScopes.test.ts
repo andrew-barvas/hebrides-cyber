@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILD_KEYS, DEFAULT_KEY_SCOPES, beyondABuild, keyAllows, normaliseScopes, readScopes } from "./apiScopes";
+import { offeredScopes, BUILD_KEYS, DEFAULT_KEY_SCOPES, beyondABuild, keyAllows, normaliseScopes, readScopes } from "./apiScopes";
 
 describe("keys for a build", () => {
   it("points out what a build's key doesn't need, and only on a key named for a build", () => {
@@ -43,6 +43,12 @@ describe("API key scopes (§7.1)", () => {
   it("never lets a key send parts lists unless someone chose it, threats:write included", () => {
     expect(keyAllows(DEFAULT_KEY_SCOPES, "software:write")).toBe(false);
     expect(keyAllows(["threats:read", "threats:write"], "software:write")).toBe(false);
+  });
+
+  it("never lets a key read the activity log unless someone chose it", () => {
+    expect(DEFAULT_KEY_SCOPES).not.toContain("activity:read");
+    expect(keyAllows(readScopes(undefined), "activity:read")).toBe(false);
+    expect(offeredScopes(false)).toContain("activity:read");
   });
 
   it("normalises order and duplicates", () => {
