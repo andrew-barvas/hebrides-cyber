@@ -24,7 +24,7 @@ describe("what devices add to the pack", () => {
     expect(a.patching).toMatchObject({ source: "gap", answer: "Partly: some devices are behind" });
     const ce = ceReadinessFromRows([], input.answers, null, devices);
     const html = renderEvidencePackHtml({ company: null, generatedAt: "2026-11-27T00:00:00Z", sites: [], ce, insurance: insuranceAnswers(input), fixFirst: [], devices: true });
-    expect(html).toContain("(but malware protection isn't running on 1 of your 2 devices)".replace("'", "&#39;"));
+    expect(html).toContain("(but malware protection isn&#39;t running on 1 of your 2 devices)");
     expect(html).toContain("reports from devices with our agent");
     expect(html).not.toContain("ANNA-LAPTOP");
   });
