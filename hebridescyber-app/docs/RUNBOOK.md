@@ -386,6 +386,14 @@ records each file in the `schema_migrations` ledger with a checksum.
 
 ### 6.8 Payments and Stripe
 
+- **Start with Admin → Overview → Check Stripe.** It asks Stripe whether the
+  webhook address, its four events, the prices and the customer portal match the
+  site, and says what goes wrong for each that doesn't. It changes nothing.
+- **Refunding someone:** a refund doesn't end their plan. To end it too, cancel
+  the subscription in Stripe **immediately**, not at the end of the period.
+  No more scans are queued once Stripe has told us.
+- **A customer paid after a failed card, but was paused:** Stripe isn't sending
+  `customer.subscription.updated`. Turn it on, then resend that customer's last one.
 - **Checkout returns 503 `checkout_unavailable`:** the `STRIPE_PRICE_*` variables
   are not set (customer-safe message; the missing name is in the server log).
 - **Upgrade paid but plan did not change:** Stripe dashboard → Developers →
@@ -1077,7 +1085,10 @@ Do the steps in order; each one has a check.
 **6. Stripe**
 1. Confirm products and prices exist; set the `STRIPE_PRICE_*` variables.
 2. Make sure the webhook endpoint is `https://www.hebridescyber.co.uk/api/stripe/webhook`
-   (the `www` host) and update `STRIPE_WEBHOOK_SECRET` from it.
+   (the `www` host) and update `STRIPE_WEBHOOK_SECRET` from it. Turn on
+   `checkout.session.completed`, `customer.subscription.updated`,
+   `customer.subscription.deleted` and `invoice.payment_failed`. Then use
+   Admin → Overview → **Check Stripe**.
 3. Resend any events from the gap (8.4).
 
 **7. Everything else**

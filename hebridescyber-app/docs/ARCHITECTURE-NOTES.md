@@ -737,7 +737,10 @@ Stripe webhooks at `src/pages/api/stripe/webhook.ts` update `subscriptions` on
 days** (`src/lib/paymentGrace.ts`, migration 126): the row stays `active` with
 `grace_until` set, so no plan check changes, and one email goes out. The hourly
 enqueue run (`lapseExpiredGrace`) then marks it `past_due` and sends one more. A
-payment that succeeds clears the date. **A plan an admin gives can have a last
+payment that succeeds clears the date, which needs `customer.subscription.updated`
+to be on in Stripe: Admin → Overview → Check Stripe (`src/lib/stripeSetup.ts`)
+reports any of the four that isn't. `tests/db/paymentJourney.db.test.ts` runs one
+customer through all of this on a real database. **A plan an admin gives can have a last
 day** (`src/lib/planEnd.ts`, migration 149; Admin → Customers, or
 `account:set-plan --ends=`): the same hourly run marks it `cancelled` the day
 after and sends one email. Only `source = 'admin'` and `'trial'` rows, never a paid plan. **The free
