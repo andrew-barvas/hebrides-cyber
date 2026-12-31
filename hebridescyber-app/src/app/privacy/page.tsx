@@ -51,6 +51,7 @@ export default function PrivacyPage() {
             <li>Email address (used for authentication and service communications)</li>
             <li>Full name and company name (optional, entered in your profile)</li>
             <li>Authentication metadata (sign-in timestamps, MFA enrolment) managed by Supabase Auth</li>
+            <li>The browser and kind of device each sign-in uses, so you can recognise it in your list of signed-in devices. Each week we also count how many people used a phone, and keep only the totals</li>
             <li>The names and logos of your clients, if you use the client list, and which of your sites are theirs. A logo is stored at a long, random web address that anyone who has it can open, so that report emails can show it. Deleting a client deletes its name and logo from the list, and any report scheduled for them</li>
             <li>The email addresses you ask us to send scheduled reports to</li>
           </ul>
