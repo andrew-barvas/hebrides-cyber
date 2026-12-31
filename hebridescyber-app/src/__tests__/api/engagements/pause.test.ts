@@ -50,8 +50,8 @@ function as(who: string, admin = who === ADMIN) {
   h.admin.mockResolvedValue(admin ? who : null);
   h.tester.mockResolvedValue(null);
 }
-async function call(method: "POST" | "DELETE" | "GET", body?: object) {
-  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, query: { id: ID }, body: body as Record<string, unknown> });
+async function call(method: "POST" | "DELETE" | "GET", body?: object, query: Record<string, string> = {}) {
+  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, query: { id: ID, ...query }, body: body as Record<string, unknown> });
   await handler(req, res);
   return { status: res._getStatusCode(), body: res._getJSONData() };
 }
@@ -133,6 +133,16 @@ describe("restarting", () => {
     expect(row().team_paused_at).toBeTruthy();
   });
 
+  it("lifts only the pause the page was showing", async () => {
+    const [old, now] = [day(-1), day(0)];
+    Object.assign(row(), { team_paused_at: now, team_pause_reason: "Server is struggling" });
+    as(ADMIN);
+    expect(await call("DELETE", undefined, { seen: old })).toMatchObject({ status: 409, body: { error: expect.stringContaining("has changed"), pauses: [{ reason: "Server is struggling" }] } });
+    expect((await call("DELETE", undefined, { seen: "yesterday" })).status).toBe(400);
+    expect(row().team_paused_at).toBe(now);
+    expect(await call("DELETE", undefined, { seen: now })).toMatchObject({ status: 200, body: { pauses: [] } });
+  });
+
   it("lets an admin testing their own account lift both", async () => {
     Object.assign(row(), { customer_paused_at: day(0), team_paused_at: day(0) });
     as(OWNER, true);
@@ -143,6 +153,18 @@ describe("restarting", () => {
     expect((await call("DELETE")).status).toBe(200);
     expect(audits()).toEqual([]);
     expect(h.customer).not.toHaveBeenCalled();
+  });
+
+  it("passes on a tester's own reason when we had paused it already", async () => {
+    as(ADMIN);
+    await call("POST", { reason: "Planned work" });
+    as(STRANGER);
+    // A check that fails once doesn't stand in the way.
+    h.tester.mockResolvedValueOnce(null).mockResolvedValue({ id: STRANGER, assignments: [{}] });
+    expect((await call("POST", { reason: "The site fell over" })).status).toBe(200);
+    expect(row().team_pause_reason).toBe("Planned work");
+    expect(db.tables.audit_logs.at(-1)).toMatchObject({ metadata: { by: "tester", reason: "The site fell over", already_paused: true } });
+    expect(h.team).toHaveBeenLastCalledWith("ENG-1", expect.stringContaining("Speak to them before you restart it"));
   });
 
   it("can't be done by a tester", async () => {

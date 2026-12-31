@@ -13,7 +13,8 @@ export async function whoMayStop(req: NextApiRequest, caller: Pick<ApiCaller, "o
   const adminId = await requireAdmin(req);
   if (adminId) return { id: adminId, as: "admin" };
   // Anyone testing it can stop it too: safety comes first.
-  const tester = await requireTester(req, engagement.id);
+  // Asked twice: null also means the check itself failed, and a passing fault mustn't stand in the way.
+  const tester = (await requireTester(req, engagement.id)) ?? (await requireTester(req, engagement.id));
   return tester?.assignments.length ? { id: tester.id, as: "tester" } : null;
 }
 

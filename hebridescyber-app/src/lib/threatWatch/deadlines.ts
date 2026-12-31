@@ -146,6 +146,19 @@ async function tell(supabase: SupabaseClient, owner: OwnerContext, s: OwnerSetti
   return { told: [...told], ...out };
 }
 
+/** Marks these as told, or as not told. Rows that share a stage and a date go together. Answers what went wrong, or null. */
+async function mark(supabase: SupabaseClient, items: readonly DeadlineItem[], told: boolean): Promise<string | null> {
+  const groups = new Map<string, DeadlineItem[]>();
+  for (const i of items) groups.set(`${i.stage}|${i.date}`, [...(groups.get(`${i.stage}|${i.date}`) ?? []), i]);
+  for (const group of groups.values()) {
+    for (const ids of chunk(group.map((i) => i.exposureId))) {
+      const { error } = await supabase.from("threat_exposures").update({ [COLUMN[group[0].stage]]: told ? group[0].date : null }).in("id", ids);
+      if (error) return error.message;
+    }
+  }
+  return null;
+}
+
 export async function runDeadlineReminders(supabase: SupabaseClient, opts: { now?: Date; siteUrl?: string; deps?: Partial<AlertDeps> } = {}): Promise<DeadlineSummary> {
   const now = opts.now ?? new Date();
   const deps: AlertDeps = { ...realDeps, ...(opts.deps ?? {}) };
@@ -181,19 +194,20 @@ export async function runDeadlineReminders(supabase: SupabaseClient, opts: { now
     }
     for (const [ownerId, items] of byOwner) {
       try {
-        const sent = await tell(supabase, owners.get(ownerId)!, settingsFor(settings, ownerId), items, deps, siteUrl);
+        // Marked first: if a mark can't be written, a message sent before it would go out again on every run.
+        const unmarked = await mark(supabase, items, true);
+        if (unmarked) {
+          await mark(supabase, items, false);
+          out.errors.push(`${ownerId}: not sent, because it could not be recorded: ${unmarked}`);
+          continue;
+        }
+        const sent = await tell(supabase, owners.get(ownerId)!, settingsFor(settings, ownerId), items, deps, siteUrl).catch((e: Error) => ({ told: [] as DeadlineItem[], messages: 0, channels: [] as string[], errors: [e.message] }));
         out.messagesSent += sent.messages;
         if (sent.messages > 0) out.accountsTold++;
         if (sent.errors.length > 0) out.errors.push(`${ownerId}: ${sent.errors.join("; ")}`);
-        // Rows that share a date and a stage are marked together.
-        const marks = new Map<string, DeadlineItem[]>();
-        for (const i of sent.told) marks.set(`${i.stage}|${i.date}`, [...(marks.get(`${i.stage}|${i.date}`) ?? []), i]);
-        for (const group of marks.values()) {
-          for (const ids of chunk(group.map((i) => i.exposureId))) {
-            const { error } = await supabase.from("threat_exposures").update({ [COLUMN[group[0].stage]]: group[0].date }).in("id", ids);
-            if (error) out.errors.push(`${ownerId}: told but could not record it: ${error.message}`);
-          }
-        }
+        // Whatever reached nobody is for the next run.
+        const again = await mark(supabase, items.filter((i) => !sent.told.includes(i)), false);
+        if (again) out.errors.push(`${ownerId}: could not put these back to try again: ${again}`);
         if (sent.messages > 0) {
           await deps.audit(supabase, {
             actorId: null, ownerId, action: "threat_deadline.told", resourceType: "account", resourceId: ownerId,

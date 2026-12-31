@@ -19,7 +19,8 @@ export function PauseTesting({ engagementId, accessToken, pauses, as, onDone }: 
   const [failed, setFailed] = useState<string | null>(null);
 
   const side = as === "customer" ? "customer" : "team";
-  const own = pauses.some((p) => p.by === side);
+  const mine = pauses.find((p) => p.by === side);
+  const own = mine !== undefined;
   const theirs = pauses.some((p) => p.by !== side);
   const whose = (by: Pause["by"]) => (by === "customer" ? (as === "customer" ? "You" : "The customer") : as === "customer" ? "We" : "Our team");
 
@@ -28,7 +29,7 @@ export function PauseTesting({ engagementId, accessToken, pauses, as, onDone }: 
     setFailed(null);
     const pausing = method === "POST";
     try {
-      const r = await fetch(`/api/engagements/${engagementId}/pause`, {
+      const r = await fetch(`/api/engagements/${engagementId}/pause${!pausing && mine ? `?seen=${encodeURIComponent(mine.at)}` : ""}`, {
         method,
         headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
         ...(pausing ? { body: JSON.stringify(reason.trim() ? { reason: reason.trim() } : {}) } : {}),

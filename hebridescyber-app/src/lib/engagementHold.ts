@@ -47,6 +47,27 @@ async function engagementsOnHost(admin: SupabaseClient, owner: string, host: str
   }
 }
 
+/**
+ * The systems in any of the owner's paused tests. A pause holds a system, not one
+ * test of it: another test that covers the same system waits too. Null: it can't
+ * be read, so treat every system as paused.
+ */
+export async function pausedHosts(admin: SupabaseClient, owner: string): Promise<Set<string> | null> {
+  try {
+    const tests = await readAllRows<EngagementRow>(() => admin.from("engagements").select("id, state, aborted_at, created_at, customer_paused_at, team_paused_at").eq("owner", owner).in("state", ["authorised", "in_window"]));
+    if (!tests.ok) return null;
+    const out = new Set<string>();
+    for (const part of chunk(tests.rows.filter(isPaused).map((e) => e.id))) {
+      const hosts = await readAllRows<{ id: string; host: string }>(() => admin.from("engagement_scope_hosts").select("id, host").eq("owner", owner).eq("included", true).in("engagement_id", part).is("removed_at", null));
+      if (!hosts.ok) return null;
+      for (const h of hosts.rows) out.add(h.host.toLowerCase());
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 function stillStopped(all: readonly OnHost[]): OnHost | undefined {
   return all.find((e) => {
     if (e.state !== "aborted") return false;

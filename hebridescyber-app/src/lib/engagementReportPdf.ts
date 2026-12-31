@@ -380,11 +380,16 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   if (!scopeChanges.ok) throw new Error(scopeChanges.error.message);
   // Oldest first, so the newest retest of a finding is the one that stands.
   // One that couldn't look never replaces what an earlier one saw, as in the result itself (196).
-  const notes = new Map<string, string>();
+  const notes = new Map<string, { note: string; looked: boolean }>();
   for (const t of [...retests.data].reverse()) {
     if (t.status !== "done") continue;
-    for (const i of t.items) if (i.result !== "could_not_retest" || !notes.has(i.item_id)) notes.set(i.item_id, i.note);
+    for (const i of t.items) if (i.result !== "could_not_retest" || !notes.has(i.item_id)) notes.set(i.item_id, { note: i.note, looked: i.result !== "could_not_retest" });
   }
+  // A result set by hand on the report stands too, and "the site was down" doesn't explain it.
+  const noteFor = (id: string, status: string) => {
+    const said = notes.get(id);
+    return said && (said.looked || status === "could_not_retest") ? said.note : "";
+  };
   if (!engagement.data) return null;
   const controlled = await withControls(admin, r.engagement_id, (items.data ?? []) as Array<EngagementPdfItem & { id: string }>);
   if (!controlled.ok) throw new Error(controlled.error.message);
@@ -396,7 +401,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
     engagementId: r.engagement_id,
     engagement: engagement.data as EngagementPdfInput["engagement"],
     report: { status: r.status, summary: r.summary, published_at: r.published_at, acknowledged_at: r.acknowledged_at },
-    items: listed.data.map(({ id, ...i }) => ({ ...i, retest_note: notes.get(id) ?? "", screenshots: shots.data(i.host, i.check_id), attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
+    items: listed.data.map(({ id, ...i }) => ({ ...i, retest_note: noteFor(id, i.retest_status), screenshots: shots.data(i.host, i.check_id), attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
     inScope: hosts.filter((h) => h.included).map((h) => h.host).sort(),
     outOfScope: hosts.filter((h) => !h.included && !h.taken_out_at).map((h) => h.host).sort(),
     takenOut: hosts.flatMap((h) => (h.taken_out_at ? [{ host: h.host, at: h.taken_out_at }] : [])).sort((a, b) => a.host.localeCompare(b.host)),

@@ -48,11 +48,14 @@ describe("restarting", () => {
     [{ pauses: [], testingNow: { allowed: false, why: "Outside the agreed window" } }, "Testing still can't run now: Outside the agreed window."],
     [{ pauses: [by("team")], testingNow: null }, "so it stays paused"],
   ])("says what is true after it", async (body, text) => {
-    vi.stubGlobal("fetch", answer(true, body));
+    const fetched = answer(true, body);
+    vi.stubGlobal("fetch", fetched);
     show("customer", [by("customer", "Release day")]);
     expect(screen.getByText(/You paused testing on .*: Release day/)).toBeInTheDocument();
     press("Restart testing");
     await waitFor(() => expect(onDone).toHaveBeenCalledWith(expect.stringContaining(text)));
+    // It names the pause it was showing, so it can't lift a newer one.
+    expect((fetched.mock.calls[0] as unknown as [string])[0]).toBe("/api/engagements/e1/pause?seen=2026-12-20T09%3A00%3A00Z");
   });
 
   it("offers nobody a restart they can't do", () => {

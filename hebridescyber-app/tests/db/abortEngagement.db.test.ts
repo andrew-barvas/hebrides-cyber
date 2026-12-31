@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, asActor, attempt, createTestDb, type Actor, type TestDb } from "./harness";
 
@@ -109,6 +110,14 @@ describe.skipIf(!DB_TESTS_ENABLED)("abort_engagement() (real Postgres)", () => {
     // A correction of the newest one still counts as its own answer.
     expect(await run(3, "done", "fixed", "2026-12-09")).toEqual({ retest_status: "fixed", day: "2026-12-09" });
     expect(await run(3, "done", "could_not_retest", "2026-12-09")).toEqual({ retest_status: "partly_fixed", day: "2026-12-05" });
+    // For one recorded before 196, running it works out what stood before. Running it twice does no harm.
+    await db.pool.query("update engagement_retest_items set prior_status = null, prior_at = null where retest_id = $1", [retest(3)]);
+    for (let n = 0; n < 2; n++) await db.pool.query(readFileSync("sql/migrations/196_retest_results.sql", "utf8"));
+    const { rows: prior } = await db.pool.query("select prior_status from engagement_retest_items where item_id = $1 order by retest_id", [ITEM]);
+    expect(prior.map((p) => p.prior_status)).toEqual([null, null, "partly_fixed"]);
+    // A result set by hand on the report is a real answer too.
+    await db.pool.query("update engagement_report_items set retest_status = 'still_present', retested_at = '2026-12-10' where id = $1", [ITEM]);
+    expect(await run(4, "requested", "could_not_retest", "2026-12-12")).toEqual({ retest_status: "still_present", day: "2026-12-10" });
     await expect(run(3, "done", "made_up", "2026-12-09")).rejects.toMatchObject({ code: "23514" });
     await db.pool.query("update engagement_retests set planned_for = authorised_until where id = $1", [retest(3)]);
     await expect(db.pool.query("update engagement_retests set planned_for = authorised_until + interval '1 hour' where id = $1", [retest(3)])).rejects.toMatchObject({ code: "23514" });

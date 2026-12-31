@@ -1,8 +1,9 @@
 // POST   /api/engagements/{id}/pause { reason? } — pause a test. The customer, an
 //        admin, or a tester assigned to it.
-// DELETE /api/engagements/{id}/pause — restart it. Each side lifts only its own
-//        pause: the customer theirs, an admin ours. A tester can't: they may only
-//        ever make testing stop.
+// DELETE /api/engagements/{id}/pause?seen=<when it was paused> — restart it. Each
+//        side lifts only its own pause: the customer theirs, an admin ours. A
+//        tester can't: they may only ever make testing stop. `seen` is the pause
+//        the page was showing, so an old page can't lift a newer one.
 //
 // Session only. Pausing follows the stop's rules (abort.ts): no plan gate, no rate
 // limit, and never refused because of the reason sent with it. A run already under
@@ -59,6 +60,11 @@ async function pause(req: NextApiRequest, res: NextApiResponse, before: Engageme
 
   // A first try can work and its answer be lost: the second then finds it already paused, by this request.
   const pausedNow = outcome === "done" || (paused.retried && !before[`${side}_paused_at`]);
+  if (!pausedNow && who.as === "tester") {
+    // Our side had paused it already, but this person has their own reason to stop.
+    await logAuditEvent(supabaseAdmin, { actorId: who.id, ownerId: before.owner, action: "engagement.paused", resourceType: "engagement", resourceId: before.id, metadata: { by: who.as, reason, already_paused: true } });
+    await notifyTeam(before.reference, "A tester also asked for testing to be paused. It was paused already. Speak to them before you restart it");
+  }
   if (pausedNow) {
     await logAuditEvent(supabaseAdmin, { actorId: who.id, ownerId: before.owner, action: "engagement.paused", resourceType: "engagement", resourceId: before.id, metadata: { by: who.as, reason } });
     // It is already paused, so none of these can hold it up or undo it.
@@ -75,10 +81,13 @@ async function restart(req: NextApiRequest, res: NextApiResponse, before: Engage
   if (who.as === "tester") return res.status(403).json({ error: "Only the customer or an admin can restart a test." });
   // An admin testing their own account is both.
   const sides: PauseSide[] = who.as === "admin" ? ["team"] : (await requireAdmin(req)) ? ["customer", "team"] : ["customer"];
+  const seen = req.query.seen;
+  if (seen !== undefined && (typeof seen !== "string" || Number.isNaN(Date.parse(seen)))) return res.status(400).json({ error: "seen must be the time the test was paused" });
   let engagement = before;
   let lifted = false;
   for (const side of sides) {
-    const done = await liftPause(supabaseAdmin, before.id, side);
+    // Someone who lifts both sides names neither.
+    const done = await liftPause(supabaseAdmin, before.id, side, sides.length === 1 ? seen : undefined);
     if (done.status !== "ok") return sendEngagementFailure(res, ROUTE, done);
     if (done.data.outcome === "not_running") return res.status(409).json({ error: NOT_RUNNING, state: done.data.engagement.state });
     engagement = done.data.engagement;
@@ -87,6 +96,7 @@ async function restart(req: NextApiRequest, res: NextApiResponse, before: Engage
 
   const left = pausesOn(engagement);
   if (!lifted) {
+    if (sides.some((side) => left.some((p) => p.by === side))) return res.status(409).json({ error: "The pause has changed since you opened this page. Reload it, read why testing is paused, then decide.", pauses: left });
     if (left.length === 0) return res.status(200).json({ pauses: left, testingNow: await testingNow(engagement) });
     return res.status(409).json({ error: left[0].by === "customer" ? "The customer paused this test, so only they can restart it." : "We paused this test, so only we can restart it. Send us a message if you want to know more.", pauses: left });
   }

@@ -43,12 +43,12 @@ const seeded = (over: Record<string, Array<Record<string, unknown>>> = {}) =>
       { id: "t2", slug: "gadget-flaw", current_version: 1 },
     ],
     threat_versions: [
-      { threat_id: "t1", version: 1, snapshot: snapshot("widget-flaw", "Widget flaw", "high", [CVE]) },
-      { threat_id: "t2", version: 1, snapshot: snapshot("gadget-flaw", "Gadget flaw", "critical", ["CVE-2026-2222"]) },
+      { id: "v1", threat_id: "t1", version: 1, snapshot: snapshot("widget-flaw", "Widget flaw", "high", [CVE]) },
+      { id: "v2", threat_id: "t2", version: 1, snapshot: snapshot("gadget-flaw", "Gadget flaw", "critical", ["CVE-2026-2222"]) },
     ],
     threat_cves: [
-      { threat_id: "t1", cve_id: CVE, kev_date_added: "2026-12-01" },
-      { threat_id: "t2", cve_id: "CVE-2026-2222", kev_date_added: null },
+      { id: "c1", threat_id: "t1", cve_id: CVE, kev_date_added: "2026-12-01" },
+      { id: "c2", threat_id: "t2", cve_id: "CVE-2026-2222", kev_date_added: null },
     ],
     ...over,
   });
@@ -122,15 +122,17 @@ describe("loadTestResults", () => {
     expect(await loadTestResults(client(db), args)).toEqual({ ok: true, data: [{ engagementId: "e1", reference: "REF-1", title: "Old Widget", cves: [CVE], confirmedAt: "2026-12-06T00:00:00Z", retest: { status: "not_retested", at: null }, disagreement: null }] });
   });
   it("adds the retest once the report is published, not while it is a draft", async () => {
-    const tables = (status: string) => ({
+    const tables = (status: string, over = {}) => ({
       engagement_findings: [finding("f1")],
       engagement_reports: [{ id: "r1", engagement_id: "e1", owner: "o1", status }],
-      engagement_report_items: [{ id: "i1", report_id: "r1", host: "a.example", check_id: "manual:f1", retest_status: "fixed", retested_at: "2026-12-20T00:00:00Z" }],
+      engagement_report_items: [{ id: "i1", report_id: "r1", host: "a.example", check_id: "manual:f1", included: true, outcome: "confirmed", retest_status: "fixed", retested_at: "2026-12-20T00:00:00Z", ...over }],
     });
     expect(await loadTestResults(client(seeded(tables("draft"))), args)).toMatchObject({ data: [{ retest: { status: "not_retested" }, disagreement: null }] });
     const got = await loadTestResults(client(seeded(tables("published"))), args);
     expect(got).toMatchObject({ data: [{ retest: { status: "fixed", at: "2026-12-20T00:00:00Z" } }] });
     expect(got.ok && got.data[0].disagreement).toContain("still open here");
+    // The report has the last word on what was really found.
+    for (const over of [{ included: false }, { outcome: "false_positive" }, { check_id: "manual:other" }]) expect(await loadTestResults(client(seeded(tables("published", over))), args)).toEqual({ ok: true, data: [] });
   });
   it("only the newest test is held against the status", async () => {
     const db = seeded({ engagements: [{ id: "e1", owner: "o1", reference: "REF-1" }, { id: "e2", owner: "o1", reference: "REF-2" }], engagement_findings: [finding("f1"), finding("f2", { engagement_id: "e2", confirmed_at: "2026-12-20T00:00:00Z" })] });

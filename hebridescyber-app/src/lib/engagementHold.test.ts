@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { activeToolsHold, unlinkedAuthorizationHold } from "./engagementHold";
+import { activeToolsHold, pausedHosts, unlinkedAuthorizationHold } from "./engagementHold";
 import { memoryDb } from "./threatWatch/testDb";
 
 const HOST = "shop.example.com";
@@ -60,6 +60,26 @@ describe("a paused engagement", () => {
   it("holds nothing once the test is over, or on a host it doesn't name", async () => {
     expect(await activeToolsHold(db({ id: "e1", state: "closed", team_paused_at: AT }).client, "o1", HOST)).toBeNull();
     expect(await activeToolsHold(db({ id: "e1", state: "in_window", team_paused_at: AT, host: "api.example.com" }).client, "o1", HOST)).toBeNull();
+  });
+});
+
+describe("pausedHosts", () => {
+  it("names the systems in this owner's paused tests, and no others", async () => {
+    const at = "2026-12-20T00:00:00Z";
+    const d = db(
+      { id: "e1", state: "in_window", customer_paused_at: at },
+      { id: "e2", state: "authorised", team_paused_at: at, host: "b.example.com" },
+      { id: "e3", state: "in_window", host: "running.example.com" },
+      { id: "e4", state: "closed", team_paused_at: at, host: "over.example.com" },
+      { id: "e5", state: "in_window", team_paused_at: at, host: "left-out.example.com", included: false },
+      { id: "e6", state: "in_window", team_paused_at: at, host: "theirs.example.com", owner: "o2" },
+    );
+    expect([...(await pausedHosts(d.client, "o1"))!].sort()).toEqual(["b.example.com", HOST]);
+  });
+  it.each(["engagement_scope_hosts", "engagements"])("is null when %s can't be read", async (table) => {
+    const d = db({ id: "e1", state: "in_window", team_paused_at: "2026-12-20T00:00:00Z" });
+    d.fail({ table, op: "select", message: "down" });
+    expect(await pausedHosts(d.client, "o1")).toBeNull();
   });
 });
 

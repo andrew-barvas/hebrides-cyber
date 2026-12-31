@@ -162,10 +162,10 @@ Written by the service role only.
 
 | Table | What | Access |
 |---|---|---|
-| `engagement_findings` (192, extended) | `cves`: the CVEs a finding is about. The key that joins it to Threat Watch, with the host | Unchanged |
+| `engagement_findings` (192, extended) | `cve_ids`: the CVEs a finding is about. The key that joins it to Threat Watch, with the host | Unchanged |
 | `engagements` (195, extended) | `customer_paused_at`, `team_paused_at` and a reason for each. While either is set, nothing may be tested | Unchanged |
 | `engagement_retests` (196, extended) | `planned_for`: when we plan to test again, never after the customer's permission ends | Unchanged |
-| `engagement_retest_items`, `engagement_report_items` (196, extended) | Two more results: `partly_fixed` and `could_not_retest`. Only `fixed` counts as fixed | Unchanged |
+| `engagement_retest_items`, `engagement_report_items` (196, extended) | Two more results: `partly_fixed` and `could_not_retest`. Only `fixed` counts as fixed. `prior_status` and `prior_at` on a retest's item keep what stood before it, for when it couldn't look | Unchanged |
 
 ## Threat Watch views, tags and mitigations (migration 101)
 

@@ -54,14 +54,20 @@ async function loadThreats(admin: SupabaseClient, ids: readonly string[]): Promi
   if (ids.length === 0) return { ok: true, data: out };
   const [threats, cves] = await Promise.all([
     readIn<{ id: string; slug: string; current_version: number }>(admin, "threats", "id, slug, current_version", "id", ids),
-    admin.from("threat_cves").select("threat_id, cve_id, kev_date_added").in("threat_id", [...ids]),
+    readIn<{ id: string; threat_id: string; cve_id: string; kev_date_added: string | null }>(admin, "threat_cves", "id, threat_id, cve_id, kev_date_added", "threat_id", ids),
   ]);
   if (!threats.ok) return threats;
-  if (cves.error) return { ok: false, error: cves.error };
-  const versions = await admin.from("threat_versions").select("threat_id, version, snapshot").in("threat_id", [...ids]);
-  if (versions.error) return { ok: false, error: versions.error };
-  const listed = (cves.data ?? []) as Array<{ threat_id: string; cve_id: string; kev_date_added: string | null }>;
-  const snapshots = new Map(((versions.data ?? []) as Array<{ threat_id: string; version: number; snapshot: unknown }>).map((v) => [`${v.threat_id} ${v.version}`, v.snapshot]));
+  if (!cves.ok) return cves;
+  const listed = cves.data;
+  const snapshots = new Map<string, unknown>();
+  for (const part of chunk(threats.data)) {
+    // The versions in use, not every one there has been.
+    const versions = await readAllRows<{ id: string; threat_id: string; version: number; snapshot: unknown }>(() =>
+      admin.from("threat_versions").select("id, threat_id, version, snapshot").in("threat_id", part.map((t) => t.id)).in("version", [...new Set(part.map((t) => t.current_version))]),
+    );
+    if (!versions.ok) return { ok: false, error: versions.error };
+    for (const v of versions.rows) snapshots.set(`${v.threat_id} ${v.version}`, v.snapshot);
+  }
   for (const t of threats.data) {
     const s = readSnapshot(snapshots.get(`${t.id} ${t.current_version}`));
     if (!s) continue;
@@ -233,12 +239,19 @@ export async function loadTestResults(admin: SupabaseClient, args: { owner: stri
   if (reports.error) return { ok: false, error: reports.error };
   // A retest is only shown with a published report (engagementApi.ts).
   const published = new Map(((reports.data ?? []) as Array<{ id: string; engagement_id: string; status: string }>).filter((r) => r.status !== "draft").map((r) => [r.id, r.engagement_id]));
-  const items = await readIn<{ id: string; report_id: string; host: string; check_id: string; retest_status: RetestStatus; retested_at: string | null }>(admin, "engagement_report_items", "id, report_id, host, check_id, retest_status, retested_at", "report_id", [...published.keys()]);
+  const items = await readIn<{ id: string; report_id: string; host: string; check_id: string; included: boolean; outcome: string; retest_status: RetestStatus; retested_at: string | null }>(admin, "engagement_report_items", "id, report_id, host, check_id, included, outcome, retest_status, retested_at", "report_id", [...published.keys()]);
   if (!items.ok) return items;
   const key = (engagementId: string | undefined, f: { host: string; check_id: string }) => `${engagementId} ${f.host} ${f.check_id}`;
   const retests = new Map(items.data.map((i) => [key(published.get(i.report_id), i), i]));
+  // Once there is a report, it has the last word: a finding it left out, or didn't stand by, isn't shown (as in workList.ts).
+  const reported = new Set(published.values());
+  const stands = (f: { engagement_id: string; host: string; check_id: string }) => {
+    if (!reported.has(f.engagement_id)) return true;
+    const item = retests.get(key(f.engagement_id, f));
+    return item !== undefined && item.included && item.outcome === "confirmed";
+  };
   const refs = new Map(((engagements.data ?? []) as Array<{ id: string; reference: string }>).map((e) => [e.id, e.reference]));
-  const newest = [...found.rows].sort((a, b) => (b.confirmed_at ?? "").localeCompare(a.confirmed_at ?? "") || a.id.localeCompare(b.id));
+  const newest = found.rows.filter(stands).sort((a, b) => (b.confirmed_at ?? "").localeCompare(a.confirmed_at ?? "") || a.id.localeCompare(b.id));
   return {
     ok: true,
     data: newest.flatMap((f, n): TestResult[] => {

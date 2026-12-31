@@ -100,6 +100,15 @@ describe("runDeadlineReminders", () => {
     expect((await run(two)).messagesSent).toBe(0);
   });
 
+  it("sends nothing when it can't record that it did, so it can't repeat itself on every run", async () => {
+    const db = seed();
+    const d = deps();
+    db.fail({ table: "threat_exposures", op: "update", message: "down" });
+    const out = await run(db, d);
+    expect(d.sendEmail).not.toHaveBeenCalled();
+    expect(out).toMatchObject({ messagesSent: 0, errors: [expect.stringContaining("could not be recorded")] });
+  });
+
   it("only for accounts on a paid plan", async () => {
     const d = deps();
     await run(seed(undefined, { subscriptions: [{ owner: "o1", plan: "pro", status: "canceled", slack_webhook_url: null, ms_teams_webhook_url: null }] }), d);
