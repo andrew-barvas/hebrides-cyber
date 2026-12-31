@@ -558,6 +558,7 @@ test("contacts, testing windows, the window, expiry and the signed rules of enga
 test("the overview shows phone use as weekly totals, and fits a phone", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await open(page);
+  await page.getByRole("button", { name: "Overview", exact: true }).click();
   const text = page.getByText("3 of 12 people used it on a phone (30% of those we could tell). 1 has phone alerts on.");
   await text.scrollIntoViewIfNeeded();
   await expect(text).toBeVisible();
