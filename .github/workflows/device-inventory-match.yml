@@ -71,3 +71,16 @@ jobs:
           ONE_ASSET_LIST: ${{ vars.ONE_ASSET_LIST }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: npx tsx src/scripts/run-threat-watch.ts $([ "$DRY_RUN" = "true" ] && echo --dry-run)
+      # Tickets that follow a test finding (migration 201), for tests whose customer
+      # turned it on: make the ones waiting, notice closed ones, add retest results.
+      - name: Follow test finding tickets
+        if: ${{ !cancelled() && !inputs.dry_run }}
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          CREDENTIALS_ENC_KEY: ${{ secrets.CREDENTIALS_ENC_KEY }}
+          CREDENTIALS_ENC_KEY_SECOND: ${{ secrets.CREDENTIALS_ENC_KEY_SECOND }}
+          NEXT_PUBLIC_SITE_URL: https://www.hebridescyber.co.uk
+        run: npx tsx src/scripts/follow-test-tickets.ts

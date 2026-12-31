@@ -25,7 +25,24 @@ const REQUEST_TIMEOUT_MS = 10_000;
  */
 export type CreateIssueResult =
   | { ok: true; url: string; issueKey: string }
-  | { ok: false; error: string };
+  /** `maybeMade`: we sent it and never heard, so there may be an issue. Trying again could make a second. */
+  | { ok: false; error: string; maybeMade?: boolean };
+
+/** Thrown when the tracker certainly didn't take the request. */
+export class NotSentError extends Error {}
+
+/** Failures from before a request could reach the tracker. */
+const NEVER_REACHED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT", "CERT_HAS_EXPIRED", "DEPTH_ZERO_SELF_SIGNED_CERT", "ERR_TLS_CERT_ALTNAME_INVALID"]);
+
+/** Whether a create that threw may have made an issue anyway. */
+export function mayHaveBeenMade(err: unknown): boolean {
+  if (err instanceof NotSentError) return false;
+  const code = ((err as { cause?: { code?: string } } | null)?.cause?.code ?? "") as string;
+  return !NEVER_REACHED.has(code);
+}
+
+/** A gateway that gave up waiting says nothing about what the tracker did. */
+export const gatewayGaveUp = (status: number) => status === 502 || status === 504;
 
 /**
  * State of an already-created issue, as far as we can tell.
@@ -64,7 +81,7 @@ export function isJiraCloudUrl(raw: string): boolean {
 
 /** Every Jira request goes through here, so rows saved before the address was checked are covered too. */
 async function jiraFetch(url: string, init: RequestInit): Promise<Response> {
-  if (!isJiraCloudUrl(new URL("/", url).href)) throw new Error("the Jira address must look like https://yourteam.atlassian.net");
+  if (!isJiraCloudUrl(new URL("/", url).href)) throw new NotSentError("the Jira address must look like https://yourteam.atlassian.net");
   return fetch(url, { ...init, redirect: "manual" });
 }
 
@@ -135,13 +152,13 @@ export async function createJiraIssue(
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
-      return { ok: false, error: `Jira issue creation failed (${res.status}): ${detail.slice(0, 300)}` };
+      return { ok: false, error: `Jira issue creation failed (${res.status}): ${detail.slice(0, 300)}`, maybeMade: gatewayGaveUp(res.status) };
     }
     const body = (await res.json()) as { key?: string };
-    if (!body.key) return { ok: false, error: "Jira did not return an issue key" };
+    if (!body.key) return { ok: false, error: "Jira did not return an issue key", maybeMade: true };
     return { ok: true, url: `${config.baseUrl.replace(/\/$/, "")}/browse/${body.key}`, issueKey: body.key };
   } catch (err) {
-    return { ok: false, error: `Could not reach Jira: ${(err as Error).message}` };
+    return { ok: false, error: `Could not reach Jira: ${(err as Error).message}`, maybeMade: mayHaveBeenMade(err) };
   }
 }
 
@@ -258,6 +275,8 @@ async function linearGraphql(apiKey: string, query: string, variables: Record<st
     body: JSON.stringify({ query, variables }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
+  // Turned away at the door. Its other errors come as JSON.
+  if (res.status === 503 || res.status === 429) throw new NotSentError(`Linear answered ${res.status}`);
   return (await res.json()) as { data?: Record<string, unknown>; errors?: Array<{ message: string }> };
 }
 
@@ -297,13 +316,13 @@ export async function createLinearIssue(
     if (body.errors?.length) return { ok: false, error: body.errors[0].message };
     const result = body.data?.issueCreate as { success?: boolean; issue?: { id?: string; url?: string } } | undefined;
     if (!result?.success || !result.issue?.url || !result.issue.id) {
-      return { ok: false, error: "Linear did not confirm issue creation" };
+      return { ok: false, error: "Linear did not confirm issue creation", maybeMade: true };
     }
     // The issue's id (not its "ENG-42" identifier) is the API handle — see
     // CreateIssueResult's comment.
     return { ok: true, url: result.issue.url, issueKey: result.issue.id };
   } catch (err) {
-    return { ok: false, error: `Could not reach Linear: ${(err as Error).message}` };
+    return { ok: false, error: `Could not reach Linear: ${(err as Error).message}`, maybeMade: mayHaveBeenMade(err) };
   }
 }
 

@@ -73,6 +73,19 @@ const CHAIN_SET = {
 
 const JOIN_WORDING = "I own new.example.com, or its owner has authorised me to commission this test. I give Hebrides Cyber permission to send real test traffic to it under engagement ENG-2026-001, from 2026-12-09 09:00 to 2026-12-12 17:00 UTC, at any time in that window. These systems must not be tested: legacy.example.com. I can withdraw this and stop the testing at any time. Terms reference: 0123456789ab.";
 
+const ticketView = (on: boolean) => ({
+  on,
+  canChange: true,
+  tracker: { provider: "jira", destination: "project SEC", autoCloseEnabled: false },
+  toMake: on ? 0 : 2,
+  tickets: !on
+    ? []
+    : [
+        { id: "t1", title: "Other people's orders can be read", host: "shop.example.com", severity: "high", state: "ready", key: "SEC-1", url: "https://team.atlassian.net/browse/SEC-1", failedAt: null },
+        { id: "t2", title: "Outdated server software", host: "a-rather-long-name.for-a-system.shop.example.com", severity: "low", state: "waiting", key: null, url: null, failedAt: null },
+      ],
+});
+
 async function open(page: Page, initial: string, published = false) {
   let state = initial;
   let report = { ...REPORT };
@@ -80,6 +93,7 @@ async function open(page: Page, initial: string, published = false) {
   let hostAuthorised = initial !== "scoped";
   const secrets: object[] = [];
   let joining = "asked";
+  let tickets = false;
   await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
   const api = await mockApi(page, {
     [`GET /api/engagements/${ID}`]: () => {
@@ -89,6 +103,11 @@ async function open(page: Page, initial: string, published = false) {
     [`PUT /api/engagements/${ID}/speed-limit`]: () => {
       perSecond = 2;
       return { json: { perSecond } };
+    },
+    [`GET /api/engagements/${ID}/tickets`]: () => ({ json: ticketView(tickets) }),
+    [`PUT /api/engagements/${ID}/tickets`]: () => {
+      tickets = true;
+      return { json: ticketView(tickets) };
     },
     [`GET /api/engagements/${ID}/report`]: () => (published ? { json: { report, items: REPORT_ITEMS } } : { status: 404, json: { error: "Report not found" } }),
     [`POST /api/engagements/${ID}/report`]: () => {
@@ -279,6 +298,23 @@ test("the customer lowers the speed limit while testing runs, on a phone too", a
   await section.getByRole("button", { name: "Save speed limit" }).click();
   await expect(section.getByText("No more than 2 requests a second to each system.")).toBeVisible();
   expect(api.to("PUT", `/api/engagements/${ID}/speed-limit`).map((c) => c.body)).toEqual([{ perSecond: 2 }]);
+});
+
+test("the customer has a ticket made for each finding, and sees one ready for retest, on a phone too", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const api = await open(page, "reported");
+  await page.getByRole("button", { name: "Turn on tickets" }).click();
+  await expect(page.getByText("This makes 2 tickets in Jira (project SEC) now", { exact: false })).toBeVisible();
+  expect(api.to("PUT", `/api/engagements/${ID}/tickets`)).toEqual([]);
+  await page.getByRole("button", { name: "Make 2 tickets and turn on" }).click();
+  await expect(page.getByText("Ticket closed: ready for retest")).toBeVisible();
+  await expect(page.getByRole("link", { name: "SEC-1" })).toHaveAttribute("href", "https://team.atlassian.net/browse/SEC-1");
+  expect(api.to("PUT", `/api/engagements/${ID}/tickets`).map((c) => c.body)).toEqual([{ on: true, making: 2 }]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  const card = page.getByText("Turn off tickets").locator("xpath=ancestor::div[2]");
+  if (process.env.SHOT_DIR) await card.screenshot({ path: `${process.env.SHOT_DIR}/tickets-phone.png` });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  if (process.env.SHOT_DIR) await card.screenshot({ path: `${process.env.SHOT_DIR}/tickets-desk.png` });
 });
 
 test("no report shows until one is published", async ({ page }) => {
