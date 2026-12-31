@@ -3,8 +3,8 @@
 //   → 201 { created: true, issueKey, issueUrl }
 //   → 200 { created: false, ... } it already has one
 // The ticket carries the fix and why it matters, not our evidence, which can
-// show how to do it. Making it is shared with the tickets
-// we make ourselves (src/lib/engagementTickets.ts), so a finding never gets two.
+// show how to do it. It goes through the same code as the ones we make ourselves
+// (src/lib/engagementTickets.ts), so a finding never gets two.
 // The account owner only, session only.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";

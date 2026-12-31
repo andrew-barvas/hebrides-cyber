@@ -229,6 +229,24 @@ describe("a retest", () => {
     expect((await loadTestTickets(db.client, E1, LATER)).tickets).toMatchObject([{ state: "open" }]);
   });
 
+  it("says when only part of it is fixed, and closes nothing", async () => {
+    m.integration.mockResolvedValue({ provider: "jira", jira_base_url: "https://team.atlassian.net", auto_close_enabled: true });
+    report("partly_fixed", AT);
+    await run(LATER);
+    expect(comments[0]).toMatch(/part of it is still there.*reopen it/);
+    expect(client.closeIssue).not.toHaveBeenCalled();
+  });
+
+  it("keeps a closed one ready when we couldn't test it, because that says nothing about the fix", async () => {
+    issues.set("SEC-1", "done");
+    report("could_not_retest", AT);
+    await run(LATER);
+    expect(comments[0]).toMatch(/couldn't test this again.*says nothing/i);
+    expect(m.notify).toHaveBeenCalledTimes(1);
+    report("could_not_retest", "2026-12-31T16:00:00.000Z");
+    expect((await loadTestTickets(db.client, E1, LATER)).tickets).toMatchObject([{ state: "ready" }]);
+  });
+
   it("corrects the ticket when we correct the result", async () => {
     report("fixed", AT);
     await run(LATER);

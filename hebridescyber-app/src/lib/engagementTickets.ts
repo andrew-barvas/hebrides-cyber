@@ -16,7 +16,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "./audit";
 import { notifyCustomer } from "./engagementNotify";
-import type { RetestStatus } from "./engagementReportRules";
+import type { RetestResultKind } from "./engagementReportRules";
 import { readAllRows } from "./pagedRead";
 import { buildProviderClient, findTicketIntegration, summariseTicketIntegration, type TicketIntegrationRow, type TicketIntegrationSummary, type TicketProviderClient } from "./ticketLinks";
 import { isConfirmedFixed, loadTestFindings, type TestFinding } from "./workList";
@@ -61,21 +61,25 @@ const wanting = (f: TestFinding, row: TicketRow | undefined) => needsTicket(f) &
 
 const time = (at: string | null) => (at ? Date.parse(at) : 0);
 
-/** Whether a retest gave an answer. Typed so that a new kind of result has to be decided on here. */
-const RESULT_TEXT: Record<Exclude<RetestStatus, "not_retested">, string> = {
-  fixed: "it's fixed.",
-  still_present: "it's still there. If this ticket is closed, please reopen it.",
+/** What the ticket is told. Typed so that a new kind of result has to be decided on here. */
+const RESULT_TEXT: Record<RetestResultKind, (day: string) => string> = {
+  fixed: (day) => `We tested this again on ${day} and it's fixed.`,
+  partly_fixed: (day) => `We tested this again on ${day} and part of it is still there. If this ticket is closed, please reopen it.`,
+  still_present: (day) => `We tested this again on ${day} and it's still there. If this ticket is closed, please reopen it.`,
+  could_not_retest: (day) => `We couldn't test this again on ${day}. That says nothing about whether it's fixed.`,
 };
+/** When a retest last gave an answer. One that couldn't look isn't one. */
+const answeredAt = (f: TestFinding) => (f.retest === "not_retested" || f.retest === "could_not_retest" ? 0 : time(f.retestedAt));
 const resultOf = (f: TestFinding) => (f.retest === "not_retested" || !f.retestedAt ? null : `${f.retest} ${new Date(f.retestedAt).toISOString()}`);
 
 function resultText(f: TestFinding, before: string | null): string {
   const day = new Date(f.retestedAt!).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" });
   const corrects = before?.split(" ")[1] === new Date(f.retestedAt!).toISOString();
-  return `${corrects ? "Correction: we" : "We"} tested this again on ${day} and ${RESULT_TEXT[f.retest as keyof typeof RESULT_TEXT]}\n\n${testUrl(f.engagementId)}`;
+  return `${corrects ? "Correction: " : ""}${RESULT_TEXT[f.retest as RetestResultKind](day)}\n\n${testUrl(f.engagementId)}`;
 }
 
 /** Closed since we last tested it, so the next move is a retest. */
-const isReady = (f: TestFinding, row: TicketRow) => row.ticket_closed_at !== null && !isConfirmedFixed(f) && time(row.ticket_closed_at) > time(f.retestedAt);
+const isReady = (f: TestFinding, row: TicketRow) => row.ticket_closed_at !== null && !isConfirmedFixed(f) && time(row.ticket_closed_at) > answeredAt(f);
 
 /**
  * Whether a ticket is in the tracker that is connected now. A key means nothing
@@ -256,7 +260,7 @@ export async function followTestTickets(sb: SupabaseClient, opts: FollowOptions 
         await change({ ticket_checked_at: at, ticket_closed_at: null }, "ticket_closed_at");
       } else if (state.status === "done" && !row.ticket_closed_at) {
         // Tested since we last knew it was open: that retest already answered this closing.
-        const answered = time(f.retestedAt) > time(row.ticket_checked_at);
+        const answered = answeredAt(f) > time(row.ticket_checked_at);
         if ((await change({ ticket_closed_at: answered ? f.retestedAt : at }, "ticket_closed_at")) && !answered && !f.accepted) closed++;
       }
     }
