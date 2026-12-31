@@ -507,14 +507,19 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     it("is service-role-only, holds one row a finding, and can't say a fix is confirmed", async () => {
       const WORK = "insert into engagement_finding_work (engagement_id, owner, host, check_id, assignee, status) values ($1, $2, 'a.example', $3, $2, $4)";
       const RETURNED = "insert into engagement_finding_returns (engagement_id, owner, host, check_id, seen_at) values ($1, $2, 'a.example', 'tls.expired', '2027-01-05')";
+      const REMINDED = "insert into engagement_reminders (engagement_id, owner, about) values ($1, $2, $3)";
       await seededEngagement(
         "ref-work",
         async (eng) => {
           await db.pool.query(WORK, [eng, A, "manual:1", "fixed"]);
           await db.pool.query(RETURNED, [eng, A]);
+          await db.pool.query(REMINDED, [eng, A, "retest:2027-01-19"]);
         },
         async (eng) => {
-          await expectServiceRoleOnly(["engagement_finding_work", "engagement_finding_returns"]);
+          await expectServiceRoleOnly(["engagement_finding_work", "engagement_finding_returns", "engagement_reminders"]);
+          // Reminded of each date once, and of nothing but a date.
+          expect(await asActor(db, service, (c) => attempt(c, REMINDED, [eng, A, "retest:2027-01-19"]))).toMatchObject({ ok: false, code: "23505" });
+          expect(await asActor(db, service, (c) => attempt(c, REMINDED, [eng, A, "a.example"]))).toMatchObject({ ok: false, code: "23514" });
           // Told once each time it comes back.
           expect(await asActor(db, service, (c) => attempt(c, RETURNED, [eng, A]))).toMatchObject({ ok: false, code: "23505" });
           expect(await asActor(db, service, (c) => attempt(c, WORK, [eng, A, "manual:1", "open"]))).toMatchObject({ ok: false, code: "23505" });

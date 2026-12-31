@@ -11,6 +11,7 @@ import { MAX_LIST_BYTES, parseSoftwareList, type ParsedSoftwareList, type Skippe
 import { placeFlaws, type FlawStatement, type PlacedFlaw } from "@/lib/softwareFlawStatements";
 import type { SiteClients } from "@/lib/clients";
 import type { AffectedPart, SoftwareListResult, SoftwareListRow } from "@/lib/softwareLists";
+import { SoftwareSearch } from "./SoftwareSearch";
 import { SoftwareFlaw, type FlawCall } from "./SoftwareFlaw";
 
 const SHOWN = 25;
@@ -229,6 +230,7 @@ export function SoftwareLists({ token, account = "", client = "" }: { token: str
       {lists === null && <p className="text-sm text-cybermuted">Loading…</p>}
       {lists === "failed" && <p className="text-sm text-danger">The lists couldn&apos;t be loaded just now.</p>}
       {Array.isArray(lists) && lists.length === 0 && <p className="text-sm text-cybermuted">No lists yet.{canAct && " Ask a software supplier for their SBOM, or export one from your own build."}</p>}
+      {Array.isArray(lists) && lists.length > 0 && <SoftwareSearch token={token} account={account} />}
       {clients && clients.length > 0 && Array.isArray(lists) && lists.length > 0 && (
         <div className="max-w-xs space-y-1">
           <Label htmlFor={`${id}-only`}>Show lists for</Label>

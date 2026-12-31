@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAdvisoryCache } from "./publicAdvisories";
 import { memoryDb, type MemoryDb } from "./testDb";
 import { addSearch, listSearches, MAX_SEARCHES, runThreatSearches } from "./threatSearches";
+import { sendingChoices, setSearchDestination } from "./threatSearchChannels";
 import { describeSearch, savedQuery } from "./threatSearchText";
 import type { ListItem } from "./vulnFilter";
 
@@ -69,7 +70,7 @@ describe("saving a search", () => {
 
   it("does nothing before its table exists", async () => {
     db.fail({ table: "threat_searches", op: "*", message: "no table", code: "42P01" });
-    expect(await run()).toMatchObject({ skipped: "migration 142 is not applied", errors: [] });
+    expect(await run()).toMatchObject({ skipped: "migrations 142 and 194 are not both applied", errors: [] });
   });
 
   it("saves nothing when the list can't be read, or the first email would hold all of it", async () => {
@@ -158,5 +159,102 @@ describe("the emails", () => {
     expect(subject).toBe("14 new threats match your saved searches");
     expect(html).toContain("and 4 more");
     expect(html).not.toContain("<b>x</b>");
+  });
+});
+
+describe("sending a search somewhere other than email", () => {
+  const SLACK = "https://hooks.slack.com/services/T/B/x";
+  const TEAMS = "https://contoso.webhook.office.com/webhookb2/x";
+  const HOOK = { id: "h1", owner: "u1", events: ["threat.published"], disabled_at: null };
+  const slack = vi.fn();
+  const teams = vi.fn();
+  const channels = { slack, teams };
+  const setUp = (over: { plan?: string; slack?: string | null; hooks?: object[] } = {}) => {
+    db = memoryDb({
+      threat_searches: [], webhook_deliveries: [], webhooks: over.hooks ?? [HOOK], site_alerts: [], notices: [],
+      users: [{ id: "u1", email: "one@example.test", is_admin: false }],
+      subscriptions: [{ owner: "u1", plan: over.plan ?? "pro", status: "active", slack_webhook_url: over.slack === undefined ? SLACK : over.slack, ms_teams_webhook_url: TEAMS, alerts_off: [] }],
+    });
+    slack.mockReset().mockResolvedValue(undefined);
+    teams.mockReset().mockResolvedValue(undefined);
+  };
+  const go = (at = NOW) => runThreatSearches(db.client, { now: at, load, sendEmail: send, channels, siteUrl: "https://www.example.test" });
+  const saveFor = async (to: "slack" | "teams" | "webhooks", query = "?q=exchange") => {
+    const added = await add(query);
+    if (added.status !== "ok") throw new Error(added.status);
+    expect(await setSearchDestination(db.client, "u1", added.search.id, to)).toBe("ok");
+    return added.search.id;
+  };
+  beforeEach(() => setUp());
+
+  it("posts to Slack or Teams after each update, not once a day, and sends no email", async () => {
+    for (const [to, post, url] of [["slack", slack, SLACK], ["teams", teams, TEAMS]] as const) {
+      setUp();
+      items = [item(1)];
+      await saveFor(to);
+      items = [item(2, { exploited: true }), item(1)];
+      expect(await go()).toMatchObject({ emailsSent: 0, posted: 1, errors: [] });
+      expect(post).toHaveBeenCalledWith(url, '1 new threat: "exchange"', ["Microsoft Exchange Server (CVE-2026-2): Exchange flaw. Being exploited"], "https://www.example.test/threats?q=exchange");
+      items = [item(3), ...items];
+      expect(await go(later(6))).toMatchObject({ posted: 1 });
+      expect(await go(later(12))).toMatchObject({ posted: 0 });
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("queues one event for the webhooks that asked for it", async () => {
+    const id = await saveFor("webhooks");
+    items = [item(2), item(1)];
+    expect(await go()).toMatchObject({ emailsSent: 0, posted: 1 });
+    expect(db.rows("webhook_deliveries")).toEqual([
+      expect.objectContaining({
+        webhook_id: "h1", owner: "u1", event_type: "threat.published",
+        payload: expect.objectContaining({
+          event: "threat.published",
+          data: {
+            search: { id, description: '"exchange"', url: "https://www.example.test/threats?q=exchange" },
+            total: 1,
+            threats: [{ product: "Microsoft Exchange Server", vendor: "Microsoft", name: "Exchange flaw", cves: ["CVE-2026-2"], exploited: false, score: 9.8, published: "2026-12-24", url: "https://www.example.test/threats/cve-2026-2" }],
+          },
+        }),
+      }),
+    ]);
+  });
+
+  it("tries again at the next update when a post fails, without failing the job", async () => {
+    await saveFor("slack");
+    items = [item(2), item(1)];
+    slack.mockRejectedValueOnce(new Error("Slack responded 500"));
+    expect(await go()).toMatchObject({ posted: 0, notPosted: 1, errors: [] });
+    expect(await go(later(6))).toMatchObject({ posted: 1, notPosted: 0 });
+  });
+
+  it.each([["the plan no longer covers it", { plan: "basic" }], ["Slack is disconnected", { slack: null }]])("emails instead when %s", async (_why, change) => {
+    await saveFor("slack");
+    const searches = db.rows("threat_searches");
+    setUp(change);
+    db.tables.threat_searches = searches;
+    items = [item(2), item(1)];
+    expect(await go()).toMatchObject({ emailsSent: 1, posted: 0 });
+    expect(slack).not.toHaveBeenCalled();
+    expect(send.mock.calls[0][0].html).toContain("Slack isn&#39;t available on your account now, so we&#39;re emailing you instead.");
+  });
+
+  it("only offers what the account can use", async () => {
+    expect(await sendingChoices(db.client, "u1")).toEqual({ pro: true, slack: true, teams: true, webhooks: true });
+    setUp({ slack: null, hooks: [{ ...HOOK, events: ["scan.completed"] }, { ...HOOK, id: "off", disabled_at: "2026-12-01T00:00:00Z" }] });
+    expect(await sendingChoices(db.client, "u1")).toEqual({ pro: true, slack: false, teams: true, webhooks: false });
+    setUp({ plan: "basic" });
+    expect(await sendingChoices(db.client, "u1")).toEqual({ pro: false, slack: false, teams: false, webhooks: false });
+  });
+
+  it("refuses a channel that isn't there, and someone else's search", async () => {
+    const id = await saveFor("teams");
+    expect(await setSearchDestination(db.client, "u2", id, "email")).toBe("missing");
+    setUp({ slack: null });
+    const mine = await add();
+    if (mine.status !== "ok") throw new Error(mine.status);
+    expect(await setSearchDestination(db.client, "u1", mine.search.id, "slack")).toBe("not_connected");
+    expect(await setSearchDestination(db.client, "u1", mine.search.id, "email")).toBe("ok");
   });
 });

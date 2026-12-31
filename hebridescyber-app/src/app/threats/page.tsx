@@ -65,6 +65,25 @@ export default async function ThreatAdvisoriesPage({ searchParams }: Props) {
             See how Threat Watch checks your own sites
           </Link>
         </p>
+        <details className="mt-3 text-sm text-slatedark/80 dark:text-cybermuted">
+          <summary className={`${LINK} w-fit cursor-pointer`}>Follow in Slack or Teams</summary>
+          <dl className="mt-2 space-y-3">
+            <div>
+              <dt className="font-medium text-slatedark dark:text-cybertext">Slack</dt>
+              <dd>
+                Add Slack&apos;s own RSS app to your workspace, then send this in the channel you want it in:
+                <code className="mt-1 block break-all font-mono">{`/feed subscribe ${SITE_URL}/threats/feed.xml`}</code>
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium text-slatedark dark:text-cybertext">Microsoft Teams</dt>
+              <dd>
+                In Power Automate, start from Microsoft&apos;s template that posts to Teams when an RSS item is published. Choose your channel, and give it this feed:
+                <code className="mt-1 block break-all font-mono">{`${SITE_URL}/threats/feed.xml`}</code>
+              </dd>
+            </div>
+          </dl>
+        </details>
         {auto && !auto.ok && (
           <p role="note" className="mt-6 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
             We couldn&apos;t load the latest vulnerabilities. Please try again in a few minutes.

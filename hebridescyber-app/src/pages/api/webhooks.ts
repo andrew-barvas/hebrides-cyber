@@ -21,7 +21,7 @@ import { validateNoSsrf } from "@/lib/ownership";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
 import { planGate } from "@/lib/planAccess";
-import { THREAT_EVENT_TYPES, WEBHOOK_EVENT_TYPES, offeredEvents } from "@/lib/threatWatch/alertRouting";
+import { WEBHOOK_EVENT_TYPES, offeredEvents } from "@/lib/threatWatch/alertRouting";
 
 const eventsSchema = z.array(z.enum(WEBHOOK_EVENT_TYPES, { error: () => notOneOf(offeredEvents(false)) })).min(1, "choose at least one event").max(10);
 
@@ -38,7 +38,7 @@ const updateEventsSchema = z.object({
 
 /** Threat Watch events are Pro and up (§14); the scan events are on every plan with webhooks. */
 async function threatEventsAllowed(res: NextApiResponse, ownerId: string, events: readonly string[]): Promise<boolean> {
-  if (!events.some((e) => (THREAT_EVENT_TYPES as readonly string[]).includes(e))) return true;
+  if (!events.some((e) => e.startsWith("threat."))) return true;
   const gate = await planGate(supabaseAdmin, ownerId, "pro");
   if (gate === "error") {
     respondInternalError(res, "webhooks", { message: "plan lookup failed" }, { publicMessage: "Could not check your plan. Try again." });

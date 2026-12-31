@@ -65,6 +65,7 @@ describe("forChat", () => {
 
   it.each([
     ["scan.failed", { target_url: "https://a.test", message: "We couldn't reach it." }, ["Scan failed", "https://a.test", "We couldn't reach it."]],
+    ["threat.published", { search: { description: "Microsoft" }, total: 2, threats: [{ product: "Exchange", name: "A flaw", exploited: true }] }, ["2 new threats: Microsoft", "Exchange: A flaw. Being exploited", "1 more on the list"]],
     ["threat.exposure.opened", { threat: { name: "NemesIIS" }, exposure: { asset: { label: "shop.a.test" }, reason_text: "Exposed: old version." } }, ["Threat Watch: newly exposed", "NemesIIS", "shop.a.test", "Exposed: old version."]],
     ["threat.exposure.resolved", { threat: { name: "NemesIIS" }, exposure: { asset: { label: "shop.a.test" } } }, ["Threat Watch: exposure resolved", "NemesIIS", "shop.a.test"]],
     ["engagement.finding_confirmed", { reference: "HC-1", severity: "high" }, ["Penetration test: finding confirmed", "HC-1", "High"]],
