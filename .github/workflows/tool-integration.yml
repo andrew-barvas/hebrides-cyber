@@ -277,6 +277,7 @@ jobs:
           src/worker/tools/nmap.integration.test.ts
           src/worker/tools/arjun.integration.test.ts
           src/worker/tools/zap.integration.test.ts
+          src/worker/tools/speedLimit.integration.test.ts
           src/lib/scanners/deepTls.integration.test.ts
 
       - name: Stop ZAP daemon

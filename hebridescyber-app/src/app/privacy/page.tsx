@@ -21,7 +21,7 @@ export default function PrivacyPage() {
       <div className="relative mx-auto max-w-3xl px-6 py-16">
         <Link
           href="/"
-          className="mb-8 inline-block font-mono text-xs text-slatedark/50 hover:text-atlantic dark:text-cybermuted dark:hover:text-neon transition-colors"
+          className="mb-8 inline-block font-mono text-xs text-slatedark/80 hover:text-atlantic dark:text-cybermuted dark:hover:text-neon transition-colors"
         >
           ← Back to home
         </Link>
@@ -29,7 +29,7 @@ export default function PrivacyPage() {
         <div className="mb-10">
           <p className="font-mono text-xs text-neon mb-2" aria-hidden="true">// privacy-policy.md</p>
           <h1 className="text-3xl font-bold text-slatedark dark:text-cybertext">Privacy Policy</h1>
-          <p className="mt-2 text-sm text-slatedark/50 dark:text-cybermuted">Last updated: {LAST_UPDATED}</p>
+          <p className="mt-2 text-sm text-slatedark/80 dark:text-cybermuted">Last updated: {LAST_UPDATED}</p>
         </div>
 
         <div className="prose prose-slate max-w-none dark:prose-invert dark:prose-headings:text-neon dark:prose-a:text-neon dark:prose-strong:text-cybertext dark:prose-code:text-neon dark:prose-code:bg-cyberpanel">
@@ -51,6 +51,7 @@ export default function PrivacyPage() {
             <li>Email address (used for authentication and service communications)</li>
             <li>Full name and company name (optional, entered in your profile)</li>
             <li>Authentication metadata (sign-in timestamps, MFA enrolment) managed by Supabase Auth</li>
+            <li>The browser and kind of device each sign-in uses, so you can recognise it in your list of signed-in devices. Each week we also count how many people used a phone, and keep only the totals</li>
             <li>The names and logos of your clients, if you use the client list, and which of your sites are theirs. A logo is stored at a long, random web address that anyone who has it can open, so that report emails can show it. Deleting a client deletes its name and logo from the list, and any report scheduled for them</li>
             <li>The email addresses you ask us to send scheduled reports to</li>
             <li>Comments you write and files you attach to a finding, and who added them. Files are stored encrypted, and are shown only to your account and its team</li>

@@ -5,7 +5,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
-import { resolveCustomerReport } from "@/lib/engagementReportAccess";
+import { auditReportDownload, resolveCustomerReport } from "@/lib/engagementReportAccess";
 import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, readReportVersionFor, renderReportFor, withPictures } from "@/lib/engagementReportPdf";
 import { versionOf } from "@/lib/engagementReportVersions";
 import { renderHtmlDocx } from "@/lib/htmlDocx";
@@ -30,6 +30,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!kept.ok) return respondInternalError(res, ROUTE, kept.error, { publicMessage: "Could not produce the Word file. Try again in a minute." });
     const branding = await loadReportBranding(supabaseAdmin, loaded.owner);
     const docx = await renderHtmlDocx(renderReportFor(version, { ...(version === "full" ? await withPictures(supabaseAdmin, loaded) : loaded), branding, keptVersion: kept.data }), { note: NOTE });
+    await auditReportDownload(access, "docx", version);
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     res.setHeader("Content-Disposition", `attachment; filename="${engagementPdfFileName(loaded.engagement.reference, version).replace(/\.pdf$/, ".docx")}"`);

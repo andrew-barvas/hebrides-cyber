@@ -175,7 +175,7 @@ function ThreatRow({ threat, clients }: { threat: PortfolioThreat; clients: Port
                     </td>
                     <td className={cell}>
                       {c.access !== "none" && (
-                        <Link href={hrefFor(c, threat.slug)} className={link} aria-label={`${threat.name} for ${c.label}`}>
+                        <Link href={hrefFor(c, threat.slug)} className={link} aria-label={`Details: ${threat.name} for ${c.label}`}>
                           Details
                         </Link>
                       )}

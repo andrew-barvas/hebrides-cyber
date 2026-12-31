@@ -6,8 +6,12 @@ import type { EngagementState } from "./exploitability/types";
 
 export const ENGAGEMENT_OUTCOMES = ["confirmed", "not_confirmed", "not_tested", "false_positive"] as const;
 export type EngagementOutcome = (typeof ENGAGEMENT_OUTCOMES)[number];
-export const RETEST_STATUSES = ["not_retested", "fixed", "still_present"] as const;
+/** Only `fixed` counts as fixed, anywhere. `could_not_retest` says nothing about the flaw (migration 200). */
+export const RETEST_STATUSES = ["not_retested", "fixed", "partly_fixed", "still_present", "could_not_retest"] as const;
 export type RetestStatus = (typeof RETEST_STATUSES)[number];
+/** What a retest can find. */
+export const RETEST_RESULTS = ["fixed", "partly_fixed", "still_present", "could_not_retest"] as const satisfies readonly RetestStatus[];
+export type RetestResultKind = (typeof RETEST_RESULTS)[number];
 
 export const OUTCOME_LABEL: Readonly<Record<string, string>> = {
   confirmed: "Confirmed",
@@ -18,8 +22,20 @@ export const OUTCOME_LABEL: Readonly<Record<string, string>> = {
 export const RETEST_LABEL: Readonly<Record<string, string>> = {
   not_retested: "Not retested yet",
   fixed: "Fixed (verified)",
+  partly_fixed: "Partly fixed",
   still_present: "Still present",
+  could_not_retest: "Couldn't be tested again",
 };
+export const TEST_METHOD_TITLE = "How we tested, and the limits";
+/** What any reader of a report needs in order not to read too much into it. True of every test, so it says nothing about how this one was done. */
+export const TEST_METHOD: readonly string[] = [
+  "We tested only the systems in scope, during the agreed times. Anything else, and anything that has changed since, isn't covered.",
+  "What was tested, area by area, is listed above. An area that isn't marked as done wasn't fully tested.",
+  "No test finds everything. If something isn't in this report, that isn't proof it's safe.",
+  "Confirmed means we showed that the problem is there. Not confirmed means we saw signs of it but couldn't show it. Not tested means we didn't check.",
+  "How likely a problem is to be used against you is our judgement from what we saw. It isn't a prediction.",
+  "A finding counts as fixed only when we tested it again and it was gone. Partly fixed means some of it is still there. Couldn't be tested again says nothing either way.",
+];
 export const BAND_LABEL: Readonly<Record<string, string>> = {
   reproduced: "Shown to be exploitable",
   likely: "Likely exploitable",

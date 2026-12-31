@@ -33,12 +33,12 @@ export function LessonView({ token, page }: { token: string; page: LessonPage })
 
   if (page.kind === "invalid") {
     return (
-      <main className="mx-auto max-w-xl px-4 py-16">
+      <div className="mx-auto max-w-xl px-4 py-16">
         <h1 className="text-2xl font-bold">This link has expired</h1>
         <p className="mt-4 text-cybertext/80">
           If you were expecting a document or a message, check with the sender another way, using contact details you already have. If the email looked suspicious, report it to your IT contact.
         </p>
-      </main>
+      </div>
     );
   }
 
@@ -52,7 +52,7 @@ export function LessonView({ token, page }: { token: string; page: LessonPage })
 
   if (showForm) {
     return (
-      <main className="mx-auto max-w-sm px-4 py-16">
+      <div className="mx-auto max-w-sm px-4 py-16">
         <div className="rounded-xl border border-cyberborder bg-cyberpanel p-6">
           <h1 className="text-lg font-semibold">Sign in to continue</h1>
           <p className="mt-1 text-sm text-cybermuted">Sign in to view the shared item.</p>
@@ -71,12 +71,12 @@ export function LessonView({ token, page }: { token: string; page: LessonPage })
             </Button>
           </form>
         </div>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="mx-auto max-w-2xl px-4 py-12">
+    <div className="mx-auto max-w-2xl px-4 py-12">
       <p className="font-mono text-xs uppercase tracking-widest text-cybermuted">{page.preview ? "Preview: nothing is recorded" : "A practice email"}</p>
       <h1 className="mt-2 text-3xl font-bold">{page.reported ? "Well spotted" : "This was a practice phishing email"}</h1>
       <p className="mt-4 text-lg text-cybertext/90">{page.intro}</p>
@@ -108,6 +108,6 @@ export function LessonView({ token, page }: { token: string; page: LessonPage })
           {page.companyName ? `${page.companyName} runs` : "Your organisation runs"} these practice emails to help everyone. Nobody is in trouble, and you don&apos;t need to do anything else.
         </p>
       </section>
-    </main>
+    </div>
   );
 }

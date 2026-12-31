@@ -1,11 +1,12 @@
 // Re-checks the offensive gate while an offensive scan runs, and halts the
 // scan's tools the moment it no longer passes (src/lib/toolHalt.ts). The gate
 // at claim time decides whether a run may start; this decides whether it may
-// carry on. So stopping an engagement, revoking an authorisation, the window or
+// carry on. So stopping or pausing an engagement, revoking an authorisation, the window or
 // a testing window closing, the engagement expiring or the plan lapsing all stop
 // a run already under way, within one interval. A run belongs to the engagement
 // it started under: passing under another one stops it too, and so does any host
-// on its list that no longer passes the scope guard.
+// on its list that no longer passes the scope guard. Where the customer agreed a
+// speed limit the run is held to it (pace.ts), and a lower one stops it.
 //
 // Fail-closed: a check that throws, or never answers, halts the run, like a refusal.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -14,7 +15,9 @@ import { activeToolsRefusal, describeRefusal, evaluateOffensiveGate, type Offens
 import { loadEngagementScopeFacts } from "./exploitability/load";
 import { checkScope, scopeHostFromUrl } from "./exploitability/scope/scopeGuard";
 import type { ScopeRefusal } from "./exploitability/types";
+import { limitedTestOn, type LimitedTestRead } from "./limitedTest";
 import { chunk } from "./pagedRead";
+import { installPacedFetch } from "./testPace";
 import { assertNotHalted, currentHalt, HaltController, runWithHalt } from "./toolHalt";
 import { loadOffLimits } from "./assetRegister/ownershipStore";
 import { forPublicLog } from "./publicLog";
@@ -34,6 +37,7 @@ export type HaltDecision =
   | { allowed: false; reason: "host_off_limits" }
   | { allowed: false; reason: "host_taken_out" }
   | { allowed: false; reason: "engagement_changed" }
+  | { allowed: false; reason: "speed_limit_lowered" }
   | { allowed: false; reason: "host_left_scope"; scopeRefusal: ScopeRefusal };
 
 /** The sentence a halted scan's error detail carries, e.g. "Testing was stopped part-way: <this>". */
@@ -42,6 +46,7 @@ export function haltText(decision: HaltDecision): string {
   if (decision.reason === "host_off_limits") return "one of the hosts was marked as not to be tested";
   if (decision.reason === "host_taken_out") return "one of the systems was taken out of the test";
   if (decision.reason === "engagement_changed") return "the authorisation now belongs to a different engagement";
+  if (decision.reason === "speed_limit_lowered") return "a lower speed limit now applies";
   if (decision.reason === "host_left_scope") return `one of the hosts may no longer be tested (${decision.scopeRefusal})`;
   return describeRefusal(decision);
 }
@@ -130,6 +135,16 @@ async function hostsForRun(admin: SupabaseClient, job: { owner: string; target_u
 
 type Job = { id: string; owner: string; target_url: string };
 
+const speedNow = (admin: SupabaseClient, job: Job): Promise<LimitedTestRead> => limitedTestOn(admin, job.owner, scopeHostFromUrl(job.target_url) ?? "");
+
+/** Why a run started under `began` may not carry on: the limit is lower now, or new, or can't be read. */
+async function speedRefusal(admin: SupabaseClient, job: Job, began: LimitedTestRead): Promise<HaltDecision | null> {
+  const now = began.ok ? await speedNow(admin, job) : began;
+  if (!began.ok || !now.ok) return { allowed: false, reason: "check_failed" };
+  if (now.test && (!began.test || now.test.perSecond < began.test.perSecond)) return { allowed: false, reason: "speed_limit_lowered" };
+  return null;
+}
+
 /** Runs an offensive scan under the watchdog, held to its engagement and that engagement's hosts. */
 export async function runOffensiveScan<T>(
   admin: SupabaseClient,
@@ -142,7 +157,8 @@ export async function runOffensiveScan<T>(
   const marks = await loadOffLimits(admin, job.owner);
   const offLimits = marks.ok ? marks.rows.map((a) => a.asset_key) : null;
   const allowedHosts = await hostsForRun(admin, job, engagementId);
-  const controller = new HaltController({ allowedHosts, blockedHosts: offLimits ?? [] });
+  const limit = await speedNow(admin, job);
+  const controller = new HaltController({ allowedHosts, blockedHosts: offLimits ?? [], speed: limit.ok ? limit.test : null });
   const toRecheck = (allowedHosts ?? []).filter((h) => controller.allowsHost(h));
   const target = scopeHostFromUrl(job.target_url) ?? "";
   const gate = options.check ?? (() => evaluateOffensiveGate(admin, job.owner, job.target_url));
@@ -152,6 +168,8 @@ export async function runOffensiveScan<T>(
     const decision = await gate();
     if (!decision.allowed) return decision;
     if (decision.engagementId !== engagementId) return { allowed: false, reason: "engagement_changed" };
+    const speed = await speedRefusal(admin, job, limit);
+    if (speed) return speed;
     // The gate passes the target but it isn't on our list: we couldn't read the scope.
     if (engagementId && !toRecheck.includes(target)) return { allowed: false, reason: "check_failed" };
     const now = await loadOffLimits(admin, job.owner);
@@ -176,8 +194,9 @@ export async function runOffensiveScan<T>(
  * need allow it, but one that is stopped, or that leaves the host out, ends it.
  */
 export async function runActiveScan<T>(admin: SupabaseClient, job: Job, scanId: string, run: () => Promise<T>, options: { intervalMs?: number } = {}): Promise<T> {
-  const check = async (): Promise<OffensiveGateDecision> => (await activeToolsRefusal(admin, job.owner, job.target_url)) ?? { allowed: true, engagementId: null };
-  return watched(admin, job, scanId, new HaltController(), { check, engagementId: null, intervalMs: options.intervalMs }, run);
+  const limit = await speedNow(admin, job);
+  const check = async (): Promise<OffensiveGateDecision | HaltDecision> => (await activeToolsRefusal(admin, job.owner, job.target_url)) ?? (await speedRefusal(admin, job, limit)) ?? { allowed: true, engagementId: null };
+  return watched(admin, job, scanId, new HaltController({ speed: limit.ok ? limit.test : null }), { check, engagementId: null, intervalMs: options.intervalMs }, run);
 }
 
 /**
@@ -220,6 +239,7 @@ async function watched<T>(
       });
     },
   });
+  const plainFetch = controller.pace ? installPacedFetch() : undefined;
   try {
     // The gate passed when the job was claimed, which may be a while ago now.
     await watchdog.checkNow();
@@ -228,6 +248,7 @@ async function watched<T>(
       return run();
     });
   } finally {
+    plainFetch?.();
     unlink?.();
     watchdog.stop();
     // The worker may exit straight after this, so wait until anything that

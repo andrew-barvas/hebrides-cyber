@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sweepScanFailures } from "./scanFailureEmail";
 import { settleFailedJob } from "./scanJobFailure";
+import { sendEmail } from "./email";
 import { memoryDb } from "./threatWatch/testDb";
 
 vi.mock("./email", async (original) => ({ ...(await original<typeof import("./email")>()), sendEmail: vi.fn(async () => ({ ok: true })) }));
@@ -77,6 +78,17 @@ describe("settleFailedJob", () => {
     expect(d.rows("webhook_deliveries")).toEqual([]);
     expect(d.rows("scan_jobs")[0].failure_notified_at).toBeNull();
     await sweepScanFailures(d.client, "https://www.example.com");
+    expect(d.rows("webhook_deliveries")).toHaveLength(1);
+  });
+
+  it.each(["users", "subscriptions"])("isn't marked as told when %s can't be read, so the next sweep emails them", async (table) => {
+    vi.mocked(sendEmail).mockClear();
+    const d = world({ status: "failed", failure_code: "temporary" });
+    d.fail({ table, op: "select", message: "down", once: true });
+    expect(await sweepScanFailures(d.client, "https://www.example.com")).toBe(0);
+    expect(d.rows("scan_jobs")[0].failure_notified_at).toBeNull();
+    expect(await sweepScanFailures(d.client, "https://www.example.com")).toBe(1);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
     expect(d.rows("webhook_deliveries")).toHaveLength(1);
   });
 

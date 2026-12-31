@@ -1,6 +1,6 @@
 // The Testing page: what a tester sees, and that nothing only an admin may do is
 // offered. The server's own refusals are in src/__tests__/api/tester-access.test.ts.
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/useSessionToken", () => ({ useSessionToken: () => "tok" }));
@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   answers = {
     "GET /api/testing": { engagements: [E] },
-    "GET /api/testing/e1": { engagement: E, scope: [{ host: "a.example", included: true }, { host: "mail.example", included: false }], contacts: [{ kind: "emergency", name: "Night Desk", role: null, email: null, phone: "01851 000000" }], testingWindows: [], notNow: null },
+    "GET /api/testing/e1": { engagement: E, scope: [{ host: "a.example", included: true }, { host: "mail.example", included: false }], contacts: [{ kind: "emergency", name: "Night Desk", role: null, email: null, phone: "01851 000000" }], testingWindows: [], pauses: [], notNow: null },
     "GET /api/admin/engagement-handling": { secrets: [{ id: "s1", kind: "for_testing", host: "a.example", label: "Standard user", created_at: "2026-12-20T09:00:00Z", erased_at: null }], ended: false, mayOpen: false },
     "GET /api/admin/engagement-progress": { coverage: [], lists: ["web"], findings: [F, { ...F, id: "f2", title: "Confirmed one", status: "confirmed" }], activity: [A, { ...A, id: "l2", description: "Someone else's", mine: false }], defence: { shared: 0, answered: 0, noticedPercent: null } },
     "GET /api/admin/finding-library": { entries: [{ id: "w1", title: "Old TLS", severity: "low", area: null, cvss_vector: null, business_impact: "", remediation: "" }] },
@@ -40,6 +40,15 @@ describe("the Testing page", () => {
     await open();
     expect(screen.getByText("Never test").nextSibling?.textContent).toBe("mail.example");
     expect(screen.getByText("Night Desk, 01851 000000")).toBeTruthy();
+  });
+
+  it("gives the speed limit, when there is one", async () => {
+    await open();
+    expect(screen.queryByText("Speed limit")).toBeNull();
+    cleanup();
+    answers["GET /api/testing/e1"] = { ...(answers["GET /api/testing/e1"] as object), engagement: { ...E, max_requests_per_second: 5 } };
+    await open();
+    expect(screen.getByText("Speed limit").nextSibling?.textContent).toBe("Send no more than 5 requests a second to each system, by hand as well as with tools.");
   });
 
   it("moves a system taken out part-way to what must never be tested, but it can still be written up", async () => {

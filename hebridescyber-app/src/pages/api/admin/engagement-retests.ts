@@ -7,6 +7,10 @@
 //             results in it is kept (engagementReportVersions.ts). If that fails the
 //             results still stand, the answer says so, and recording them again
 //             keeps one
+//             "partly_fixed" and "could_not_retest" (200) don't count as fixed. If
+//             nothing could be tested, that is a decline, which uses up no retest
+//     plan    { retestId, plannedFor } the date we plan to test again, or null. The
+//             customer is told. It must fall inside their permission
 //     decline { retestId, answer } with the reason, which the customer sees
 //     terms   { retestsIncluded, retestDays }
 //
@@ -21,7 +25,8 @@ import { queueRetestRecorded } from "@/lib/engagementEvents";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { notifyCustomer } from "@/lib/engagementNotify";
 import { keepReportVersion } from "@/lib/engagementReportVersions";
-import { closeRetest, loadRetests, recordRetest, unprovedHosts } from "@/lib/engagementRetests";
+import { RETEST_RESULTS } from "@/lib/engagementReportRules";
+import { closeRetest, loadRetests, planRetest, recordRetest, unprovedHosts } from "@/lib/engagementRetests";
 import type { Loaded } from "@/lib/engagementProgress";
 import { loadEngagement } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
@@ -36,9 +41,10 @@ const bodySchema = z.discriminatedUnion("action", [
     action: z.literal("record"),
     retestId,
     testedAt: z.string().datetime(),
-    results: z.array(z.object({ itemId: z.string().uuid(), result: z.enum(["fixed", "still_present"]), note: z.string().trim().min(1, "Say what you checked and saw.").max(4000) })).min(1).max(200),
+    results: z.array(z.object({ itemId: z.string().uuid(), result: z.enum(RETEST_RESULTS), note: z.string().trim().min(1, "Say what you checked and saw.").max(4000) })).min(1).max(200),
     answer: z.string().trim().max(2000).default(""),
   }),
+  z.object({ engagementId, action: z.literal("plan"), retestId, plannedFor: z.string().datetime().nullable() }),
   z.object({ engagementId, action: z.literal("decline"), retestId, answer: z.string().trim().min(1, "Give the customer a reason.").max(2000) }),
   z.object({ engagementId, action: z.literal("terms"), retestsIncluded: z.number().int().min(0).max(20), retestDays: z.number().int().min(1).max(365) }),
 ]);
@@ -90,6 +96,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json({ terms: data, retests: retests.data, unproved });
   }
 
+  if (body.action === "plan") {
+    const waiting = retests.data.find((r) => r.id === body.retestId && r.status === "requested");
+    if (!waiting) return res.status(409).json({ error: "That retest isn't waiting any more. Reload to see where it is." });
+    const when = body.plannedFor ? Date.parse(body.plannedFor) : null;
+    if (when !== null && (when < Date.now() || when > Date.parse(waiting.authorised_until))) return res.status(400).json({ error: "Choose a time from now until the customer's permission ends." });
+    const planned = await planRetest(supabaseAdmin, id, body.retestId, body.plannedFor);
+    if (!planned.ok) return res.status(500).json({ error: planned.error.message });
+    if (!planned.data) return res.status(409).json({ error: "That retest isn't waiting any more. Reload to see where it is." });
+    await audit("engagement_retest.planned", { retest_id: body.retestId, planned_for: body.plannedFor });
+    await notifyCustomer(supabaseAdmin, engagement, "about your retest", body.plannedFor ? "We've set a date to test your chosen findings again. It's on your engagement page. If it doesn't suit you, send us a message there, or cancel the retest." : "We've taken back the date we gave for your retest. We'll set another. You can see the retest on your engagement page.");
+    return res.status(200).json({ ok: true });
+  }
+
   if (holdsSecret(body.answer, ...(body.action === "record" ? body.results.map((r) => r.note) : []))) return res.status(400).json({ error: HOLDS_SECRET });
 
   if (body.action === "decline") {
@@ -109,6 +128,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const wanted = new Set(retest.items.map((i) => i.item_id));
   const given = new Set(body.results.map((r) => r.itemId));
   if (given.size !== body.results.length || given.size !== wanted.size || [...given].some((g) => !wanted.has(g))) return res.status(400).json({ error: "Give one result for each finding in the retest." });
+  if (body.results.every((r) => r.result === "could_not_retest")) return res.status(400).json({ error: "If nothing could be tested again, decline it and say why. That doesn't use up one of the customer's retests." });
   const tested = Date.parse(body.testedAt);
   if (tested < Date.parse(retest.requested_at) || tested > Date.parse(retest.authorised_until)) return res.status(400).json({ error: "That time is outside the customer's permission to test again." });
   if (engagement.aborted_at && tested > Date.parse(engagement.aborted_at)) return res.status(400).json({ error: "The engagement was stopped before that time." });
@@ -119,7 +139,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!saved.data) return res.status(409).json({ error: "The retest changed while you were recording it (the customer may have cancelled it). Reload and try again." });
   const fixed = body.results.filter((r) => r.result === "fixed").length;
   const kept = await keepCopy(id, adminId);
-  await audit(correcting ? "engagement_retest.corrected" : "engagement_retest.recorded", { retest_id: retest.id, findings: body.results.length, fixed, ...(kept.ok ? (kept.data ?? {}) : { copy_kept: false }) });
+  await audit(correcting ? "engagement_retest.corrected" : "engagement_retest.recorded", { retest_id: retest.id, findings: body.results.length, fixed, could_not_retest: body.results.filter((r) => r.result === "could_not_retest").length, ...(kept.ok ? (kept.data ?? {}) : { copy_kept: false }) });
   if (!correcting) await notifyCustomer(supabaseAdmin, engagement, "your retest is done", "We've tested the findings you chose again. The results are on your engagement page, and your report now includes them.");
   // Before any refusal below: the results stand, and recording them again is a correction, which sends nothing.
   if (!correcting) await queueRetestRecorded(supabaseAdmin, engagement, retest.id);

@@ -193,12 +193,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   // Upsert: one spec per (owner, target_url). Importing again for the same
   // target replaces the previous spec rather than accumulating duplicates.
-  const { data: existing } = await supabaseAdmin
+  const { data: existing, error: readError } = await supabaseAdmin
     .from("api_specs")
     .select("id")
     .eq("owner", caller.ownerId)
     .eq("target_url", target_url)
     .maybeSingle();
+  if (readError) return respondInternalError(res, "account/api-spec", readError);
 
   if (existing) {
     const { error } = await supabaseAdmin

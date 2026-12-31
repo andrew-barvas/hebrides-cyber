@@ -20,10 +20,10 @@ export function TrainingCourse({ token, course, done, waived, dueAt }: { token: 
 
   if (!course) {
     return (
-      <main className="mx-auto max-w-xl px-4 py-16">
+      <div className="mx-auto max-w-xl px-4 py-16">
         <h1 className="text-2xl font-bold">This course link has expired</h1>
         <p className="mt-4 text-cybertext/80">If you think you still need to do it, ask whoever set it for you to send a new link.</p>
-      </main>
+      </div>
     );
   }
 
@@ -44,7 +44,7 @@ export function TrainingCourse({ token, course, done, waived, dueAt }: { token: 
 
   const finished = done || result?.completed;
   return (
-    <main className="mx-auto max-w-2xl px-4 py-12">
+    <div className="mx-auto max-w-2xl px-4 py-12">
       <p className="font-mono text-xs uppercase tracking-widest text-cybermuted">A short course · about {course.minutes} minutes</p>
       <h1 className="mt-2 text-3xl font-bold">{course.title}</h1>
       <p className="mt-3 text-lg text-cybertext/90">{course.summary}</p>
@@ -99,6 +99,6 @@ export function TrainingCourse({ token, course, done, waived, dueAt }: { token: 
           </>
         )}
       </section>
-    </main>
+    </div>
   );
 }
