@@ -90,6 +90,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
       { id: "webhook-off", title: "Webhook switched off", when: "A webhook didn't accept 20 messages in a row, so we stopped sending to it.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "api-key-ending", title: "API key about to end", when: "An API key you gave an end date stops working: 14 days before, and once it has.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "two-factor", title: "Two-factor sign-in needed", when: "Your team's owner asks everyone to use it and you haven't set it up.", goesTo: "Email to that team member", control: { note: ALWAYS } },
+      { id: "access-review", title: "Team access review due", when: "It is time to confirm who should still be on your team. Once each time one is due.", goesTo: OWNER, control: { note: "Set how often, or turn it off, on your account page" } },
       { id: "document-request", title: "Document request", when: "Someone asks for a document on your public profile. They are emailed your answer.", goesTo: OWNER, control: { note: "Only for documents you offer on request" } },
     ],
   },

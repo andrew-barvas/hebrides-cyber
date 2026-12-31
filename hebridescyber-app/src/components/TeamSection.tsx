@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import TeamAccessReview from "@/components/TeamAccessReview";
 import TeamTwoStep from "@/components/TeamTwoStep";
 
 type TeamRole = "admin" | "developer" | "auditor" | "member";
@@ -280,6 +281,7 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
                 </ul>
               )}
               <TeamTwoStep token={token} readAt={readAt} from={ownedTeam.two_step_required_from ?? null} waiting={ownedTeam.members.filter((m) => m.two_step === false).length} onChange={load} />
+              <TeamAccessReview token={token} team={ownedTeam.members.map((m) => `${m.user_id}:${m.role}:${m.two_step}`).join()} />
             </div>
           )}
 
