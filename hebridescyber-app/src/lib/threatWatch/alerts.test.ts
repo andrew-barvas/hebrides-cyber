@@ -192,6 +192,74 @@ describe("runThreatAlerts", () => {
     expect(await told("possibly_exposed")).toEqual([OWNER]);
   });
 
+  describe("the person responsible for the asset", () => {
+    const team = { teams: [{ id: "t", owner_id: OWNER }], team_members: [{ team_id: "t", user_id: "dev", role: "developer" }] };
+    const people = [{ id: OWNER, email: "owner@example.test", is_admin: false }, { id: "dev", email: "dev@example.test", is_admin: false }, { id: "gone", email: "gone@example.test", is_admin: false }];
+    const world = (over: { on?: boolean; plan?: string; kind?: string; who?: string; extra?: Record<string, Row[]> } = {}) =>
+      seed({
+        plan: over.plan,
+        exposures: [exposure("e1", "a1", "exposed", "open"), exposure("e2", "a2", "exposed", "open")],
+        events: ["e1", "e2"].flatMap((e) => [event(e, "first_assessed", null, "exposed"), event(e, "opened", null, "open")]),
+        extra: {
+          ...team,
+          users: people,
+          threat_assets: [
+            { id: "a1", owner: OWNER, kind: over.kind ?? "web_host", asset_key: "shop.example", label: "shop.example" },
+            { id: "a2", owner: OWNER, kind: "web_host", asset_key: "www.example", label: "www.example" },
+          ],
+          assets: [
+            { id: "r1", owner: OWNER, kind: over.kind ?? "web_host", asset_key: "shop.example", responsible_user: over.who ?? "dev" },
+            { id: "r2", owner: OWNER, kind: "web_host", asset_key: "www.example", responsible_user: null },
+            { id: "r3", owner: "owner-2", kind: "web_host", asset_key: "www.example", responsible_user: "dev" },
+          ],
+          threat_alert_routes: [{ owner: OWNER, channels: {}, extra_recipients: [], escalate_first_hours: 24, escalate_second_hours: 168, change_alerts: true, email_responsible: over.on ?? true }],
+          ...over.extra,
+        },
+      });
+    const emails = (deps: ReturnType<typeof stubDeps>) => (deps.sendEmail as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0] as { to: string[]; subject: string; html: string });
+
+    it("hears about their own assets only, in an email of their own", async () => {
+      const deps = stubDeps();
+      const db = world();
+      await runThreatAlerts(db.client, { now: NOW, deps });
+      expect(emails(deps).map((m) => [m.to, m.subject])).toEqual([
+        [["owner@example.test"], "Urgent: Exposed: NemesIIS (2 assets)"],
+        [["dev@example.test"], "Urgent: Exposed: NemesIIS (1 asset)"],
+      ]);
+      expect(emails(deps)[1].html).toContain("shop.example");
+      expect(emails(deps)[1].html).not.toContain("www.example");
+      expect(emails(deps)[1].html).toContain("down as responsible");
+      expect(db.rows("notices").filter((n) => n.person === "dev")).toHaveLength(1);
+      expect(db.rows("threat_alerts").every((r) => r.notified_at !== null)).toBe(true);
+    });
+
+    it("is tried again alone when only their email failed", async () => {
+      const sendEmail = vi.fn().mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, error: "provider down" }).mockResolvedValue({ ok: true });
+      const deps = stubDeps({ sendEmail });
+      const db = world();
+      await runThreatAlerts(db.client, { now: NOW, deps });
+      for (const h of [1, 2]) await runThreatAlerts(db.client, { now: at(h), deps });
+      expect(emails(deps).map((m) => m.to[0])).toEqual(["owner@example.test", "dev@example.test", "dev@example.test"]);
+      expect(deps.sendSlack).toHaveBeenCalledTimes(1);
+    });
+
+    it("isn't told when it's off, on Basic, for a device, once they've left, or twice", async () => {
+      const told = async (over: Parameters<typeof world>[0]) => {
+        const deps = stubDeps();
+        await runThreatAlerts(world(over).client, { now: NOW, deps });
+        return emails(deps).flatMap((m) => m.to);
+      };
+      const ownerOnly = ["owner@example.test"];
+      expect(await told({ on: false })).toEqual(ownerOnly);
+      expect(await told({ plan: "basic" })).toEqual(ownerOnly);
+      expect(await told({ kind: "device" })).toEqual(ownerOnly);
+      expect(await told({ who: "gone" })).toEqual(ownerOnly);
+      expect(await told({ who: OWNER })).toEqual(ownerOnly);
+      expect(await told({ extra: { threat_alert_routes: [{ owner: OWNER, channels: { urgent: { email: false } }, extra_recipients: [], escalate_first_hours: 24, escalate_second_hours: 168, change_alerts: true, email_responsible: true }] } })).toEqual([]);
+      expect(await told({ extra: { team_members: [{ team_id: "t", user_id: "dev", role: "admin" }] } })).toEqual(["owner@example.test", "dev@example.test"]);
+    });
+  });
+
   it("gives up after too many failed attempts, and audits it", async () => {
     const db = seed({ plan: "basic", exposures: [exposure("e1", "a1", "exposed", "open")], events: [event("e1", "opened", null, "open")] });
     const deps = stubDeps({ sendEmail: vi.fn(async () => ({ ok: false, error: "bounced" })) });
