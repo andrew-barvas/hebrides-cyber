@@ -1,4 +1,4 @@
--- Migration 193: also email a Threat Watch alert to the person the asset
+-- Migration 201: also email a Threat Watch alert to the person the asset
 -- register names as responsible for the asset (src/lib/threatWatch/
 -- alertResponsible.ts). Off until the account owner turns it on.
 --
