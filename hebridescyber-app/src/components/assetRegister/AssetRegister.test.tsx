@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import AssetRegister, { DEFAULT_REGISTER_FILTERS, InternetFacingBadge, registerQuery, shortDate, StatusBadge, type RegisterRow } from "./AssetRegister";
+import { DEFAULT_REGISTER_FILTERS } from "@/lib/assetRegister/viewSpec";
+import AssetRegister, { InternetFacingBadge, registerQuery, shortDate, StatusBadge, type RegisterRow } from "./AssetRegister";
 
 const row = (over: Partial<RegisterRow> = {}): RegisterRow => ({
   id: "11111111-1111-4111-8111-111111111111",

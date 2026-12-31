@@ -1,6 +1,7 @@
 // Saved views of a list: a person's filters, kept under a name (migration
-// 101's saved_views). Shared by the exposures list (threatWatch/views.ts) and
-// the findings list (findingViews.ts), so the rules can't drift apart.
+// 101's saved_views). Shared by the exposures list (threatWatch/views.ts), the
+// findings list (findingViews.ts) and the asset register
+// (assetRegister/views.ts), so the rules can't drift apart.
 //
 //   - Anyone on the account can save views for themselves: a view only
 //     remembers filters, and shows its reader nothing new.
@@ -36,14 +37,15 @@ export type ViewScope = { ownerId: string; callerId: string; role: string };
 const ACTIONS = {
   threat_view: { created: "threat_view.created", updated: "threat_view.updated", deleted: "threat_view.deleted" },
   finding_view: { created: "finding_view.created", updated: "finding_view.updated", deleted: "finding_view.deleted" },
+  asset_view: { created: "asset_view.created", updated: "asset_view.updated", deleted: "asset_view.deleted" },
 };
 
 /** What each kind of view remembers, and how it is checked on the way out. */
 export type ViewKind<Spec> = {
   /** saved_views.scope. */
-  scope: "threat_exposures" | "findings";
+  scope: "threat_exposures" | "findings" | "assets";
   /** Audit resource type, and the key to its actions below. */
-  resource: "threat_view" | "finding_view";
+  resource: "threat_view" | "finding_view" | "asset_view";
   /** The saved columns for a (possibly partial) set of values. */
   toColumns: (v: Partial<Spec>) => Record<string, unknown>;
   /** What the row holds, or why it can't be used any more. */

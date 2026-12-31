@@ -8,8 +8,10 @@
 // Every value is rendered as text.
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleHelp, CircleCheck, Archive, Globe, GlobeLock, TriangleAlert, ShieldCheck, Users, Ban } from "lucide-react";
+import { SavedViews, savedKey, type ViewKey } from "@/components/SavedViews";
+import { callApi, withAccount } from "@/components/threatWatch/api";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -21,6 +23,7 @@ import type { AssetKind } from "@/lib/assetRegister/keys";
 import { OWNERSHIP_LABELS, OWNERSHIP_STATES, type OwnershipState } from "@/lib/assetRegister/ownershipState";
 import type { AssetStatus, SourceKind, StatusReason } from "@/lib/assetRegister/sync";
 import type { EffectiveInternetFacing } from "@/lib/assetRegister/internetFacing";
+import { DEFAULT_REGISTER_FILTERS, REGISTER_COLUMNS, STARTER_REGISTER_VIEWS, type RegisterColumn, type RegisterFilters, type RegisterViewSpec, type SavedRegisterView } from "@/lib/assetRegister/viewSpec";
 import { AGENT_AVAILABLE } from "@/lib/deviceAgent/agentRelease";
 import { downloadFile } from "@/lib/downloadFile";
 import { cn } from "@/lib/utils";
@@ -52,34 +55,6 @@ export type RegisterRow = {
 type Summary = { byKind: Partial<Record<AssetKind, number>>; unknown: number; unassigned: number; noCriticality: number };
 type ListResponse = { assets: RegisterRow[]; nextCursor: string | null; summary: Summary | null; kinds: AssetKind[]; role: string; readOnly: boolean; kindsComplete: boolean };
 type Account = { ownerId: string; email: string | null; role: string; own: boolean };
-
-export type RegisterFilters = {
-  kind: AssetKind | "";
-  status: AssetStatus | "";
-  criticality: "low" | "normal" | "high" | "";
-  environment: "production" | "staging" | "development" | "test" | "none" | "";
-  internet_facing: "yes" | "no" | "unknown" | "";
-  ownership: OwnershipState | "";
-  responsible: "me" | "unassigned" | "";
-  seen_by: SourceKind | "";
-  last_seen_before: string;
-  q: string;
-  sort: "name" | "criticality" | "last_seen";
-};
-
-export const DEFAULT_REGISTER_FILTERS: RegisterFilters = {
-  kind: "",
-  status: "",
-  criticality: "",
-  environment: "",
-  internet_facing: "",
-  ownership: "",
-  responsible: "",
-  seen_by: "",
-  last_seen_before: "",
-  q: "",
-  sort: "name",
-};
 
 /** The list route's query string: ids and fixed values only (§14). */
 export function registerQuery(f: RegisterFilters, account: string, cursor: string | null): string {
@@ -147,7 +122,7 @@ export function OwnershipBadge({ state }: { state: OwnershipState }) {
   );
 }
 
-const COLUMNS = [
+const COLUMNS: ReadonlyArray<{ key: RegisterColumn; label: string }> = [
   { key: "kind", label: "Kind" },
   { key: "responsible", label: "Owner" },
   { key: "criticality", label: "Criticality" },
@@ -158,8 +133,7 @@ const COLUMNS = [
   { key: "findings", label: "Open findings" },
   { key: "last_seen", label: "Last seen" },
   { key: "seen_by", label: "Seen by" },
-] as const;
-type ColumnKey = (typeof COLUMNS)[number]["key"];
+];
 
 const selectClass =
   "h-10 min-w-[9rem] rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext focus-visible:border-neon focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon";
@@ -196,7 +170,7 @@ export default function AssetRegister({ token, initialAccount = "", initialSeenB
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [hidden, setHidden] = useState<ReadonlySet<ColumnKey>>(new Set());
+  const [hidden, setHidden] = useState<ReadonlySet<RegisterColumn>>(new Set());
   const [counts, setCounts] = useState<Record<string, number> | null>(null);
   const [announce, setAnnounce] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -207,7 +181,51 @@ export default function AssetRegister({ token, initialAccount = "", initialSeenB
   /** Selected asset ids, with the name shown for each. */
   const [selected, setSelected] = useState(NO_SELECTION);
 
-  const set = <K extends keyof RegisterFilters>(key: K, value: RegisterFilters[K]) => setFilters((f) => ({ ...f, [key]: value }));
+  // The view the list was opened from. Null views = they couldn't be read.
+  const [views, setViews] = useState<SavedRegisterView[] | null>([]);
+  const [viewKey, setViewKey] = useState<ViewKey>("");
+  const spec: RegisterViewSpec = { filters, columns: REGISTER_COLUMNS.filter((c) => !hidden.has(c)) };
+  const [opened, setOpened] = useState<RegisterViewSpec>(spec);
+  /** Their default view opens once, and never over something they chose or were linked to. */
+  const mayOpenDefault = useRef(filters.seen_by === "");
+
+  const set = <K extends keyof RegisterFilters>(key: K, value: RegisterFilters[K]) => {
+    mayOpenDefault.current = false;
+    setFilters((f) => ({ ...f, [key]: value }));
+  };
+
+  function openView(key: ViewKey, next: RegisterViewSpec) {
+    mayOpenDefault.current = false;
+    setViewKey(key);
+    setOpened(next);
+    setFilters(next.filters);
+    setSearch(next.filters.q);
+    setHidden(new Set(REGISTER_COLUMNS.filter((c) => !next.columns.includes(c))));
+  }
+
+  function switchAccount(value: string) {
+    mayOpenDefault.current = false;
+    setAccount(value);
+    // The filters stay as they are, but another account's views don't.
+    setViews([]);
+    setViewKey("");
+    setOpened(spec);
+  }
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    callApi<{ views?: SavedRegisterView[] }>(token, withAccount("/api/asset-register/views", account || undefined)).then((r) => {
+      if (cancelled) return;
+      const list = r.ok && Array.isArray(r.body.views) ? r.body.views : null;
+      setViews(list);
+      const first = list?.find((v) => v.isDefault && v.broken === null);
+      if (first && mayOpenDefault.current) openView(savedKey(first.id), { filters: first.filters, columns: first.columns });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, account]);
 
   // Accounts this person can read: their own, then any team they're on.
   useEffect(() => {
@@ -288,7 +306,9 @@ export default function AssetRegister({ token, initialAccount = "", initialSeenB
   }
 
   const kinds = meta?.kinds ?? ["web_host"];
-  const show = (c: ColumnKey) => !hidden.has(c);
+  // A shared view can filter on a kind its reader can't see: say so rather than show "All kinds" over an empty list.
+  const kindOptions = filters.kind && !kinds.includes(filters.kind) ? [...kinds, filters.kind] : kinds;
+  const show = (c: RegisterColumn) => !hidden.has(c);
   const summary = meta?.summary ?? null;
   const canEdit = Boolean(token && meta && !meta.readOnly);
   const nameOf = (r: RegisterRow) => r.display_name ?? r.label;
@@ -315,7 +335,7 @@ export default function AssetRegister({ token, initialAccount = "", initialSeenB
       {accounts.length > 1 && (
         <div className="flex flex-col gap-1 sm:max-w-xs">
           <Label htmlFor="register-account">Account</Label>
-          <select id="register-account" value={account} onChange={(e) => setAccount(e.target.value)} className={selectClass}>
+          <select id="register-account" value={account} onChange={(e) => switchAccount(e.target.value)} className={selectClass}>
             {accounts.map((a) => (
               <option key={a.ownerId} value={a.own ? "" : a.ownerId}>
                 {a.own ? "Your account" : `${a.email ?? "Team account"} (${a.role})`}
@@ -323,6 +343,26 @@ export default function AssetRegister({ token, initialAccount = "", initialSeenB
             ))}
           </select>
         </div>
+      )}
+
+      {token && (
+        <SavedViews<RegisterViewSpec, SavedRegisterView>
+          key={account}
+          api="/api/asset-register/views"
+          allLabel="All assets"
+          starters={STARTER_REGISTER_VIEWS}
+          specOf={(s) => ({ filters: s.filters, columns: s.columns })}
+          cleared={(s) => ({ ...s, filters: DEFAULT_REGISTER_FILTERS })}
+          token={token}
+          account={account || undefined}
+          views={views}
+          current={viewKey}
+          changed={JSON.stringify(spec) !== JSON.stringify(opened)}
+          spec={spec}
+          canShare={!account || ["owner", "admin", "developer"].includes(accounts.find((a) => a.ownerId === account)?.role ?? "")}
+          onOpen={openView}
+          onViews={setViews}
+        />
       )}
 
       {summary && (
@@ -364,6 +404,7 @@ export default function AssetRegister({ token, initialAccount = "", initialSeenB
               type="button"
               variant="ghost"
               onClick={() => {
+                mayOpenDefault.current = false;
                 setSearch("");
                 setFilters(DEFAULT_REGISTER_FILTERS);
               }}
@@ -373,7 +414,7 @@ export default function AssetRegister({ token, initialAccount = "", initialSeenB
           )}
         </form>
         <div className="flex flex-wrap gap-3">
-          <FilterSelect id="f-kind" label="Kind" value={filters.kind} onChange={(v) => set("kind", v)} options={[["", "All kinds"], ...kinds.map((k) => [k, KIND_LABELS[k]] as [AssetKind, string])]} />
+          <FilterSelect id="f-kind" label="Kind" value={filters.kind} onChange={(v) => set("kind", v)} options={[["", "All kinds"], ...kindOptions.map((k) => [k, KIND_LABELS[k]] as [AssetKind, string])]} />
           <FilterSelect id="f-status" label="Status" value={filters.status} onChange={(v) => set("status", v)} options={[["", "Active and unknown"], ["active", "Active"], ["unknown", "Unknown"], ["retired", "Retired"]]} />
           <FilterSelect id="f-crit" label="Criticality" value={filters.criticality} onChange={(v) => set("criticality", v)} options={[["", "Any"], ["high", "High"], ["normal", "Normal"], ["low", "Low"]]} />
           <FilterSelect
@@ -409,14 +450,15 @@ export default function AssetRegister({ token, initialAccount = "", initialSeenB
                   type="checkbox"
                   className="size-4 accent-neon"
                   checked={show(c.key)}
-                  onChange={() =>
+                  onChange={() => {
+                    mayOpenDefault.current = false;
                     setHidden((h) => {
                       const next = new Set(h);
                       if (next.has(c.key)) next.delete(c.key);
                       else next.add(c.key);
                       return next;
-                    })
-                  }
+                    });
+                  }}
                 />
                 {c.label}
               </label>
