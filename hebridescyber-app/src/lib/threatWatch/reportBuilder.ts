@@ -24,6 +24,7 @@ import type { ExposureFilterSet, ExposureSort } from "./filters";
 import { describeFilters } from "./filters";
 import { MITIGATION_COLUMNS, type MitigationRow } from "./mitigations";
 import { ACCEPTANCE_COLUMNS, type AcceptanceRow } from "./riskAcceptance";
+import { loadThreatFacts, METHOD, METHOD_SHORT, METHOD_TITLE, type ThreatFacts } from "./reportFacts";
 import { gatherSoftwareSection, softwareSectionHtml, type SoftwareSection } from "./softwareSection";
 import { fixTimeText, loadTrendEvents, monthlyTrends, type TrendMonth } from "./trends";
 import { getView } from "./views";
@@ -76,6 +77,8 @@ export type ThreatReportData = {
   total: number | null;
   truncated: boolean;
   people: Record<string, string>;
+  /** Each threat's CVEs and sources, by slug. Null: couldn't be read. */
+  facts: Record<string, ThreatFacts> | null;
   /** Null: couldn't check. Undefined: not asked for. */
   approvals?: ApprovalLine[] | null;
   mitigations?: MitigationLine[] | null;
@@ -147,7 +150,8 @@ export async function gatherThreatReport(
   }
   const byId = new Map(rows.map((r) => [r.id, r]));
 
-  const data: ThreatReportData = { generatedAt: now.toISOString(), view, sections: args.sections, rows, total, truncated, people };
+  const facts = await loadThreatFacts(supabase, rows.map((r) => r.threat.slug));
+  const data: ThreatReportData = { generatedAt: now.toISOString(), view, sections: args.sections, rows, total, truncated, people, facts };
   const name = (id: string | null) => (id ? (people[id] ?? "someone no longer on the account") : "Hebrides Cyber");
   if (sections.has("approvals")) {
     const wanted = rows.filter((r) => r.status === "risk_accepted" || r.status === "not_affected").map((r) => r.id);
@@ -258,10 +262,10 @@ export function headline(data: Pick<ThreatReportData, "rows" | "total">): Headli
 }
 
 type Group = { label: string; detail: string; total: number; exposed: number; overdue: number; topPriority: number };
-export function byThreat(rows: readonly ListedExposure[]): Group[] {
-  const m = new Map<string, Group>();
+export function byThreat(rows: readonly ListedExposure[]): Array<Group & { slug: string }> {
+  const m = new Map<string, Group & { slug: string }>();
   for (const r of rows) {
-    const g = m.get(r.threat.slug) ?? { label: r.threat.name, detail: `${r.threat.severity}${r.threat.kev ? ", exploited (KEV)" : ""}`, total: 0, exposed: 0, overdue: 0, topPriority: 0 };
+    const g = m.get(r.threat.slug) ?? { slug: r.threat.slug, label: r.threat.name, detail: `${r.threat.severity}${r.threat.kev ? ", exploited (KEV)" : ""}`, total: 0, exposed: 0, overdue: 0, topPriority: 0 };
     g.total++;
     if (r.verdict === "exposed") g.exposed++;
     if (r.overdue) g.overdue++;
@@ -291,7 +295,8 @@ function lastFullMonth(trends: TrendMonth[] | null | undefined): TrendMonth | nu
 
 // ---- CSV and JSON -------------------------------------------------------------------------------
 
-export const CSV_COLUMNS = ["Threat", "Severity", "Exploited (KEV)", "Asset", "Asset type", "Verdict", "Status", "Priority", "Due", "Overdue", "Assigned to", "Mitigated", "First seen", "Last checked"] as const;
+export const CSV_COLUMNS = ["Threat", "Severity", "Exploited (KEV)", "Asset", "Asset type", "Verdict", "Status", "Priority", "Due", "Overdue", "Assigned to", "Mitigated", "First seen", "Last checked", "CVEs", "Confidence", "Why", "Likelihood (EPSS)", "Priority reason", "Sources"] as const;
+const UNREAD = "Couldn't check";
 
 export function threatReportCsv(data: ThreatReportData): string {
   const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
@@ -313,6 +318,12 @@ export function threatReportCsv(data: ThreatReportData): string {
         r.mitigated ? "yes" : "no",
         day(r.firstSeenAt),
         day(r.lastCheckedAt),
+        data.facts ? (data.facts[r.threat.slug]?.cves ?? []).join(" ; ") : UNREAD,
+        r.confidenceLabel,
+        r.reasonText,
+        r.threat.epss === null ? "" : String(r.threat.epss),
+        r.priority.reason,
+        data.facts ? (data.facts[r.threat.slug]?.sources ?? []).map((x) => x.url).join(" ; ") : UNREAD,
       ]
         .map((v) => csvCell(v))
         .join(",")
@@ -325,6 +336,7 @@ export function threatReportCsv(data: ThreatReportData): string {
 /** The JSON form: the sections asked for, each null where it couldn't be read. */
 export function threatReportJson(data: ThreatReportData) {
   const s = new Set(data.sections);
+  const row = (r: ListedExposure) => jsonRow(r, data.facts);
   const h = headline(data);
   return {
     generated_at: data.generatedAt,
@@ -335,24 +347,30 @@ export function threatReportJson(data: ThreatReportData) {
     ...(s.has("headline") || s.has("board_summary") ? { headline: h } : {}),
     ...(s.has("by_threat") ? { by_threat: byThreat(data.rows) } : {}),
     ...(s.has("by_asset") ? { by_asset: byAsset(data.rows) } : {}),
-    ...(s.has("overdue") ? { overdue: data.rows.filter((r) => r.overdue).map(jsonRow) } : {}),
+    ...(s.has("overdue") ? { overdue: data.rows.filter((r) => r.overdue).map(row) } : {}),
     ...(s.has("approvals") ? { approvals: data.approvals ?? null } : {}),
     ...(s.has("mitigations") ? { mitigations: data.mitigations ?? null } : {}),
     ...(s.has("coverage") ? { coverage: data.coverage ?? null } : {}),
     ...(s.has("trends") || s.has("board_summary") ? { trends: data.trends ?? null } : {}),
     ...(s.has("software") ? { software: data.software ?? null } : {}),
-    exposures: data.rows.map(jsonRow),
+    exposures: data.rows.map(row),
+    // By slug, once each. Null: couldn't be read.
+    sources: data.facts && Object.fromEntries(Object.entries(data.facts).map(([slug, f]) => [slug, f.sources.map((x) => ({ title: x.title, url: x.url, retrieved_at: x.retrievedAt }))])),
+    limitations: METHOD,
   };
 }
-const jsonRow = (r: ListedExposure) => ({
+const jsonRow = (r: ListedExposure, facts: ThreatReportData["facts"]) => ({
   id: r.id,
-  threat: { slug: r.threat.slug, name: r.threat.name, severity: r.threat.severity, kev: r.threat.kev },
+  threat: { slug: r.threat.slug, name: r.threat.name, severity: r.threat.severity, kev: r.threat.kev, epss: r.threat.epss, cves: facts && (facts[r.threat.slug]?.cves ?? []) },
   asset: { kind: r.asset.kind, label: r.asset.label },
   verdict: r.verdict,
+  confidence: r.confidence,
+  reason: r.reasonText,
   status: r.status,
   status_label: r.statusLabel,
   work_status: r.workStatus,
   priority: r.priority.score,
+  priority_reason: r.priority.reason,
   due_at: r.dueAt,
   overdue: r.overdue,
   mitigated: r.mitigated,
@@ -398,6 +416,21 @@ const rowCells = (r: ListedExposure, people: Record<string, string>) => [
   r.assignee ? (people[r.assignee] ?? "someone no longer on the account") : "nobody yet",
 ];
 
+/** A few, then how many more: a threat can have dozens. */
+function cvesText(facts: ThreatReportData["facts"], slug: string): string {
+  if (!facts) return UNREAD;
+  const cves = facts[slug]?.cves ?? [];
+  return cves.length === 0 ? "-" : cves.length > 4 ? `${cves.slice(0, 4).join(", ")} and ${cves.length - 4} more` : cves.join(", ");
+}
+
+/** Where each threat's facts came from. Only for the threats in this report. */
+function sourcesHtml(data: ThreatReportData): string {
+  const title = `<h2>Sources</h2>`;
+  if (!data.facts) return `${title}<p class="note">${e(COULDNT_CHECK)}</p>`;
+  const g = capped(byThreat(data.rows).flatMap((t) => (data.facts![t.slug]?.sources ?? []).map((x) => [t.label, x.title, x.url, day(x.retrievedAt)])));
+  return g.items.length === 0 ? "" : `${title}${table(["Threat", "Source", "Address", "Read on"], g.items, g.more)}`;
+}
+
 function boardSummary(data: ThreatReportData): string {
   const h = headline(data);
   const month = lastFullMonth(data.trends);
@@ -420,6 +453,7 @@ function boardSummary(data: ThreatReportData): string {
     `<p><b>Most urgent</b></p>`,
     table(["Threat", "Asset", "Verdict", "Status", "Due", "With"], top.map((r) => rowCells(r, data.people))),
     data.truncated ? `<p class="muted">${e(`Figures from the first ${data.rows.length} of ${num(data.total)} rows.`)}</p>` : "",
+    `<p class="muted">${e(METHOD_SHORT)}</p>`,
   ].join("");
 }
 
@@ -454,7 +488,7 @@ export function threatReportHtml(data: ThreatReportData, opts: { accountLabel: s
   }
   if (s.has("by_threat")) {
     const g = capped(byThreat(data.rows));
-    parts.push(`<h2>${e(SECTION_LABELS.by_threat)}</h2>`, table(["Threat", "Severity", "Assets", "Exposed", "Overdue", "Top priority"], g.items.map((x) => [x.label, x.detail, String(x.total), String(x.exposed), String(x.overdue), String(x.topPriority)]), g.more));
+    parts.push(`<h2>${e(SECTION_LABELS.by_threat)}</h2>`, table(["Threat", "CVEs", "Severity", "Assets", "Exposed", "Overdue", "Top priority"], g.items.map((x) => [x.label, cvesText(data.facts, x.slug), x.detail, String(x.total), String(x.exposed), String(x.overdue), String(x.topPriority)]), g.more));
   }
   if (s.has("by_asset")) {
     const g = capped(byAsset(data.rows));
@@ -521,6 +555,8 @@ export function threatReportHtml(data: ThreatReportData, opts: { accountLabel: s
       );
   }
   if (s.has("software")) parts.push(`<h2>${e(SECTION_LABELS.software)}</h2>`, ...softwareSectionHtml(data.software, { e, table, day, couldntCheck: COULDNT_CHECK, max: PDF_LIST_MAX }));
+  // A board summary on its own stays one page, and says this in a line.
+  if (data.sections.some((x) => x !== "board_summary")) parts.push(sourcesHtml(data), `<h2>${e(METHOD_TITLE)}</h2>`, `<ul>${METHOD.map((m) => `<li>${e(m)}</li>`).join("")}</ul>`);
   parts.push(`</body></html>`);
   return parts.join("\n");
 }
