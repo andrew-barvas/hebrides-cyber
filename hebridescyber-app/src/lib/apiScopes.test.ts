@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_KEY_SCOPES, keyAllows, normaliseScopes, readScopes } from "./apiScopes";
+import { BUILD_KEYS, DEFAULT_KEY_SCOPES, beyondABuild, keyAllows, normaliseScopes, readScopes } from "./apiScopes";
+
+describe("keys for a build", () => {
+  it("points out what a build's key doesn't need, and only on a key named for a build", () => {
+    for (const name of ["GitHub Actions", "gitlab-runner", "my_ci_key", "Azure DevOps", "Build server"]) expect(beyondABuild(name, DEFAULT_KEY_SCOPES), name).toEqual(["findings:read", "threats:read"]);
+    for (const name of ["Power BI", "Social media", "Rebuilding", "Claude"]) expect(beyondABuild(name, DEFAULT_KEY_SCOPES), name).toEqual([]);
+  });
+
+  it("has nothing to say about the choices we offer", () => {
+    for (const { scopes } of Object.values(BUILD_KEYS)) expect(beyondABuild("GitHub Actions", scopes)).toEqual([]);
+  });
+});
 
 describe("API key scopes (§7.1)", () => {
   it("reads a missing column as the defaults, and drops unknown scopes", () => {
