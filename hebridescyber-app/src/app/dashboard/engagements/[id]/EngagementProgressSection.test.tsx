@@ -32,6 +32,8 @@ const FINDING = {
   business_impact: "Accounts could be taken over",
   remediation: "Limit attempts",
   attack_refs: [],
+  cve_ids: [],
+  threats: [],
   status: "confirmed",
   withdrawn_reason: null,
   found_at: "2026-12-02T09:00:00.000Z",

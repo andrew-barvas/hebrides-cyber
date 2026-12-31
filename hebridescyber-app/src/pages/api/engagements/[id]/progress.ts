@@ -19,7 +19,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const access = await resolveEngagementAccess(req, res, ROUTE, await authenticateApiRequest(req));
   if (!access) return;
-  const loaded = await loadCustomerProgress(supabaseAdmin, access.engagement.id);
+  const loaded = await loadCustomerProgress(supabaseAdmin, access.engagement);
   if (!loaded.ok) {
     if (isMissingSchemaError(loaded.error)) return res.status(503).json({ error: "Engagement progress isn't available yet." });
     return respondInternalError(res, ROUTE, loaded.error, { publicMessage: "Could not load the engagement's progress" });

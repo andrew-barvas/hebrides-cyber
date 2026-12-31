@@ -33,6 +33,7 @@ export const REFUSAL_TEXT: Readonly<Record<TransitionRefusal, string>> = {
   authorization_missing: "The customer hasn't signed a current authorisation for this host, linked to this engagement.",
   consent_out_of_date: "The window, testing times or exclusions have widened since the customer authorised this host. Ask them to read the new terms and authorise it again.",
   authorization_ends_before_window: "The customer's authorisation for this host ends before the engagement window does. Ask them to sign a new one that lasts until the window closes, or shorten the window.",
+  paused: "Testing is paused. It has to be restarted first.",
   outside_window: "The engagement window isn't open now.",
   engagement_expired: "The engagement has expired.",
 };

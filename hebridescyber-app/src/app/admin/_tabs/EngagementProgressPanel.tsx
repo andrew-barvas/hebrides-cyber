@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { MAX_FINDING_CVES, parseCveIds } from "@/lib/cveIds";
 import { scoreCvss } from "@/lib/cvss";
 import { COVERAGE_LABEL, COVERAGE_LISTS, COVERAGE_STATUSES, areaName, byList, coverageProgress, type CoverageEntry, type CoverageListId, type CoverageStatus } from "@/lib/engagementCoverage";
 import { REPORT_ANCHORS } from "@/lib/engagementReportRules";
@@ -28,6 +29,7 @@ import EngagementChecklist from "./EngagementChecklist";
 import { LibraryList, LibraryPicker, SaveToLibrary, type Library, type LibraryAct } from "./FindingLibrary";
 import FindingScreenshots, { type ScreenshotAct } from "./FindingScreenshots";
 import ImportResults, { roomNote } from "./ImportResults";
+import ThreatLeads from "./ThreatLeads";
 
 const SELECT = "h-10 rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext";
 const LIBRARY = "/api/admin/finding-library";
@@ -169,20 +171,26 @@ function CoverageForm({ lists, entries, disabled, act, tester }: { lists: Covera
   );
 }
 
-type FindingDraft = { host: string; title: string; severity: string; area: string; cvssVector: string; evidence: string; businessImpact: string; remediation: string };
-const EMPTY: FindingDraft = { host: "", title: "", severity: "medium", area: "", cvssVector: "", evidence: "", businessImpact: "", remediation: "" };
+type FindingDraft = { host: string; title: string; severity: string; area: string; cvssVector: string; cves: string; evidence: string; businessImpact: string; remediation: string };
+const EMPTY: FindingDraft = { host: "", title: "", severity: "medium", area: "", cvssVector: "", cves: "", evidence: "", businessImpact: "", remediation: "" };
 const draftOf = (f: LiveFinding): FindingDraft => ({
   host: f.host,
   title: f.title,
   severity: f.severity,
   area: f.area ?? "",
   cvssVector: f.cvss_vector ?? "",
+  cves: (f.cve_ids ?? []).join(", "),
   evidence: f.evidence,
   businessImpact: f.business_impact,
   remediation: f.remediation,
 });
 /** What the API takes: empty choices as null, and the host only when creating. */
-const bodyOf = ({ host: _host, ...d }: FindingDraft) => ({ ...d, area: d.area || null, cvssVector: d.cvssVector.trim() || null });
+const bodyOf = ({ host: _host, ...d }: FindingDraft) => ({ ...d, area: d.area || null, cvssVector: d.cvssVector.trim() || null, cves: parseCveIds(d.cves).ids });
+const cvesProblem = (typed: string): string | null => {
+  const { ids, bad } = parseCveIds(typed);
+  if (bad.length > 0) return `"${bad[0]}" isn't a CVE id. One looks like CVE-2026-12345.`;
+  return ids.length > MAX_FINDING_CVES ? `${MAX_FINDING_CVES} at most.` : null;
+};
 
 function FindingFields({ id, value, onChange, disabled }: { id: string; value: FindingDraft; onChange: (v: FindingDraft) => void; disabled: boolean }) {
   const scored = value.cvssVector.trim() ? scoreCvss(value.cvssVector) : null;
@@ -215,6 +223,13 @@ function FindingFields({ id, value, onChange, disabled }: { id: string; value: F
           <Label htmlFor={`${id}-cvss`}>CVSS vector, 3.1 or 4.0 (optional)</Label>
           <Input id={`${id}-cvss`} className="font-mono text-xs" value={value.cvssVector} disabled={disabled} aria-invalid={value.cvssVector.trim() !== "" && !scored} placeholder="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N" onChange={(e) => set({ cvssVector: e.target.value })} />
           {value.cvssVector.trim() !== "" && <p className={cn("text-xs", scored ? "text-cybermuted" : "text-danger")}>{scored ? `CVSS ${scored.version} base score ${scored.score.toFixed(1)} (${scored.rating})` : "Not a complete CVSS 3.1 or 4.0 base vector."}</p>}
+        </div>
+        <div className="w-full max-w-md space-y-1">
+          <Label htmlFor={`${id}-cves`}>CVE ids, if it has any (optional)</Label>
+          <Input id={`${id}-cves`} className="font-mono text-xs" value={value.cves} disabled={disabled} aria-invalid={cvesProblem(value.cves) !== null} aria-describedby={`${id}-cves-note`} placeholder="CVE-2026-12345, CVE-2026-23456" onChange={(e) => set({ cves: e.target.value })} />
+          <p id={`${id}-cves-note`} className={cn("text-xs", cvesProblem(value.cves) ? "text-danger" : "text-cybermuted")}>
+            {cvesProblem(value.cves) ?? "Links it to Threat Watch, and goes in the report."}
+          </p>
         </div>
       </div>
       {area("evidence", "Evidence (what was seen, never working attack steps or real passwords)", 4000)}
@@ -264,8 +279,9 @@ type LibraryProps = { engagementId: string; library: Library | null; /** The lib
 
 function FindingsPanel({ findings, hosts, disabled, act, ...lib }: { findings: Finding[]; hosts: string[]; disabled: boolean; act: Act } & LibraryProps) {
   const [importing, setImporting] = useState(false);
+  const [leads, setLeads] = useState(false);
   const [adding, setAdding] = useState<FindingDraft | null>(null);
-  const valid = (d: FindingDraft) => d.title.trim() !== "" && (d.cvssVector.trim() === "" || scoreCvss(d.cvssVector) !== null);
+  const valid = (d: FindingDraft) => d.title.trim() !== "" && (d.cvssVector.trim() === "" || scoreCvss(d.cvssVector) !== null) && cvesProblem(d.cves) === null;
   return (
     <Panel id={REPORT_ANCHORS.findings} title="Findings" hint={lib.tester ? "Add what you find as a draft. An admin checks each one, and the customer sees it once it is confirmed. You can't change it after that. If it's urgent, call us as well." : "Drafts are only for us. Confirming a finding shows it to the customer straight away, and it goes at the top of the report."}>
       <div className="flex flex-wrap gap-2">
@@ -275,6 +291,9 @@ function FindingsPanel({ findings, hosts, disabled, act, ...lib }: { findings: F
         <Button variant="secondary" disabled={disabled} aria-expanded={importing} onClick={() => setImporting(!importing)}>
           Bring in another tool&apos;s results
         </Button>
+        <Button variant="secondary" aria-expanded={leads} onClick={() => setLeads(!leads)}>
+          What Threat Watch knows
+        </Button>
         {!adding && (
           <Button variant="secondary" disabled={disabled} onClick={() => setAdding(EMPTY)}>
             Add a finding by hand
@@ -282,6 +301,7 @@ function FindingsPanel({ findings, hosts, disabled, act, ...lib }: { findings: F
         )}
       </div>
       {importing && <ImportResults hosts={hosts} listed={findings} disabled={disabled} act={act} />}
+      {leads && <ThreatLeads engagementId={lib.engagementId} token={lib.token} disabled={disabled} onAdd={(finding) => act("add_finding", { finding }, "Draft finding added. Check it before confirming.")} />}
       {lib.tester && lib.library ? null : lib.library ? <LibraryList entries={lib.library.entries} disabled={lib.busy} act={lib.libraryAct} /> : <p className="text-sm text-cybermuted">The finding library couldn&apos;t be loaded. Reload to try again.</p>}
       {adding && (
         <div className="space-y-3 rounded-md border border-cyberborder p-3">
@@ -312,7 +332,7 @@ function FindingRow({ finding: f, hosts, disabled, valid, act, engagementId, lib
   const fixed = f.status === "withdrawn";
   const locked = tester && f.status !== "draft";
   const tool = toolOf(f.check_id);
-  const { host: _host, evidence: _evidence, ...wording } = draft;
+  const { host: _host, evidence: _evidence, cves: _cves, ...wording } = draft;
   const changed = JSON.stringify(draft) !== JSON.stringify(draftOf(f));
   const edit = (extra: Record<string, unknown>, done: string) => void act("edit_finding", { findingId: f.id, ...(changed ? { changes: bodyOf(draft) } : {}), ...extra }, done);
   return (

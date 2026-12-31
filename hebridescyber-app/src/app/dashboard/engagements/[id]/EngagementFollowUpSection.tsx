@@ -129,6 +129,7 @@ function RetestCard({ data, send }: { data: Retests; send: Send }) {
               {(r.status === "done" || r.status === "declined") && r.answer && <p className="mt-2 whitespace-pre-line text-xs">{r.answer}</p>}
               {r.status === "requested" && (
                 <div className="mt-2 space-y-2">
+                  <p>{r.planned_for ? `We plan to test on ${day(r.planned_for)}.` : "We'll set a date and tell you."}</p>
                   <p className="text-xs text-cybermuted">
                     {r.authorised_by_name} ({r.authorised_by_role}) gave permission until {day(r.authorised_until)}.
                   </p>

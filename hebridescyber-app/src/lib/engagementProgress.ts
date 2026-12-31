@@ -7,6 +7,7 @@
 // columns and never includes a draft finding, a log entry not yet shared, or who
 // on our side did what.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cveIdsIn } from "./cveIds";
 import { isMissingSchemaError } from "./dbErrors";
 import { withTestCounts } from "./engagementChecklist";
 import { loadChecklist } from "./engagementChecklistStore";
@@ -15,6 +16,7 @@ import { summariseDefence, type DefenceResponse, type DefenceSummary } from "./e
 import { loadScreenshots, type Screenshot } from "./engagementScreenshots";
 import { MAX_REPORT_ITEMS, draftReportItems, loadEngagementFindings, loadEngagementScans, type DraftEngagementItem } from "./engagementReports";
 import type { EngagementRow } from "./engagements";
+import { loadFindingThreats, type FindingThreat } from "./engagementThreats";
 import type { FindingSeverity } from "./findingsView";
 import { normaliseScopeHost } from "./exploitability/scope/scopeGuard";
 import type { EngagementState } from "./exploitability/types";
@@ -69,6 +71,8 @@ export type LiveFinding = {
   business_impact: string;
   remediation: string;
   attack_refs: Array<{ id: string; name: string }>;
+  /** What ties it to Threat Watch (migration 196, engagementThreats.ts). */
+  cve_ids: string[];
   status: "draft" | "confirmed" | "withdrawn";
   withdrawn_reason: string | null;
   scan_id: string | null;
@@ -97,7 +101,7 @@ export type ActivityEntry = {
   responded_at: string | null;
 };
 
-const FINDING_COLUMNS = "id, source, host, check_id, area, severity, cvss_vector, title, evidence, business_impact, remediation, attack_refs, status, withdrawn_reason, scan_id, found_at, confirmed_at, updated_at, evidence_sha256, evidence_shown_sha256, evidence_changed_at";
+const FINDING_COLUMNS = "id, source, host, check_id, area, severity, cvss_vector, title, evidence, business_impact, remediation, attack_refs, cve_ids, status, withdrawn_reason, scan_id, found_at, confirmed_at, updated_at, evidence_sha256, evidence_shown_sha256, evidence_changed_at";
 const ACTIVITY_COLUMNS = "id, host, area, kind, description, source_ip, started_at, ended_at, shared_at, response, noticed_at, response_note, responded_at";
 const SEVERITY_ORDER: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 
@@ -204,6 +208,7 @@ export async function importScanFindings(admin: SupabaseClient, engagement: Enga
         evidence: i.evidence,
         remediation: i.remediation,
         attack_refs: i.attack_refs,
+        cve_ids: cveIdsIn(i.check_id, i.title, i.evidence),
         scan_id: i.scan_id,
         found_at: i.found_at,
         created_by: actorId,
@@ -255,6 +260,7 @@ export async function importToolFindings(admin: SupabaseClient, engagement: Enga
         title: hideSecrets(i.title).slice(0, 300),
         evidence: hideSecrets(i.evidence).slice(0, 4000),
         remediation: hideSecrets(i.remediation).slice(0, 6000),
+        cve_ids: cveIdsIn(i.checkId, i.title, i.evidence),
         created_by: actorId,
       })),
       { onConflict: "engagement_id,host,check_id", ignoreDuplicates: true },
@@ -301,22 +307,24 @@ export async function importScanActivity(admin: SupabaseClient, engagement: Enga
   return { ok: true, data: { added: data?.length ?? 0, leftOut } };
 }
 
-export type CustomerFinding = Omit<LiveFinding, "source" | "scan_id" | "check_id"> & { screenshots: Screenshot[] };
+export type CustomerFinding = Omit<LiveFinding, "source" | "scan_id" | "check_id"> & { screenshots: Screenshot[]; /** The Threat Watch threats it belongs with. Null when they couldn't be read. */ threats: FindingThreat[] | null };
 export type CustomerProgress = { coverage: CoverageEntry[]; findings: CustomerFinding[]; activity: ActivityEntry[]; defence: DefenceSummary };
 
 /** Everything the customer may see about the test so far. A failed read is a failure, never an empty list. */
-export async function loadCustomerProgress(admin: SupabaseClient, engagementId: string): Promise<Loaded<CustomerProgress>> {
+export async function loadCustomerProgress(admin: SupabaseClient, { id: engagementId, owner }: Pick<EngagementRow, "id" | "owner">): Promise<Loaded<CustomerProgress>> {
   const [coverage, findings, activity, shots] = await Promise.all([loadCoverageWithTests(admin, engagementId), loadLiveFindings(admin, engagementId, "customer"), loadActivity(admin, engagementId, "customer"), loadScreenshots(admin, engagementId)]);
   if (!coverage.ok) return coverage;
   if (!findings.ok) return findings;
   if (!activity.ok) return activity;
   if (!shots.ok) return shots;
+  const threats = await loadFindingThreats(admin, owner, findings.data.filter((f) => f.status === "confirmed"));
+  if (!threats.ok) console.error("[engagement-progress] the threats behind the findings couldn't be read:", threats.error.message);
   return {
     ok: true,
     data: {
       // The analyst's working note stays ours until the area is ruled out, when it is the reason why.
       coverage: coverage.data.map((c) => (c.status === "not_applicable" ? c : { ...c, note: "" })),
-      findings: findings.data.map((f) => customerFinding(f, shots.data.get(f.id) ?? [])),
+      findings: findings.data.map((f) => customerFinding(f, shots.data.get(f.id) ?? [], threats.ok ? (threats.data.get(f.id) ?? []) : null)),
       activity: activity.data,
       defence: summariseDefence(activity.data),
     },
@@ -324,9 +332,9 @@ export async function loadCustomerProgress(admin: SupabaseClient, engagementId: 
 }
 
 /** A withdrawn finding keeps its title and the reason, not the detail we no longer stand behind. */
-function customerFinding(f: LiveFinding, screenshots: Screenshot[]): CustomerFinding {
+function customerFinding(f: LiveFinding, screenshots: Screenshot[], threats: FindingThreat[] | null): CustomerFinding {
   const { source: _source, scan_id: _scan, check_id: _check, ...shown } = f;
-  return f.status === "withdrawn" ? { ...shown, evidence: "", business_impact: "", remediation: "", cvss_vector: null, attack_refs: [], screenshots: [] } : { ...shown, screenshots };
+  return f.status === "withdrawn" ? { ...shown, evidence: "", business_impact: "", remediation: "", cvss_vector: null, attack_refs: [], cve_ids: [], screenshots: [], threats: [] } : { ...shown, screenshots, threats };
 }
 
 /**

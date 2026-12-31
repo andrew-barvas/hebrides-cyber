@@ -113,6 +113,21 @@ describe("renderEngagementBoardReportHtml", () => {
 });
 
 describe("renderEngagementReportHtml", () => {
+  it("says how we tested and what the report can't tell you, and points at the areas only when they are listed", () => {
+    const html = renderEngagementReportHtml(input());
+    expect(html).toContain("How we tested, and the limits");
+    expect(html).toContain("No test finds everything.");
+    expect(html).not.toContain("is listed above");
+    expect(renderEngagementReportHtml(input({ coverage: fullCoverage([]) }))).toContain("is listed above");
+  });
+
+  it("counts only a finding that is gone as fixed", () => {
+    const html = renderEngagementReportHtml(input({ items: [item({ retest_status: "fixed" }), item({ retest_status: "partly_fixed" }), item({ retest_status: "could_not_retest" })] }));
+    expect(html).toContain("1 of 3 findings confirmed fixed on retest.");
+    expect(html).toContain("Retest: Partly fixed");
+    expect(html).toContain(`Retest: ${escapeHtml("Couldn't be tested again")}`);
+  });
+
   it("escapes markup in every analyst and finding field", () => {
     const html = renderEngagementReportHtml(
       input({

@@ -46,7 +46,7 @@ const admin = {
 const TARGET = "https://shop.example.com/";
 const job = { id: "job-1", owner: "owner-1", target_url: TARGET };
 const allowed = async () => ({ allowed: true as const, engagementId: "eng-1" });
-const engagement = { id: "eng-1", owner: "owner-1", state: "in_window", windowStart: "2020-01-01T00:00:00Z", windowEnd: "2099-01-01T00:00:00Z", expiresAt: "2099-01-01T00:00:00Z", testingWindows: [], scanProfile: "offensive" } as const;
+const engagement = { id: "eng-1", owner: "owner-1", state: "in_window", windowStart: "2020-01-01T00:00:00Z", windowEnd: "2099-01-01T00:00:00Z", expiresAt: "2099-01-01T00:00:00Z", testingWindows: [], paused: false, scanProfile: "offensive" } as const;
 const signed = { revoked_at: null, expires_at: null, engagement_id: "eng-1" };
 const scope = (hosts: [string, boolean][], over: Partial<EngagementScopeFacts> = {}): EngagementScopeFacts => ({ lookupFailed: false, engagement, scopeHosts: hosts.map(([host, included]) => ({ host, included })), domainVerified: true, authorization: signed, ...over });
 const inRun = <T>(run: () => Promise<T>, engagementId: string | null = "eng-1") => runOffensiveScan(admin, job, "scan-1", engagementId, run, { check: engagementId ? allowed : async () => ({ allowed: true, engagementId: null }) });

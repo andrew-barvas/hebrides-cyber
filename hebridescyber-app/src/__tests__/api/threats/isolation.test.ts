@@ -49,6 +49,7 @@ const CASES: Case[] = [
   { route: "exposures/[id]/index", method: "PATCH", query: exposure, body: { status: "in_progress" }, foreign: 404 },
   { route: "exposures/[id]/checklist", method: "PUT", query: exposure, body: { position: 0, done: true }, foreign: 404 },
   { route: "exposures/[id]/mitigations", method: "POST", query: exposure, body: { description: "Blocked at the firewall" }, foreign: 404 },
+  { route: "exposures/[id]/notes", method: "POST", query: exposure, body: { body: "Checked with the host" }, foreign: 404 },
   { route: "exposures/[id]/recheck", method: "POST", query: exposure, foreign: 404 },
   { route: "exposures/[id]/risk", method: "POST", query: exposure, body: { action: "approve" }, foreign: 404 },
   { route: "exposures/[id]/ticket", method: "POST", query: exposure, foreign: 404 },

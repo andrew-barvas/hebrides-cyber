@@ -20,6 +20,7 @@
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { runThreatAlerts } from "../lib/threatWatch/alerts";
 import { runChangeAlerts } from "../lib/threatWatch/changeAlerts";
+import { runDeadlineReminders } from "../lib/threatWatch/deadlines";
 import { recheckSoftwareLists } from "../lib/softwareLists";
 import { runWebhookDeliveries } from "../lib/threatWatch/deliveries";
 import { runThreatWatch } from "../lib/threatWatch/runner";
@@ -87,6 +88,11 @@ async function main() {
     console.log(changed.skipped ? `Threat change alerts: skipped (${changed.skipped}).` : `Threat change alerts: ${changed.changes} recent change(s), ${changed.messagesSent} message(s) sent, ${changed.gaveUp} given up.`);
     for (const e of changed.errors) console.error(`  - change alerts: ${forPublicLog(e)}`);
     sweepErrors += changed.errors.length;
+    // Fix deadlines that are close or missed, and accepted risks about to end.
+    const deadlines = await runDeadlineReminders(supabase);
+    console.log(deadlines.skipped ? `Deadline messages: skipped (${deadlines.skipped}).` : `Deadline messages: ${deadlines.due} due to be told, ${deadlines.messagesSent} message(s) sent.`);
+    for (const e of deadlines.errors) console.error(`  - deadlines: ${forPublicLog(e)}`);
+    sweepErrors += deadlines.errors.length;
     const deliveries = await runWebhookDeliveries(supabase, { worker: `threat-watch-${process.env.GITHUB_RUN_ID ?? "local"}` });
     if (!deliveries.skipped) console.log(`Webhook deliveries: ${deliveries.claimed} claimed, ${deliveries.succeeded} delivered, ${deliveries.retrying} to retry, ${deliveries.dead} given up.`);
     for (const e of deliveries.errors) console.error(`  - webhooks: ${forPublicLog(e)}`);

@@ -3,6 +3,7 @@
 // contract, or any other engagement. Built from named fields, so a column added
 // to engagements later doesn't reach a tester by itself.
 import type { Assignment } from "./engagementStaff";
+import { pausesOn, type Pause } from "./engagementPauseRules";
 import { testingAllowedNow } from "./engagementStatus";
 import type { EngagementContact, EngagementRow, EngagementView } from "./engagements";
 
@@ -14,6 +15,8 @@ export type TesterView = {
   scope: Array<{ host: string; included: boolean; takenOutAt: string | null }>;
   contacts: Array<Pick<EngagementContact, "kind" | "name" | "role" | "email" | "phone">>;
   testingWindows: Array<{ starts_at: string; ends_at: string }>;
+  /** Whose pause is in force, since when and why. */
+  pauses: Pause[];
   /** Why nothing may be tested at this moment, or null when it may. */
   notNow: string | null;
 };
@@ -31,6 +34,7 @@ export function testerView(view: EngagementView, a: Assignment, now = new Date()
     scope: view.scope.map(({ host, included, takenOut }) => ({ host, included, takenOutAt: takenOut?.at ?? null })),
     contacts: view.contacts.filter((c) => c.kind !== "authoriser").map(({ kind, name, role, email, phone }) => ({ kind, name, role, email, phone })),
     testingWindows: view.testingWindows.map(({ starts_at, ends_at }) => ({ starts_at, ends_at })),
+    pauses: pausesOn(view.engagement),
     notNow: !allowed.allowed ? allowed.why : view.engagement.state !== "in_window" ? "Testing hasn't been opened yet" : null,
   };
 }
