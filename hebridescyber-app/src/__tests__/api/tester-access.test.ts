@@ -51,7 +51,7 @@ beforeEach(() => {
     {
       users: [{ id: TESTER, email: "tess@example.test", is_admin: false }, { id: ADMIN, email: "ada@example.test", is_admin: true }, { id: OWNER, email: "cara@customer.test", is_admin: false }],
       engagements: [engagement(MINE), engagement(OTHER)],
-      engagement_scope_hosts: [MINE, OTHER].map((e) => ({ engagement_id: e, host: "a.example", included: true, removed_at: null })),
+      engagement_scope_hosts: [MINE, OTHER].map((e) => ({ id: `scope-${e}`, engagement_id: e, host: "a.example", included: true, removed_at: null })),
       engagement_contacts: [{ id: "k1", engagement_id: MINE, kind: "authoriser", name: "Cara Signer" }, { id: "k2", engagement_id: MINE, kind: "emergency", name: "Night Desk", phone: "01851 000000" }],
       engagement_testing_windows: [],
       engagement_findings: [finding(DRAFT, MINE, "draft"), finding(CONFIRMED, MINE, "confirmed"), finding(THEIRS, OTHER, "draft")],
@@ -99,7 +99,7 @@ const reads = (engagementId = MINE) => call(TESTER, "GET", PROGRESS, undefined, 
 describe("everything not listed is refused", () => {
   const names = Object.keys(routes).map((f) => f.replace("../../pages/api/", "").replace(/\.ts$/, ""));
   const shut = names.filter((n) => n.startsWith("admin/") || n.startsWith("engagements/"));
-  const OPEN = new Set([...Object.keys(TESTER_MAY).map((r) => `admin/${r}`), "admin/finding-library", "engagements/[id]/abort"]);
+  const OPEN = new Set([...Object.keys(TESTER_MAY).map((r) => `admin/${r}`), "admin/finding-library", "engagements/[id]/abort", "engagements/[id]/pause"]);
 
   it("finds the routes", () => {
     expect(shut.length).toBeGreaterThan(55);
@@ -134,6 +134,34 @@ describe("everything not listed is refused", () => {
     expect((await call(TESTER, "POST", "admin/finding-library", { action: "delete", id: id(1, "7") })).status).toBe(403);
     live().removed_at = soon(0);
     expect((await call(TESTER, "GET", "admin/finding-library")).status).toBe(403);
+  });
+});
+
+describe("what Threat Watch knows", () => {
+  const leads = (engagementId = MINE) => call(TESTER, "GET", "admin/engagement-threats", undefined, { engagementId });
+  beforeEach(() => {
+    vi.stubEnv("THREAT_WATCH_ENABLED", "true");
+    Object.assign(db.tables, { threat_assets: [], threat_exposures: [] });
+  });
+
+  it("is for their own engagement, and the reading goes on the record", async () => {
+    expect(await leads()).toMatchObject({ status: 200, json: { leads: [] } });
+    expect(db.tables.audit_logs).toHaveLength(1);
+    expect((await leads(OTHER)).status).toBe(403);
+    live().removed_at = soon(0);
+    expect((await leads()).status).toBe(403);
+  });
+
+  it("isn't an empty list when it can't be read, and never the database's own words", async () => {
+    db.failing.threat_assets = { message: "secret detail" };
+    const got = await leads();
+    expect(got.status).toBe(500);
+    expect(got.raw).not.toContain("secret detail");
+  });
+
+  it("is closed while Threat Watch is off", async () => {
+    vi.stubEnv("THREAT_WATCH_ENABLED", "false");
+    expect((await leads()).status).toBe(503);
   });
 });
 
@@ -338,6 +366,18 @@ it("can stop the test they are on, and we are told", async () => {
   expect((await call(TESTER, "POST", "engagements/[id]/abort", { reason: "The site went down" }, { id: MINE })).status).toBe(200);
   expect(h.notifyTeam).toHaveBeenCalledWith("ENG-1", expect.stringContaining("A tester stopped testing"));
   expect(db.tables.audit_logs.find((a) => a.action === "engagement.aborted")).toMatchObject({ actor: TESTER });
+});
+
+it("can pause the test they are on, which tells us, but not restart it", async () => {
+  expect((await call(TESTER, "POST", "engagements/[id]/pause", {}, { id: OTHER })).status).toBe(404);
+  expect((await call(TESTER, "POST", "engagements/[id]/pause", { reason: "The site is slow" }, { id: MINE })).status).toBe(200);
+  expect(db.tables.engagements[0]).toMatchObject({ team_pause_reason: "The site is slow", state: "in_window" });
+  expect(db.tables.engagements[0].customer_paused_at ?? null).toBeNull();
+  expect(h.notifyTeam).toHaveBeenCalledWith("ENG-1", expect.stringContaining("A tester paused testing"));
+  const view = await call(TESTER, "GET", "testing/[id]", undefined, { id: MINE });
+  expect(view.json).toMatchObject({ notNow: "Testing is paused", pauses: [{ by: "team", reason: "The site is slow" }] });
+  expect((await call(TESTER, "DELETE", "engagements/[id]/pause", undefined, { id: MINE })).status).toBe(403);
+  expect(db.tables.engagements[0].team_paused_at).toBeTruthy();
 });
 
 describe("assigning", () => {

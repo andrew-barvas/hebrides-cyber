@@ -1698,6 +1698,10 @@ can change things (`403` otherwise).
   the next Threat Watch run asks for a recheck (same limits as below); the
   exposure stays open until the recheck shows it fixed. Audited as
   `threat_ticket.created`, `threat_ticket.resolved` and `threat_ticket.closed`.
+- `POST /api/threats/exposures/{id}/notes { body }` returns `201 { id }`, and
+  `DELETE { id }` removes one you wrote yourself. 2,000 characters at most.
+  `GET /api/threats/exposures/{id}` lists them. A note changes nothing else: not
+  the status, the deadline or the verdict.
 - `PUT /api/threats/exposures/{id}/checklist { position, done }` returns
   `{ checklist }`. `409` when the asset was never Exposed.
 - `POST /api/threats/exposures/{id}/recheck` returns `202 { recheck, message }`:
@@ -1924,6 +1928,16 @@ while the board is paused, and 600 requests an hour per account (`429` with
   without the systems, evidence or fixes. Left out or `full` gives the full
   report; anything else is `400`. Admins preview either with
   `GET /api/admin/engagement-report-pdf?id=&version=`.
+- `POST /api/engagements/{id}/pause { reason? }` holds a test, and `DELETE` lifts
+  the caller's own side's pause. The account's owner, an admin or an assigned
+  tester can pause; a tester can't restart. Signed-in sessions only. Restarting
+  extends nothing and authorises nothing.
+- `POST /api/admin/engagement-retests { action: "plan", retestId, plannedFor }`
+  sets the date of a waiting retest, or clears it with `null`. It must be in the
+  future and inside the customer's permission (`400`), and the retest must still
+  be waiting (`409`). The customer is told.
+- `GET /api/admin/engagement-threats?engagementId=` → `{ leads }`: what Threat
+  Watch has open on the systems in scope. Admins and assigned testers. Reads only.
 - `GET /api/engagements/{id}/report-docx?version=board` → the same report as a
   Word file, with the same access rules and versions as the PDF. It says it is a
   copy that can be edited.

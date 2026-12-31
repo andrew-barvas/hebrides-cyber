@@ -317,6 +317,11 @@ during them:
   client each is for, see each client's count on the Clients page, and download
   a client's lists when you hand them over. Auditors and members never see a list
   kept for a client.
+- **Threat Watch deadlines and notes** — we tell you three days before a fix
+  deadline, when one is missed, and a week before a risk you accepted ends. Your
+  team can write notes on each affected system, and only the person who wrote one
+  can delete it. Reports give each threat's CVEs, how sure we are and why, and
+  say what the check can't tell you.
 - **DMARC aggregate (RUA) reports** (E-66) — the half of the retired NCSC Mail
   Check a DNS lookup can't give you. A DNS check only tells you a DMARC record
   exists and its policy; the daily aggregate reports mailbox providers send to

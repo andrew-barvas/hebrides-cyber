@@ -16,7 +16,7 @@ const SELECT = "mt-1 block h-10 w-full rounded-md border border-cyberborder bg-c
 /** `finding_id`: which finding it is about. `about_gone`: one that is no longer on the list. */
 type Shown = EngagementMessage & { finding_id?: string | null; about_gone?: boolean };
 type Data = { messages: Shown[]; findings?: Array<{ id: string; title: string; host: string }> | null; alerts: AlertRecord[]; chatAlerts: boolean; closed: boolean };
-const EVENT_LABEL: Record<EngagementEvent, string> = { testing_started: "Testing started", stopped: "Testing stopped", critical_finding: "Critical finding confirmed", report_published: "Report ready" };
+const EVENT_LABEL: Record<EngagementEvent, string> = { testing_started: "Testing started", stopped: "Testing stopped", paused: "Testing paused", restarted: "Testing restarted", critical_finding: "Critical finding confirmed", report_published: "Report ready" };
 const CHANNEL: Record<string, string> = { email: "email", slack: "Slack", teams: "Teams" };
 
 export function MessageThread({ engagementId, accessToken, asTeam = false }: { engagementId: string; accessToken: string; asTeam?: boolean }) {
