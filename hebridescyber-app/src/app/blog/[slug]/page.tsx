@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { marked } from "marked";
 import DOMPurify from "isomorphic-dompurify";
+import { originLine } from "@/lib/postOrigin";
 import { supabase } from "@/lib/supabaseClient";
 
 export const revalidate = 3600;
@@ -30,6 +31,9 @@ type Post = {
   tags: string[];
   meta_description: string | null;
   og_image: string | null;
+  made_by: string | null;
+  correction: string | null;
+  corrected_at: string | null;
 };
 
 type Props = { params: Promise<{ slug: string }> };
@@ -69,6 +73,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
+const longDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+
 function readingTime(text: string): number {
   const words = text.trim().split(/\s+/).length;
   return Math.max(1, Math.round(words / 200));
@@ -81,7 +87,7 @@ export default async function BlogPostPage({ params }: Props) {
   try {
     const { data } = await supabase
       .from("blog_posts")
-      .select("slug, title, body, excerpt, published_at, cover_image_url, tags, meta_description, og_image")
+      .select("slug, title, body, excerpt, published_at, cover_image_url, tags, meta_description, og_image, made_by, correction, corrected_at")
       .eq("slug", slug)
       .eq("status", "published")
       .maybeSingle();
@@ -106,6 +112,7 @@ export default async function BlogPostPage({ params }: Props) {
   // should have to trust.
   const html = DOMPurify.sanitize(marked.parse(post.body, { async: false }) as string);
   const mins = readingTime(post.body);
+  const origin = originLine(post);
 
   return (
     <div className="bg-slatelight dark:bg-cyberbg min-h-screen">
@@ -141,15 +148,27 @@ export default async function BlogPostPage({ params }: Props) {
 
           <div className="mt-4 flex flex-wrap items-center gap-3 font-mono text-xs text-slatedark/70 dark:text-cybertext/60">
             <span>
-              {new Date(post.published_at).toLocaleDateString("en-GB", {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              })}
+              {longDate(post.published_at)}
             </span>
             <span className="text-slatedark/30 dark:text-cybermuted">·</span>
             <span>{mins} min read</span>
           </div>
+
+          {origin && (
+            <p className="mt-3 text-xs text-slatedark/70 dark:text-cybertext/60">
+              {origin}{" "}
+              <Link href="/how-we-write" className="text-atlantic underline hover:no-underline dark:text-neon">
+                How we write our posts
+              </Link>
+            </p>
+          )}
+
+          {post.correction && post.corrected_at && (
+            <aside aria-label="Correction" className="mt-5 rounded-lg border border-slate-300 p-4 text-sm leading-relaxed text-slatedark dark:border-cyberborder dark:text-cybertext">
+              <p className="font-semibold">Corrected on {longDate(post.corrected_at)}</p>
+              <p className="mt-1 whitespace-pre-line">{post.correction}</p>
+            </aside>
+          )}
 
           {post.excerpt && (
             <p className="mt-5 text-base leading-relaxed text-slatedark/70 dark:text-cybertext/60">

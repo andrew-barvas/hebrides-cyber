@@ -357,7 +357,10 @@ erDiagram
     }
     blog_posts {
         text status "draft|published|scheduled"
-        text meta_description "collected, NOT persisted - CMS bug"
+        text meta_description
+        text made_by "template|ai; null when a person wrote it, or from before migration 191"
+        text correction "shown at the top of the post"
+        timestamptz corrected_at "set exactly when correction is"
     }
 ```
 

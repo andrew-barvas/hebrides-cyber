@@ -133,6 +133,8 @@ export async function saveGuardedBlogPost(
   const { error } = await db.from("blog_posts").upsert(
     {
       ...row,
+      // Shown on the post (postOrigin.ts).
+      made_by: aiWritten ? "ai" : "template",
       // Both status and published_at are needed to be publicly visible
       // (migration 002's RLS policy: status = 'published' and published_at
       // is not null). A held post gets neither.
