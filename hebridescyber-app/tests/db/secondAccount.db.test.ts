@@ -194,6 +194,8 @@ const CASES: Case[] = [
   c("threat-searches/[id]", "DELETE", "search"),
   c("findings/views/[id]", "PATCH", "findingView", () => ({ name: "Renamed" })),
   c("findings/views/[id]", "DELETE", "findingView"),
+  c("asset-register/views/[id]", "PATCH", "assetView", () => ({ name: "Renamed" })),
+  c("asset-register/views/[id]", "DELETE", "assetView"),
   c("threats/tags/[id]", "DELETE", "tag"),
   c("trust-documents/requests/[id]", "POST", "docRequest", () => ({ decision: "decline" })),
   c("trust-documents/[id]", "PATCH", "document", () => ({ title: "Renamed" })),
@@ -234,6 +236,10 @@ const ID_ELSEWHERE: Case[] = [
   account("findings/assign"),
   account("findings/board"),
   account("findings/comments", { host: HOST, checkId: FINDING.checkId }),
+  account("findings/files", { host: HOST, checkId: FINDING.checkId }),
+  // The owner gets past the check, then stops: there is no file store here.
+  ask("findings/files", (i) => ({ id: i.file, account: ANN }), { owner: 500 }),
+  ask("findings/files", (i) => ({ id: i.file }), { owner: 500 }),
   account("findings/history", { host: HOST, checkId: FINDING.checkId }),
   account("findings/index"),
   account("pulse"),
@@ -274,6 +280,7 @@ const ID_ELSEWHERE: Case[] = [
   send("account/record-login", "POST", (i) => ({ monitoredTargetId: i.target, loginUrl: "http://127.0.0.1/", username: "a", password: "not-a-real-secret", acknowledged: true }), { owner: 503 }),
   send("account/offensive-authorization", "POST", (i) => ({ targetUrl: "https://both.test", acknowledge: true, expiresAt: at(3), engagementId: i.engagement }), { owner: 409 }),
   account("asset-register/bulk"),
+  account("asset-register/views/index"),
   { route: "asset-register/bulk", method: "POST", query: () => ({ account: ANN }), body: (i) => ({ ids: [i.asset], edit: { environment: "test" } }) },
   { route: "asset-register/import", method: "POST", query: () => ({ account: ANN }), body: () => ({ rows: [{ line: 2, name: HOST, kind: "", your_name: "Renamed", owner: "", criticality: "", environment: "", notes: "", model: "", version: "", quantity: "" }] }) },
   send("asset-register/site", "PUT", (i) => ({ monitoredTargetId: i.target, criticality: "high", environment: null })),
@@ -286,6 +293,9 @@ const ID_ELSEWHERE: Case[] = [
   send("findings/assign", "PUT", () => ({ items: [{ targetHost: HOST, ...FINDING }], assigneeId: CARL }), { refusals: [400] }),
   { route: "findings/comments", method: "DELETE", query: (i) => ({ id: i.comment, account: ANN }) },
   { route: "findings/comments", method: "DELETE", query: (i) => ({ id: i.comment2 }) },
+  send("findings/files", "POST", () => ({ targetHost: HOST, ...FINDING, name: "a.txt", dataUrl: "data:text/plain;base64,YQ==", account: ANN }), { owner: 500 }),
+  { route: "findings/files", method: "DELETE", query: (i) => ({ id: i.file, account: ANN }), owner: 500 },
+  { route: "findings/files", method: "DELETE", query: (i) => ({ id: i.file }), owner: 500 },
   send("fix-plans/index", "POST", (i) => ({ scanId: i.scan, checkIds: [FINDING.checkId] })),
   send("generate-fix-pr", "POST", (i) => ({ scanId: i.scan, githubRepo: "example/site" }), { owner: 502 }),
   send("run-scan", "POST", (i) => ({ targetUrl: `https://${HOST}`, scanId: i.scan })),
@@ -428,6 +438,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     ids.search = await seed("threat_searches", { owner, query: "?q=exchange" });
     ids.view = await seed("saved_views", { owner, created_by: ANN, name: "Ann's view", scope: "threat_exposures", sort: "priority" });
     ids.findingView = await seed("saved_views", { owner, created_by: ANN, name: "Ann's findings", scope: "findings", sort: "severity" });
+    ids.assetView = await seed("saved_views", { owner, created_by: ANN, name: "Ann's assets", scope: "assets", sort: "name" });
 
     ids.kit = await seed("kit_items", { owner, other_name: "Router", label: HOST });
     ids.kitAlert = await seed("emerging_threat_alerts", { owner, target_host: HOST, cve_id: "CVE-2026-1", confidence: "affected", product: "Router", kit_item_id: ids.kit });
@@ -451,6 +462,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     ids.discovered = await seed("asset_inventory", { owner, target_url: `https://${HOST}`, hostname: `old.${HOST}`, kind: "subdomain", review_state: "candidate" });
     ids.comment = await seed("finding_comments", { owner, target_host: HOST, check_id: FINDING.checkId, author: ANN, body: HOST });
     ids.comment2 = await seed("finding_comments", { owner, target_host: HOST, check_id: FINDING.checkId, author: ANN, body: HOST });
+    ids.file = await seed("finding_files", { owner, target_host: HOST, check_id: FINDING.checkId, added_by: ANN, name: `${HOST}.txt`, content_type: "text/plain; charset=utf-8", size_bytes: 1, sha256: "a".repeat(64), object_key: "file-k", key_sealed: "enc:v1:a:b:c" });
     ids.webhook = await seed("webhooks", { owner, url: `https://${HOST}/hook`, events });
     ids.delivery = await seed("webhook_deliveries", { owner, webhook_id: ids.webhook, event_id: "evt_annsdelivery", event_type: "scan.completed", status: "dead", payload: { host: HOST } });
     ids.key = await seed("api_keys", { owner, name: HOST });

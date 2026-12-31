@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canDetectFromResults } from "../findingLifecycle";
-import { checkApiSignedIn, specBaseUrl } from "./apiSignedIn";
+import { checkApiSignedIn } from "./apiSignedIn";
+import { specBaseUrl } from "./apiSpec";
 
 const SITE = "https://api.example.com";
 const KEY = { type: "header" as const, name: "Authorization", value: "Bearer good" };

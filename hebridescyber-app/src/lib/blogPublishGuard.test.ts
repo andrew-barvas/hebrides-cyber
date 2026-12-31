@@ -137,7 +137,7 @@ describe("saveGuardedBlogPost", () => {
     const { db, upserts } = fakeDb([{ data: [{ domain: CUSTOMER }], error: null }]);
     const result = await saveGuardedBlogPost(db, post(), "2026-12-18T07:00:00.000Z", "daily brief", send);
     expect(result).toMatchObject({ ok: true, published: true });
-    expect(upserts[0]).toMatchObject({ slug: "cyber-brief-2026-12-18", status: "published", published_at: "2026-12-18T07:00:00.000Z" });
+    expect(upserts[0]).toMatchObject({ made_by: "template", slug: "cyber-brief-2026-12-18", status: "published", published_at: "2026-12-18T07:00:00.000Z" });
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -156,7 +156,7 @@ describe("saveGuardedBlogPost", () => {
     const { db, upserts } = fakeDb([{ data: [{ domain: CUSTOMER }], error: null }]);
     const result = await saveGuardedBlogPost(db, post({ aiWritten: true }), "2026-12-18T07:00:00.000Z", "daily brief", send);
     expect(result).toMatchObject({ ok: true, published: false });
-    expect(upserts[0]).toMatchObject({ status: "draft", published_at: null });
+    expect(upserts[0]).toMatchObject({ made_by: "ai", status: "draft", published_at: null });
     expect(send.mock.calls[0][0].html).toContain("written by AI");
   });
 

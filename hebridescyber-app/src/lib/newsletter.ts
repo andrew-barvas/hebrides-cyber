@@ -414,7 +414,8 @@ export type NewsArticle = {
 // Deliberately not a huge list — a handful of established, high-signal
 // security news sources rather than a broad scrape. Each publishes a
 // standard RSS 2.0 feed with no auth required.
-const SECURITY_NEWS_FEEDS: Array<{ name: string; url: string }> = [
+/** Exported because /how-we-write lists them. */
+export const SECURITY_NEWS_FEEDS: Array<{ name: string; url: string }> = [
   { name: "The Hacker News", url: "https://feeds.feedburner.com/TheHackersNews" },
   { name: "BleepingComputer", url: "https://www.bleepingcomputer.com/feed/" },
   { name: "Krebs on Security", url: "https://krebsonsecurity.com/feed/" },
@@ -427,7 +428,7 @@ const SECURITY_NEWS_FEEDS: Array<{ name: string; url: string }> = [
 // banks and public services (20 October 2026) was missed entirely because the
 // pipeline only read vulnerability and breach news. These are the providers'
 // own incident feeds, so the post can cite the primary source.
-const CLOUD_STATUS_FEEDS: Array<{ name: string; url: string }> = [
+export const CLOUD_STATUS_FEEDS: Array<{ name: string; url: string }> = [
   { name: "Google Cloud status", url: "https://status.cloud.google.com/en/feed.atom" },
   { name: "Azure status", url: "https://azure.status.microsoft/en-gb/status/feed/" },
   { name: "AWS status", url: "https://status.aws.amazon.com/rss/all.rss" },
