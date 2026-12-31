@@ -634,7 +634,7 @@ naming them the same makes the variable reference itself.
 | `cyberpanel` | card/panel background | `#FFFFFF` | `#0D1524` |
 | `cyberborder` | borders on panels | `#D6DCE4` | `#1C2940` |
 | `cybertext` | primary body text | `#2F3A44` | `#FFFFFF` |
-| `neon` | accent, links, glow | `#067A5B` | `#39FFC0` |
+| `neon` | accent, links, glow | `#04684E` (a shade under the brand green, so it can be read on its own tint) | `#39FFC0` |
 
 Rules when adding UI:
 
@@ -645,9 +645,19 @@ Rules when adding UI:
 - Fixed brand colours (`atlantic`, `seafoam`, `heather`, `slatedark`,
   `slatelight`) do not change between themes. Pair them with an explicit text
   colour rather than letting text inherit.
-- Low-opacity steps of `cybertext` and `neon` get an alpha boost in light mode
-  (the parity block in `globals.css`). Alpha tuned for white-on-black reads far
-  too faint as dark-on-light — `/40` would otherwise sit at ~2.1:1 contrast.
+- Low-opacity steps of `cybertext` get an alpha boost in light mode (the parity
+  block in `globals.css`): `/40` would otherwise sit at ~2.1:1. `neon` and the
+  `-400` severity colours are solid in light mode, and `cybermuted` has no faded
+  steps. `src/app/themeContrast.test.ts` measures every one in use against 4.5:1.
+- **Every page and screen is checked with axe in both themes** (WCAG 2.2 A and
+  AA, plus landmarks and headings): public pages in
+  `tests/e2e/accessibility.spec.ts`, which reads `src/lib/sitePages.ts` (so add a
+  new public page there), and signed-in screens in `screens.mobile.spec.ts` and
+  `threats.mobile.spec.ts`. The admin area isn't covered.
+- One `<main>` a page, the root layout's. A control's `aria-label` starts with
+  the words shown on it, so voice control finds it.
+- **Never build a page ahead of time** (`force-static`): it has no nonce, so the
+  browser refuses all its scripts. `src/app/pageScripts.test.ts` guards it.
 - `shadow-glow` / `shadow-glowsm` vary by theme too; the neon bloom is dialled
   right down in light mode.
 
@@ -747,7 +757,10 @@ Stripe webhooks at `src/pages/api/stripe/webhook.ts` update `subscriptions` on
 days** (`src/lib/paymentGrace.ts`, migration 126): the row stays `active` with
 `grace_until` set, so no plan check changes, and one email goes out. The hourly
 enqueue run (`lapseExpiredGrace`) then marks it `past_due` and sends one more. A
-payment that succeeds clears the date. **A plan an admin gives can have a last
+payment that succeeds clears the date, which needs `customer.subscription.updated`
+to be on in Stripe: Admin → Overview → Check Stripe (`src/lib/stripeSetup.ts`)
+reports any of the four that isn't. `tests/db/paymentJourney.db.test.ts` runs one
+customer through all of this on a real database. **A plan an admin gives can have a last
 day** (`src/lib/planEnd.ts`, migration 149; Admin → Customers, or
 `account:set-plan --ends=`): the same hourly run marks it `cancelled` the day
 after and sends one email. Only `source = 'admin'` and `'trial'` rows, never a paid plan. **The free

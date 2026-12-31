@@ -107,7 +107,7 @@ export default function CookieConsent() {
     // which is white in dark mode and vanishes against the white banner.
     // One slim row on phones (IMPROVEMENT-REVIEW-2026-11.md UX fix 7), so it
     // doesn't cover the bottom of the page until it's dismissed.
-    <div className="fixed inset-x-0 bottom-0 z-50 flex flex-row items-center justify-between gap-2 border-t border-slate-200 bg-white px-3 py-2 text-xs text-slatedark shadow-lg sm:gap-3 sm:p-4 sm:text-sm">
+    <div role="region" aria-label="Analytics cookies" className="fixed inset-x-0 bottom-0 z-50 flex flex-row items-center justify-between gap-2 border-t border-slate-200 bg-white px-3 py-2 text-xs text-slatedark shadow-lg sm:gap-3 sm:p-4 sm:text-sm">
       <p className="text-slatedark/80">
         <span className="hidden sm:inline">We use analytics cookies to understand site usage. See our </span>
         <span className="sm:hidden">Analytics cookies. </span>

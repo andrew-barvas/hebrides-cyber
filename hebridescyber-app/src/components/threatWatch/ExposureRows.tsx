@@ -215,6 +215,7 @@ function Row({ row, ctx }: { row: ListedExposure; ctx: RowContext }) {
       {open && (
         <tr id={panelId} className="block border-b border-cyberborder bg-cyberbg/50 sm:table-row">
           <td colSpan={ctx.columns.length + 3} className="block space-y-5 py-4 sm:table-cell sm:px-3">
+            <h2 className="sr-only">Details of {name}</h2>
             <div className="space-y-1 text-sm">
               <p className="text-cybertext">{row.reasonText}</p>
               {row.nextStep && <p className="text-cybertext"><span className="font-medium">Next step:</span> {row.nextStep}</p>}

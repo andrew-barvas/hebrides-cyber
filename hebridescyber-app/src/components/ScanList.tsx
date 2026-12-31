@@ -68,7 +68,7 @@ export default function ScanList({ scans, onDelete }: Props) {
               <th className="px-4 py-2.5 text-xs font-medium text-cybermuted">Score</th>
               <th className="px-4 py-2.5 text-xs font-medium text-cybermuted">Status</th>
               <th className="px-4 py-2.5 text-xs font-medium text-cybermuted">Date</th>
-              <th className="px-4 py-2.5" />
+              <th className="px-4 py-2.5"><span className="sr-only">Report</span></th>
             </tr>
           </thead>
           <tbody className="block divide-y divide-cyberborder/50 sm:table-row-group sm:divide-y-0">
