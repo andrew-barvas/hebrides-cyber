@@ -895,6 +895,14 @@ routing and lease as §8.3. The ledger `threat_change_alerts` stops repeats and
 retries only the channel that failed. `threat_alert_routes.change_alerts`
 switches it off, and what happened while it was off is never sent later.
 
+**The person responsible for the asset** (`alertResponsible.ts`, AR-07). With
+`threat_alert_routes.email_responsible` on (Pro and up, off by default), each
+team member the asset register names as an asset's owner gets their own email
+about their assets only, on the routes with email on. Never for a device, which
+only the account owner may see, nor for someone who has left the team.
+`threat_alerts.channels_sent` holds `person:<id>` once theirs has gone, so a
+retry repeats nobody's. Reminders and the change alerts above don't go to them.
+
 ### 8.6 Alert history and the review queue
 
 - **What we sent.** `GET /api/threats/alert-history` (`alertHistory.ts`), under
