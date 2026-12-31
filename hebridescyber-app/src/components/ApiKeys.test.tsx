@@ -35,6 +35,36 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+describe("keys for a build", () => {
+  const sent = (method: string) => JSON.parse(String(fetchMock.mock.calls.find(([, init]) => init?.method === method)![1].body));
+
+  it("creates a key with only what a scan in a build needs", async () => {
+    serve([]);
+    render(<ApiKeys token="tok" />);
+    await screen.findByText("No active keys.");
+    fireEvent.change(screen.getByPlaceholderText(/Key name/), { target: { value: "GitHub Actions" } });
+    expect(screen.getByText(/more than our build checks need: Read findings, Read Threat Watch\./)).toBeInTheDocument();
+
+    const choice = screen.getByRole("button", { name: "Scan a site" });
+    expect(choice).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(choice);
+    expect(choice).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText(/more than our build checks need/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+    await waitFor(() => expect(sent("POST")).toEqual({ name: "GitHub Actions", scopes: ["scans:read", "scans:write"] }));
+  });
+
+  it("points out a broad build key already made, and narrows it", async () => {
+    serve([baseKey, { ...baseKey, id: "k2", name: "Power BI" }]);
+    render(<ApiKeys token="tok" />);
+    expect(await screen.findAllByText(/more than our build checks need/)).toHaveLength(1);
+    fireEvent.click(screen.getAllByRole("button", { name: "Scopes" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Check dependencies" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Save scopes" }));
+    await waitFor(() => expect(sent("PATCH")).toEqual({ id: "k1", scopes: ["scans:read"] }));
+  });
+});
+
 describe("ApiKeys IP allowlist", () => {
   it("says an unrestricted key works from anywhere", async () => {
     serve([baseKey]);

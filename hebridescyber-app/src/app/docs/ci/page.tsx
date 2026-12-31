@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BUILD_KEYS } from "@/lib/apiScopes";
 import { CI_SCRIPT, CI_TEMPLATES, ciFileSha256, readCiFile } from "@/lib/ciTemplates";
 
 // Built once at deploy time: the page shows the files exactly as /ci/<file>
@@ -83,7 +84,9 @@ export default function CiDocsPage() {
               <Link href="/dashboard/integrations" className="text-neon hover:underline">
                 Create an API key
               </Link>{" "}
-              and store it in your CI system as a secret variable named <Code>HEBRIDES_CYBER_API_KEY</Code>.
+              for this build alone, choosing <strong className="font-semibold">{BUILD_KEYS.scan.label}</strong> so it can only
+              run and read scans. If the key ever leaks, it can do no more than that. Store it in your CI system as a secret
+              variable named <Code>HEBRIDES_CYBER_API_KEY</Code>.
             </li>
             <li>
               Save{" "}

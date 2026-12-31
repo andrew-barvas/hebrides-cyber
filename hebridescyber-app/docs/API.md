@@ -76,6 +76,11 @@ unless you choose otherwise; keys made before scopes existed were given the
 same four. Routes outside `/api/v1` that accept a key need all three of
 `scans:read`, `scans:write` and `findings:read`.
 
+For a build system, the same screen has choices that tick only what it needs
+(`BUILD_KEYS` in `src/lib/apiScopes.ts`): scan a site, check dependencies or
+send a parts list. A key whose name looks like a build's and that can do more
+is pointed out there; nothing is changed for the customer.
+
 A real key without the scope an `/api/v1` route needs gets `403
 { "code": "insufficient_scope" }`, and the error names the scope to add. A
 `401` always means the key itself: missing, wrong, revoked, or used from an
