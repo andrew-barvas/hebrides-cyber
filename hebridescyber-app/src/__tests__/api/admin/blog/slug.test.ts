@@ -58,6 +58,38 @@ describe("/api/admin/blog/[slug]", () => {
     });
   });
 
+  describe("a correction", () => {
+    const saved = { data: { id: "p1", slug: "hello-world", status: "published", updated_at: "now" }, error: null };
+    /** What was written, given what the post said before. */
+    async function patch(correction: unknown, before: string | null) {
+      mock.setQueues({ blog_posts: [{ data: { correction: before }, error: null }, saved] });
+      const { req, res } = mockReqRes({ method: "PATCH", body: { correction } });
+      await handler(req, res);
+      const update = mock.updated[0]?.payload as Record<string, unknown> | undefined;
+      return { status: res._getStatusCode(), update };
+    }
+
+    it("is dated when added or changed", async () => {
+      const { status, update } = await patch("  It is 2.2, not 2.1. ", null);
+      expect(status).toBe(200);
+      expect(update).toMatchObject({ correction: "It is 2.2, not 2.1." });
+      expect(Date.now() - Date.parse(String(update!.corrected_at))).toBeLessThan(60_000);
+    });
+
+    it("keeps its date when the post is saved again, and goes when cleared", async () => {
+      const again = await patch("Same", "Same");
+      expect(again.update).not.toHaveProperty("corrected_at");
+      mock.reset();
+      expect((await patch("", "Same")).update).toMatchObject({ correction: null, corrected_at: null });
+    });
+
+    it("can't be too long", async () => {
+      const { status, update } = await patch("x".repeat(1001), null);
+      expect(status).toBe(400);
+      expect(update).toBeUndefined();
+    });
+  });
+
   describe("PATCH", () => {
     it("only forwards allowed fields from the request body", async () => {
       mock.setQueues({ blog_posts: [{ data: { id: "p1", slug: "hello-world", status: "draft", updated_at: "now" }, error: null }] });

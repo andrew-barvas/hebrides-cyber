@@ -29,6 +29,7 @@ const STATIC_PAGES: Array<{ path: string; changeFrequency: MetadataRoute.Sitemap
   { path: "/lookout", changeFrequency: "monthly", priority: 0.8 },
   { path: "/lookout/sample", changeFrequency: "monthly", priority: 0.5 },
   { path: "/blog", changeFrequency: "daily", priority: 0.7 },
+  { path: "/how-we-write", changeFrequency: "yearly", priority: 0.3 },
   { path: "/agencies", changeFrequency: "monthly", priority: 0.6 },
   { path: "/docs/ci", changeFrequency: "monthly", priority: 0.5 },
   { path: "/docs/api", changeFrequency: "monthly", priority: 0.5 },

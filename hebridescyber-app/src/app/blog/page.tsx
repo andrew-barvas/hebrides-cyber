@@ -70,7 +70,10 @@ export default async function BlogIndexPage({ searchParams }: Props) {
       </section>
 
       <div className="mx-auto max-w-3xl px-6 pb-20">
-        <div className="flex justify-end pt-6">
+        <div className="flex justify-end gap-4 pt-6">
+          <Link href="/how-we-write" className="font-mono text-xs text-cybertext/60 hover:text-neon">
+            How we write these
+          </Link>
           <a href="/feed.xml" className="font-mono text-xs text-cybertext/60 hover:text-neon" aria-label="RSS feed for Security Weekly">
             RSS feed
           </a>
