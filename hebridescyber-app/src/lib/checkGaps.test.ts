@@ -42,3 +42,15 @@ it("says the customer's own checks are paused, but nothing when they have none",
   expect(GAP_WORDS.paused).toMatch(/paused.*active testing/);
   expect(names({ extended: { customNuclei: { status: "not_configured" } } })).toEqual([]);
 });
+
+it("lists a check left out to keep to an agreed speed limit once, and as not run", () => {
+  const speedLimit = { perSecond: 5, engagementId: "e1", notRun: ["nmap", "playwright", "authCheck", "newTool"] };
+  expect(names({ playwright: { status: "error" }, extended: { speedLimit, nmap: { status: "not_configured" }, deepTls: { status: "error" }, authCheck: { status: "error", note: "n" } } })).toEqual([
+    ["Network services", "speed_limit"],
+    ["Browser checks", "speed_limit"],
+    ["Signed-in checks", "speed_limit"],
+    ["Another check", "speed_limit"],
+    ["Detailed encryption check", "error"],
+  ]);
+  expect(GAP_WORDS.speed_limit).toBe("was not run, to keep to the agreed speed limit");
+});
