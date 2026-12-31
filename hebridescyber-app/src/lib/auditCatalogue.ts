@@ -161,6 +161,10 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "asset.tagged": show("assets", "Tag added to an asset", ["tag"]),
   "asset.untagged": show("assets", "Tag removed from an asset", ["tag"]),
   "asset.exported": show("assets", "Asset register downloaded", ["count", "filters"]),
+  // Its name stays out, as a finding view's does.
+  "asset_view.created": show("assets", "Saved view created", ["shared"]),
+  "asset_view.updated": show("assets", "Saved view changed", ["shared"]),
+  "asset_view.deleted": show("assets", "Saved view deleted", ["shared"]),
   "asset_tag.created": show("assets", "Asset tag created", ["name"]),
   "asset_tag.deleted": show("assets", "Asset tag deleted", ["name"]),
   "agent_device.created": show("assets", "Device added", ["name"]),
