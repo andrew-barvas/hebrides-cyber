@@ -49,6 +49,10 @@ function listed(n: number, over: Partial<ListedExposure> = {}): ListedExposure {
   } as ListedExposure;
 }
 
+const SNAPSHOT = {
+  schema: 1, publishedAt: "2026-12-01T00:00:00Z", changeNote: null, slug: "big-bug", name: "Big bug", severity: "critical", summary: "", affectedText: "", fixText: "", mitigationText: null, blogSlug: null, disclosedAt: null, rules: [], safeChecks: [], guidance: { fix: [], afterPatch: [] },
+  sources: [{ kind: "vendor", url: "https://vendor.example/advisory", title: "Vendor <advisory>", retrievedAt: "2026-12-01" }],
+};
 let db: MemoryDb;
 let rows: ListedExposure[];
 beforeEach(() => {
@@ -78,6 +82,8 @@ beforeEach(() => {
       { id: "v-broken", owner: OWNER, created_by: DEV, scope: "threat_exposures", name: "Old", shared: false, is_default: false, filters: { verdict: ["nonsense"] }, sort: "priority", group_by: null, columns: [], updated_at: "x" },
     ],
     account_tags: [],
+    threats: [{ id: "t1", slug: "big-bug", current_version: 2 }],
+    threat_versions: [1, 2].map((version) => ({ threat_id: "t1", version, snapshot: { ...SNAPSHOT, version, cves: version === 2 ? ["CVE-2026-1111", "CVE-2026-2222"] : ["CVE-2026-0001"] } })),
     threat_risk_acceptances: [
       { id: "r1", owner: OWNER, exposure_id: "e2", kind: "accept_risk", vex_justification: null, vex_detail: null, requester: DEV, reason: "Vendor fix due in January.", requested_at: "x", requested_until: "2027-01-10T00:00:00Z", decision: "approved", approver: OWNER, decided_at: "2026-12-10T00:00:00Z", decision_note: null, self_approved: false, expires_at: "2027-01-10T00:00:00Z", expired_at: null },
       { id: "r2", owner: OWNER, exposure_id: "e3", kind: "not_affected", vex_justification: "component_not_present", vex_detail: "Not installed on this host.", requester: OWNER, reason: "Not installed on this host.", requested_at: "x", requested_until: "x", decision: "approved", approver: DEV, decided_at: "2026-12-11T00:00:00Z", decision_note: null, self_approved: false, expires_at: null, expired_at: null },
@@ -186,6 +192,33 @@ describe("what it says", () => {
     expect(lines).toHaveLength(7);
     expect(lines[6].startsWith("'=cmd|")).toBe(true);
     expect(lines[1]).toContain("dev@example.test");
+  });
+
+  it("every format gives the CVEs in use now, the reason, the sources and the limits", async () => {
+    rows[0] = listed(1, { reasonText: "Exposed: we saw Widget 1.2.", confidenceLabel: "High", priority: { score: 90, reason: "Exploited" } });
+    const d = await data();
+    const line = threatReportCsv(d).split("\r\n")[1];
+    for (const has of ["CVE-2026-1111 ; CVE-2026-2222", "High", "Exposed: we saw Widget 1.2.", "0.5", "Exploited", "https://vendor.example/advisory"]) expect(line).toContain(has);
+    expect(line).not.toContain("CVE-2026-0001");
+    const j = threatReportJson(d);
+    expect(j.exposures[0]).toMatchObject({ confidence: "high", reason: "Exposed: we saw Widget 1.2.", priority_reason: "Exploited", threat: { cves: ["CVE-2026-1111", "CVE-2026-2222"], epss: 0.5 } });
+    expect(j.sources).toEqual({ "big-bug": [{ title: "Vendor <advisory>", url: "https://vendor.example/advisory", retrieved_at: "2026-12-01" }] });
+    expect(j.limitations.join(" ")).toContain("isn't proof that it's absent");
+    const html = threatReportHtml(d, { accountLabel: "x" });
+    expect(html).toContain("CVE-2026-1111, CVE-2026-2222");
+    expect(html).toContain("Vendor &lt;advisory&gt;");
+    expect(html).toContain("How we worked this out, and its limits");
+  });
+
+  it("says the CVEs couldn't be read, never that there are none", async () => {
+    for (const table of ["threats", "threat_versions"]) {
+      db.fail({ table, op: "select", message: "boom", once: true });
+      const d = await data();
+      expect(d.facts).toBeNull();
+      expect(threatReportCsv(d).split("\r\n")[1]).toContain("Couldn't check");
+      expect(threatReportJson(d)).toMatchObject({ sources: null, exposures: expect.arrayContaining([expect.objectContaining({ threat: expect.objectContaining({ cves: null }) })]) });
+      expect(threatReportHtml(d, { accountLabel: "x" })).toContain(COULDNT_CHECK.slice(0, 40));
+    }
   });
 
   it("the JSON has the sections asked for, null where unread", async () => {

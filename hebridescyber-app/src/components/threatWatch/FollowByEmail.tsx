@@ -10,7 +10,7 @@ import { describeSearch, savedQuery } from "@/lib/threatWatch/threatSearchText";
 import { filterToQuery, NO_VULN_FILTER, type VulnFilter } from "@/lib/threatWatch/vulnFilter";
 
 const LINK = "text-atlantic underline-offset-2 hover:underline dark:text-neon";
-const MUTED = "text-slatedark/70 dark:text-cybermuted";
+const MUTED = "text-slatedark/80 dark:text-cybermuted";
 
 /** "Follow Cisco" when a maker is all that's picked: the rest reads better as "these". */
 export function followLabel(f: VulnFilter): string {

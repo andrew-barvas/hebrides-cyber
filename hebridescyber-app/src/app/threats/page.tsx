@@ -100,8 +100,8 @@ export default async function ThreatAdvisoriesPage({ searchParams }: Props) {
                 </a>
                 , and the most serious from Microsoft, Oracle, the NCSC and other widely used makers such as Cisco, Fortinet and Apple. If you use something marked &quot;Being exploited&quot;, update it first.
               </p>
-              {list.lastCheckedAt && <p className="mt-2 text-sm text-slatedark/70 dark:text-cybermuted">Last checked {advisoryDateTime(list.lastCheckedAt)}.</p>}
-              <p className="mt-2 text-xs text-slatedark/70 dark:text-cybermuted">{NVD_NOTICE}</p>
+              {list.lastCheckedAt && <p className="mt-2 text-sm text-slatedark/80 dark:text-cybermuted">Last checked {advisoryDateTime(list.lastCheckedAt)}.</p>}
+              <p className="mt-2 text-xs text-slatedark/80 dark:text-cybermuted">{NVD_NOTICE}</p>
               {listIsLate(list, now) && (
                 <p role="note" className="mt-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
                   Our latest check didn&apos;t finish, so the newest entries may be missing.

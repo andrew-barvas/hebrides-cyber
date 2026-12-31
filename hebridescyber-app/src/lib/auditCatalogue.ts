@@ -180,6 +180,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
 
   // Threat Watch
   "threat_alert.sent": show("threats", "Threat alert sent", "all"),
+  "threat_deadline.told": show("threats", "Deadline message sent", ["stages", "channels"]),
   "threat_alert.failed": show("threats", "Threat alert not delivered", "all"),
   "threat_alert.escalated": show("threats", "Threat alert escalated", "all"),
   "threat_change_alert.sent": show("threats", "Threat update sent", "all"),
@@ -193,6 +194,8 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "threat_exposure.recheck_requested": show("threats", "Exposure re-check asked for", "all"),
   "threat_exposure.rechecked": show("threats", "Exposure checked again", "all"),
   "threat_exposure.verified": show("threats", "Exposure fix confirmed", "all"),
+  "threat_exposure.note_added": show("threats", "Note added to an exposure"),
+  "threat_exposure.note_deleted": show("threats", "Note on an exposure deleted"),
   "threat_exposure.mitigation_recorded": show("threats", "Workaround recorded", "all"),
   "threat_exposure.mitigation_removed": show("threats", "Workaround removed", "all"),
   "threat_portfolio.exported": show("threats", "Portfolio downloaded", "all"),
@@ -241,6 +244,10 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "engagement.windows_updated": show("testing", "Testing times changed", ["count"]),
   "engagement.speed_limit_changed": show("testing", "Test speed limit changed", ["from", "to"]),
   "engagement.aborted": show("testing", "Testing stopped", ["from", "authorisations_revoked"]),
+  "engagement.paused": show("testing", "Testing paused", ["by"]),
+  "engagement.restarted": show("testing", "Testing restarted", ["by"]),
+  "engagement_retest.planned": show("testing", "Date set for a retest", ["planned_for"]),
+  "engagement_report.downloaded": show("testing", "Test report downloaded", ["format", "version"]),
   "engagement_scope.host_added": show("testing", "Address added to the test's scope", ["host", "included"]),
   "engagement_scope.host_removed": show("testing", "Address removed from the test's scope", ["host"]),
   "engagement_scope.taken_out": show("testing", "System taken out of the test", ["host", "reason"]),

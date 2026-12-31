@@ -3,6 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { attentionList, type PulseParts } from "../../src/lib/pulse";
 import type { WorkItem } from "../../src/lib/workList";
 import { SCAN_ID, SCAN_RESULT_ROWS, SCAN_ROWS, SUBSCRIPTION } from "./helpers/fixtures";
+import { accessibilityProblems } from "./helpers/accessibility";
 import { mockApi, mockSupabase } from "./helpers/mocks";
 import { phoneProblems } from "./helpers/phone";
 import { signIn, TEST_USER } from "./helpers/session";
@@ -10,7 +11,8 @@ import { triageApi } from "./helpers/triage";
 
 // The main signed-in screens on a phone (MB-01): nothing scrolls sideways or
 // runs off the edge, and everything pressed is at least 44px tall. The Threat
-// Watch screens are in threats.mobile.spec.ts. Names are awkwardly long on purpose.
+// Watch screens are in threats.mobile.spec.ts. Each is then checked for
+// accessibility faults, on the phone and at a desktop width (G-28). Names are awkwardly long on purpose.
 
 const HOST = "remote-desktop-gateway.accounts-department.example-holdings-group.co.uk";
 const EMAIL = "infrastructure.and.operations.manager@example-holdings-group.co.uk";
@@ -129,6 +131,9 @@ for (const screen of SCREENS) {
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${screen.name.replace(/ /g, "-")}-${width}.png`, fullPage: true });
       expect.soft(await phoneProblems(page, "main"), `${width}px`).toEqual([]);
     }
+    expect.soft(await accessibilityProblems(page), "phone").toEqual([]);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    expect.soft(await accessibilityProblems(page), "desktop").toEqual([]);
   });
 }
 

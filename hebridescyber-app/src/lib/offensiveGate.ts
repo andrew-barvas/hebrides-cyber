@@ -14,7 +14,7 @@
 //      with no admin shortcut: audit gap G-03),
 //   3. that authorisation signed for an engagement, and the target inside that
 //      engagement's signed scope, now (checkScope "active": state
-//      authorised/in_window, inside the window and any testing window, before
+//      authorised/in_window, not paused, inside the window and any testing window, before
 //      the expiry, host listed and not excluded, domain verified, authorisation
 //      linked to this engagement), and the engagement allowing the offensive
 //      profile.
@@ -49,6 +49,7 @@ export type OffensiveRefusal =
   | "out_of_engagement_scope"
   | "engagement_profile_disallows"
   | "engagement_stopped"
+  | "engagement_paused"
   | "authorization_outside_engagement"
   | "engagement_unreadable";
 
@@ -70,6 +71,7 @@ const REASON_TEXT: Record<OffensiveRefusal, string> = {
   out_of_engagement_scope: "target is outside the engagement's signed scope or window",
   engagement_profile_disallows: "the engagement doesn't allow the offensive profile",
   engagement_stopped: "the engagement for this target was stopped",
+  engagement_paused: "testing of this target is paused",
   authorization_outside_engagement: "this target belongs to an engagement and the authorization wasn't signed for it",
   engagement_unreadable: "we couldn't read whether an engagement covers this target",
 };
@@ -79,6 +81,7 @@ export type Refusal = Extract<OffensiveGateDecision, { allowed: false }>;
 const ENGAGEMENT_REFUSALS: ReadonlySet<OffensiveRefusal> = new Set<OffensiveRefusal>([
   "out_of_engagement_scope",
   "engagement_stopped",
+  "engagement_paused",
   "authorization_outside_engagement",
   "engagement_unreadable",
 ]);
@@ -95,6 +98,7 @@ export function isEngagementRefusal(decision: Refusal): boolean {
 function holdRefusal(hold: EngagementHold): Refusal {
   if (hold.reason === "unreadable") return { allowed: false, reason: "engagement_unreadable", engagementId: null };
   if (hold.reason === "excluded") return { allowed: false, reason: "out_of_engagement_scope", engagementId: hold.engagementId, scopeRefusal: "host_explicitly_excluded" };
+  if (hold.reason === "paused") return { allowed: false, reason: "engagement_paused", engagementId: hold.engagementId };
   return { allowed: false, reason: hold.reason === "stopped" ? "engagement_stopped" : "authorization_outside_engagement", engagementId: hold.engagementId };
 }
 
@@ -148,6 +152,7 @@ export async function evaluateOffensiveGate(
   // defence in depth, so an authorisation can never borrow another account's engagement.
   if (facts.engagement && facts.engagement.owner !== owner) return { allowed: false, reason: "out_of_engagement_scope", engagementId, scopeRefusal: "engagement_not_found" };
   const scope = checkScope(host, facts, now, "active");
+  if (!scope.ok && scope.reason === "engagement_paused") return { allowed: false, reason: "engagement_paused", engagementId };
   if (!scope.ok) return { allowed: false, reason: "out_of_engagement_scope", engagementId, scopeRefusal: scope.reason };
   if (facts.engagement?.scanProfile !== "offensive") return { allowed: false, reason: "engagement_profile_disallows", engagementId };
   return { allowed: true, engagementId };

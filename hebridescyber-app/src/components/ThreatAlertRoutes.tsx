@@ -142,7 +142,7 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
                   {ALERT_CHANNELS.map((c) => (
                     <th key={c} className="py-1 pr-3 font-normal">
                       {CHANNEL_LABELS[c]}
-                      {!planAllows(settings.plan, c) && <span className="block text-[11px] text-cybermuted/80">{PLAN_NOTE[c]}</span>}
+                      {!planAllows(settings.plan, c) && <span className="block text-[11px] text-cybermuted">{PLAN_NOTE[c]}</span>}
                     </th>
                   ))}
                 </tr>

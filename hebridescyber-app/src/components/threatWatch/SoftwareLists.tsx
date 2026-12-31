@@ -255,12 +255,12 @@ export function SoftwareLists({ token, account = "", client = "" }: { token: str
                   </p>
                 </div>
                 {canAct && <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="secondary" disabled={busy !== null} aria-label={`Check ${l.name} again`} onClick={() => void check(l)}>
+                  <Button size="sm" variant="secondary" disabled={busy !== null} aria-label={`Check again: ${l.name}`} onClick={() => void check(l)}>
                     {busy === l.id ? "Working…" : "Check again"}
                   </Button>
                   {confirming === l.id ? (
                     <>
-                      <Button size="sm" variant="danger" disabled={busy !== null} aria-label={`Delete ${l.name} for good`} onClick={() => void remove(l)}>
+                      <Button size="sm" variant="danger" disabled={busy !== null} aria-label={`Delete for good: ${l.name}`} onClick={() => void remove(l)}>
                         Delete for good
                       </Button>
                       <Button size="sm" variant="ghost" onClick={() => setConfirming(null)}>

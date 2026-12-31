@@ -86,7 +86,7 @@ describe("SoftwareLists", () => {
     render(<SoftwareLists token="t" />);
     fireEvent.click(await screen.findByRole("button", { name: "Delete Till" }));
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Delete Till for good" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete for good: Till" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Till" })).toBeNull());
     expect(fetchMock.mock.calls[1]).toEqual(["/api/threats/software/l1", expect.objectContaining({ method: "DELETE" })]);
   });
@@ -98,7 +98,7 @@ describe("SoftwareLists", () => {
     unmount();
     fetchMock.mockResolvedValueOnce(reply(200, { canAct: true, lists: [list] })).mockResolvedValueOnce(reply(429, { error: "Too many checks. Try again later." }));
     render(<SoftwareLists token="t" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Check Till again" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check again: Till" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Too many checks");
   });
 

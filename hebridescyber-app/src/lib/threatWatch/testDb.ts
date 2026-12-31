@@ -293,6 +293,7 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
         return b;
       },
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), b),
+      overlaps: (c: string, v: unknown[]) => (filters.push((r) => Array.isArray(r[c]) && (r[c] as unknown[]).some((x) => v.includes(x))), b),
       gte: (c: string, v: string) => (filters.push((r) => r[c] !== null && r[c] !== undefined && (r[c] as string) >= v), b),
       lt: (c: string, v: string) => (filters.push((r) => r[c] !== null && r[c] !== undefined && (r[c] as string) < v), b),
       gt: (c: string, v: string | number) => (filters.push((r) => r[c] !== null && r[c] !== undefined && (r[c] as number) > (v as number)), b),

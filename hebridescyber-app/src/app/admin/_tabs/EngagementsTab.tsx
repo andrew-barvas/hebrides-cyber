@@ -14,6 +14,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Label } from "@/components/ui/input";
 import { FixDates } from "@/components/engagements/FixDates";
 import { MessageThread } from "@/components/engagements/MessageThread";
+import { PauseTesting } from "@/components/engagements/PauseTesting";
+import { isTestable, pausesOn } from "@/lib/engagementPauseRules";
 import { ReadinessList } from "@/components/engagements/ReadinessList";
 import { RiskDecisions } from "@/components/engagements/RiskDecisions";
 import { Textarea } from "@/components/ui/textarea";
@@ -414,6 +416,21 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
       )}
       {passive && <Alert variant="warning">{passive}</Alert>}
       {!editable && e.state !== "aborted" && e.state !== "closed" && <Alert variant="info">Scope, contacts, windows and signed documents are fixed once an engagement is authorised, so what was checked stays on record. While testing runs, a system can still be taken out, or added once the customer signs for it and a second person approves.</Alert>}
+
+      {isTestable(e.state) && (
+        <Section title="Pause">
+          <PauseTesting
+            engagementId={id}
+            accessToken={token}
+            pauses={pausesOn(e)}
+            as="admin"
+            onDone={async (message) => {
+              await load();
+              setNotice({ variant: "success", text: message });
+            }}
+          />
+        </Section>
+      )}
 
       <StateControls
         state={e.state}

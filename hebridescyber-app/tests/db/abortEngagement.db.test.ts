@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, asActor, attempt, createTestDb, type Actor, type TestDb } from "./harness";
 
@@ -86,6 +87,40 @@ describe.skipIf(!DB_TESTS_ENABLED)("abort_engagement() (real Postgres)", () => {
     await db.pool.query("update engagement_retests set status = 'requested' where id = $1", [RETEST]);
     expect(await record("requested", fixed)).toBe(true);
     expect(await status()).toEqual({ status: "done", retest_status: "fixed" });
+  });
+
+  it("keeps what an earlier retest saw when a later one couldn't look, and a date only inside the permission", async () => {
+    const REPORT = "b1000000-0000-0000-0000-000000000002";
+    const ITEM = "c1000000-0000-0000-0000-000000000002";
+    const retest = (n: number) => `d1000000-0000-0000-0000-00000000001${n}`;
+    await db.pool.query("insert into engagement_reports (id, engagement_id, owner) values ($1, $2, $3)", [REPORT, ENGAGEMENT, OWNER]);
+    await db.pool.query("insert into engagement_report_items (id, report_id, host, check_id, severity, title, priority) values ($1, $2, 'a.test', 'x', 'high', 'T', 1)", [ITEM, REPORT]);
+    const run = async (n: number, from: string, result: string, on: string) => {
+      if (from === "requested") {
+        await db.pool.query("insert into engagement_retests (id, engagement_id, owner, authorised_by_name, authorised_by_role, authorised_text, requested_at, authorised_until) values ($1, $2, $3, 'A', 'B', 'C', $4, $4::timestamptz + interval '30 days')", [retest(n), ENGAGEMENT, OWNER, on]);
+        await db.pool.query("insert into engagement_retest_items (retest_id, item_id) values ($1, $2)", [retest(n), ITEM]);
+      }
+      await db.pool.query("select record_engagement_retest($1, $2, $3, $4, $5, '')", [retest(n), from, JSON.stringify([{ item_id: ITEM, result, note: "N" }]), OWNER, on]);
+      const { rows } = await db.pool.query("select retest_status, to_char(retested_at at time zone 'utc', 'YYYY-MM-DD') as day from engagement_report_items where id = $1", [ITEM]);
+      return rows[0];
+    };
+    expect(await run(1, "requested", "could_not_retest", "2026-12-01")).toEqual({ retest_status: "could_not_retest", day: "2026-12-01" });
+    expect(await run(2, "requested", "partly_fixed", "2026-12-05")).toEqual({ retest_status: "partly_fixed", day: "2026-12-05" });
+    expect(await run(3, "requested", "could_not_retest", "2026-12-09")).toEqual({ retest_status: "partly_fixed", day: "2026-12-05" });
+    // A correction of the newest one still counts as its own answer.
+    expect(await run(3, "done", "fixed", "2026-12-09")).toEqual({ retest_status: "fixed", day: "2026-12-09" });
+    expect(await run(3, "done", "could_not_retest", "2026-12-09")).toEqual({ retest_status: "partly_fixed", day: "2026-12-05" });
+    // For one recorded before 200, running it works out what stood before. Running it twice does no harm.
+    await db.pool.query("update engagement_retest_items set prior_status = null, prior_at = null where retest_id = $1", [retest(3)]);
+    for (let n = 0; n < 2; n++) await db.pool.query(readFileSync("sql/migrations/200_retest_results.sql", "utf8"));
+    const { rows: prior } = await db.pool.query("select prior_status from engagement_retest_items where item_id = $1 order by retest_id", [ITEM]);
+    expect(prior.map((p) => p.prior_status)).toEqual([null, null, "partly_fixed"]);
+    // A result set by hand on the report is a real answer too.
+    await db.pool.query("update engagement_report_items set retest_status = 'still_present', retested_at = '2026-12-10' where id = $1", [ITEM]);
+    expect(await run(4, "requested", "could_not_retest", "2026-12-12")).toEqual({ retest_status: "still_present", day: "2026-12-10" });
+    await expect(run(3, "done", "made_up", "2026-12-09")).rejects.toMatchObject({ code: "23514" });
+    await db.pool.query("update engagement_retests set planned_for = authorised_until where id = $1", [retest(3)]);
+    await expect(db.pool.query("update engagement_retests set planned_for = authorised_until + interval '1 hour' where id = $1", [retest(3)])).rejects.toMatchObject({ code: "23514" });
   });
 
   it("leaves other engagements' authorisations, and unlinked ones, alone", async () => {

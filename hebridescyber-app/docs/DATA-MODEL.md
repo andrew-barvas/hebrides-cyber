@@ -151,6 +151,24 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.4, §3.5, §5.5, §6.3. Written
 
 All cascade from `threat_exposures`.
 
+## Threat Watch deadline reminders and notes (migrations 197, 198)
+
+Written by the service role only.
+
+| Table | What | Access |
+|---|---|---|
+| `threat_exposures` (197, extended) | Which fix deadline, and which end of an accepted risk, the account has been told about, so each date is told once per stage | Unchanged |
+| `threat_exposure_notes` | What people wrote about one exposure: author, words (2,000 characters at most), when. Its author can delete it. Goes with the exposure | The account and its team read. No client writes |
+
+## Exploit: findings, pauses and retests (migrations 196, 199, 200)
+
+| Table | What | Access |
+|---|---|---|
+| `engagement_findings` (196, extended) | `cve_ids`: the CVEs a finding is about. The key that joins it to Threat Watch, with the host | Unchanged |
+| `engagements` (199, extended) | `customer_paused_at`, `team_paused_at` and a reason for each. While either is set, nothing may be tested | Unchanged |
+| `engagement_retests` (200, extended) | `planned_for`: when we plan to test again, never after the customer's permission ends | Unchanged |
+| `engagement_retest_items`, `engagement_report_items` (200, extended) | Two more results: `partly_fixed` and `could_not_retest`. Only `fixed` counts as fixed. `prior_status` and `prior_at` on a retest's item keep what stood before it, for when it couldn't look | Unchanged |
+
 ## Threat Watch views, tags and mitigations (migration 101)
 
 Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.8, §4.5 and [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.2, §6.5. Written by the service role only.
@@ -328,7 +346,7 @@ erDiagram
     engagement_report_items {
         int priority
         text outcome "confirmed|not_confirmed|not_tested|false_positive"
-        text retest_status "not_retested|fixed|still_present"
+        text retest_status "not_retested|fixed|partly_fixed|still_present|could_not_retest"
     }
     offensive_scan_authorizations {
         timestamptz expires_at "at most 30 days out (082)"
