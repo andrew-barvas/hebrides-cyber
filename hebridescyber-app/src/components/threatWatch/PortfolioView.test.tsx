@@ -79,7 +79,7 @@ describe("PortfolioView", () => {
     await userEvent.click(button);
     expect(button.getAttribute("aria-expanded")).toBe("true");
     const table = screen.getByRole("table", { name: "How Big one affects each account" });
-    expect(within(row(table, "acme@example.test")).getByRole("link", { name: "Big one for acme@example.test" }).getAttribute("href")).toBe("/dashboard/threats/big-one?account=acme");
+    expect(within(row(table, "acme@example.test")).getByRole("link", { name: "Details: Big one for acme@example.test" }).getAttribute("href")).toBe("/dashboard/threats/big-one?account=acme");
     expect(within(row(table, "unread@example.test")).getAllByText("Couldn't check").length).toBeGreaterThan(1);
     expect(within(row(table, "lapsed@example.test")).queryByRole("link")).toBeNull();
   });
