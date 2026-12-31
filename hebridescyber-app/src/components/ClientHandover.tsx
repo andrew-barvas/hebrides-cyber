@@ -41,11 +41,12 @@ export default function ClientHandover({ client, token, archived = false, finish
     <section aria-labelledby={title} className="mt-4 w-full space-y-5 border-t border-cyberborder pt-4 text-sm text-cybertext">
       <h4 id={title} className="break-words font-semibold">Hand over {client.name}</h4>
       <div className="space-y-2">
-        <p>Give them their records: every finding on their sites, open and fixed, and every finished scan. Both open in Excel.</p>
-        <p className="text-cybermuted">The findings include the reasons your team gave for accepting or dismissing one. Comments and who worked on what are left out.</p>
+        <p>Give them their records: every finding on their sites, open and fixed, every finished scan, and the known flaws in software parts lists kept for them. All three open in Excel.</p>
+        <p className="text-cybermuted">The findings and parts lists include the reasons your team gave for accepting or dismissing one. Comments and who worked on what are left out.</p>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" onClick={() => void download("findings")} disabled={busy !== null || !token}>{busy === "findings" ? "Preparing…" : "Download findings"}</Button>
           <Button variant="secondary" size="sm" onClick={() => void download("scans")} disabled={busy !== null || !token}>{busy === "scans" ? "Preparing…" : "Download scans"}</Button>
+          <Button variant="secondary" size="sm" onClick={() => void download("software")} disabled={busy !== null || !token}>{busy === "software" ? "Preparing…" : "Download parts lists"}</Button>
         </div>
       </div>
       {(stopping || !archived) && (
@@ -57,7 +58,7 @@ export default function ClientHandover({ client, token, archived = false, finish
             <>
               {stopping && (
                 <p className="break-words">
-                  Scheduled scans stop for {hosts.join(", ")}. Any saved sign-ins for them are deleted. Past scans and findings stay in your account. To start again, add the sites under Assets.
+                  Scheduled scans stop for {hosts.join(", ")}. Any saved sign-ins for them are deleted. Past scans, findings and parts lists stay in your account, and the lists are still checked until you delete them. To start again, add the sites under Assets.
                 </p>
               )}
               <div className="flex flex-wrap gap-2">

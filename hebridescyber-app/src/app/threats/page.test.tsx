@@ -19,6 +19,7 @@ vi.mock("@/lib/threatWatch/publicAdvisories", () => ({
   listPublicAdvisories: () => Promise.resolve(state.result),
 }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
