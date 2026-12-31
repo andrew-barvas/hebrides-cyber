@@ -1,10 +1,9 @@
 // The CI files customers download from /ci/ (public/ci/): one scan-gate
 // script and a template per CI system that runs it. Listed once here for
-// the /docs/ci page and its tests. Server-only: the page reads the files at
-// build time, so what it shows is exactly what /ci/<file> serves.
-import { readFileSync } from "node:fs";
+// the /docs/ci page and its tests. Server-only. ciFiles.json is a copy of the
+// folder, which ciFiles.test.ts keeps equal to what /ci/<file> serves.
 import { createHash } from "node:crypto";
-import path from "node:path";
+import files from "./ciFiles.json";
 
 export const CI_SCRIPT = "hebrides-scan.sh";
 
@@ -27,13 +26,13 @@ export const CI_TEMPLATES: CiTemplate[] = [
   { id: "jenkins", name: "Jenkins", file: "jenkinsfile.groovy", saveAs: "Jenkinsfile", secret: "Credentials → Secret text, id hebrides-cyber-api-key" },
 ];
 
-const CI_DIR = path.join(process.cwd(), "public", "ci");
-
 export function readCiFile(file: string): string {
-  return readFileSync(path.join(CI_DIR, path.basename(file)), "utf8");
+  const text = (files as Record<string, string>)[file];
+  if (text === undefined) throw new Error(`${file} isn't in ciFiles.json`);
+  return text;
 }
 
 /** SHA-256 of the file's bytes as served, for customers to check their copy. */
 export function ciFileSha256(file: string): string {
-  return createHash("sha256").update(readFileSync(path.join(CI_DIR, path.basename(file)))).digest("hex");
+  return createHash("sha256").update(readCiFile(file)).digest("hex");
 }

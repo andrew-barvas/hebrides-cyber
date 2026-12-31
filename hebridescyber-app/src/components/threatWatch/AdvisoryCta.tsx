@@ -74,7 +74,7 @@ export default function AdvisoryCta({ slug, checks, retired }: { slug: string; c
           </Link>
         )}
       </div>
-      {phrase && <p className="mt-3 text-sm text-slatedark/60 dark:text-cybermuted">A general check of encryption and settings. It does not test for this vulnerability.</p>}
+      {phrase && <p className="mt-3 text-sm text-slatedark/80 dark:text-cybermuted">A general check of encryption and settings. It does not test for this vulnerability.</p>}
     </section>
   );
 }
