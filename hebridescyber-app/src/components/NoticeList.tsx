@@ -49,9 +49,13 @@ export default function NoticeList() {
   }, [read]);
 
   useEffect(() => {
-    setPage(null);
     void load();
   }, [load]);
+
+  function filter(change: () => void) {
+    change();
+    setPage(null);
+  }
 
   async function older() {
     const last = page?.notices.at(-1);
@@ -104,10 +108,10 @@ export default function NoticeList() {
   return (
     <section aria-label="Notices" className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <SegmentedControl<Show> aria-label="Show" value={show} onChange={setShow} options={[{ value: "all", label: "All" }, { value: "unread", label: "Unread" }]} />
+        <SegmentedControl<Show> aria-label="Show" value={show} onChange={(v) => filter(() => setShow(v))} options={[{ value: "all", label: "All" }, { value: "unread", label: "Unread" }]} />
         <label className="text-sm text-cybermuted">
           <span className="sr-only">About</span>
-          <select value={area} onChange={(e) => setArea(e.target.value)} className="h-8 rounded-md border border-cyberborder bg-cyberbg px-2 text-xs text-cybertext">
+          <select value={area} onChange={(e) => filter(() => setArea(e.target.value))} className="h-8 rounded-md border border-cyberborder bg-cyberbg px-2 text-xs text-cybertext">
             <option value="">About anything</option>
             {NOTICE_AREAS.map((a) => (
               <option key={a.title} value={a.title}>

@@ -42,7 +42,7 @@ describe("/api/notices", () => {
     expect((await call("GET", { query: { unread: "1", before: "2026-12-20T00:02:00.000Z" } })).body.notices.map((n) => n.id)).toEqual([MINE]);
   });
 
-  it.each([{ area: "Nowhere" }, { before: "yesterday" }, { unread: "maybe" }])("refuses %o", async (query) => {
+  it.each<Record<string, string>>([{ area: "Nowhere" }, { before: "yesterday" }, { unread: "maybe" }])("refuses %o", async (query) => {
     expect((await call("GET", { query })).status).toBe(400);
   });
 

@@ -115,11 +115,10 @@ const SERVICE_WRITE_ONLY = [
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check", "audit_log_explained", "trials", "trial_sites", "usage_monthly", "clients", "client_sites", "exploit_simulations", "api_idempotency_keys", "notices"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check", "audit_log_explained", "trials", "trial_sites", "usage_monthly", "clients", "client_sites", "exploit_simulations", "api_idempotency_keys"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
-  notices: { sql: "insert into notices (person, owner, kind, title) values ($1, $1, 'site-down', 'T')", param: A },
   audit_logs: { sql: "insert into audit_logs (actor, action) values ($1, 'x.y')", param: A },
   contact_enquiries: { sql: "insert into contact_enquiries (name, email, message) values ('n', 'e@x.test', $1::text)", param: "m" },
   uptime_integrations: { sql: "insert into uptime_integrations (owner, provider, api_key) values ($1, 'uptimerobot', 'k')", param: A },
@@ -334,6 +333,18 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       const anonR = await asActor(db, anon, (c) => attempt(c, ins, [param]));
       expect(anonR.ok).toBe(false);
       expect(await count(service, `select 1 from ${table}`)).toBeGreaterThan(0);
+    });
+  });
+
+  describe("notices", () => {
+    it("refuses the person it is for, and visitors, outright: only the server reads or writes them", async () => {
+      for (const actor of [asA, anon]) {
+        for (const sql of ["select 1 from notices", "insert into notices (person, owner, kind, title) values ($1, $1, 'site-down', 'T')", "update notices set read_at = now()", "delete from notices"]) {
+          const r = await asActor(db, actor, (c) => attempt(c, sql, sql.includes("$1") ? [A] : []));
+          expect(r.ok, sql).toBe(false);
+        }
+      }
+      expect(await count(service, "select 1 from notices")).toBe(1);
     });
   });
 
