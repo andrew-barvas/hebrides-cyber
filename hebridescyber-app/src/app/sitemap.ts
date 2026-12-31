@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { supabase } from "@/lib/supabaseClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { SITE_PAGES } from "@/lib/sitePages";
 import { threatWatchEnabled } from "@/lib/threatWatch/config";
 import { listPublicAdvisories, publicAdvisoriesEnabled } from "@/lib/threatWatch/publicAdvisories";
 import { allVulnLinks, autoListEnabled, reviewedByCve, vulnSlug } from "@/lib/threatWatch/publicVulns";
@@ -12,33 +13,6 @@ import { allVulnLinks, autoListEnabled, reviewedByCve, vulnSlug } from "@/lib/th
 // looser one, so the sitemap never lists a post that 404s).
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 
-const STATIC_PAGES: Array<{ path: string; changeFrequency: MetadataRoute.Sitemap[number]["changeFrequency"]; priority: number }> = [
-  { path: "", changeFrequency: "weekly", priority: 1.0 },
-  { path: "/scanner", changeFrequency: "monthly", priority: 0.9 },
-  { path: "/pricing", changeFrequency: "monthly", priority: 0.9 },
-  { path: "/what-we-check", changeFrequency: "monthly", priority: 0.8 },
-  { path: "/how-scoring-works", changeFrequency: "monthly", priority: 0.5 },
-  { path: "/scan-traffic", changeFrequency: "monthly", priority: 0.4 },
-  { path: "/check", changeFrequency: "monthly", priority: 0.8 },
-  { path: "/web-check-alternative", changeFrequency: "monthly", priority: 0.8 },
-  { path: "/cyber-essentials", changeFrequency: "monthly", priority: 0.8 },
-  { path: "/ai-threats", changeFrequency: "monthly", priority: 0.6 },
-  { path: "/sample-reports", changeFrequency: "monthly", priority: 0.6 },
-  { path: "/sbom", changeFrequency: "monthly", priority: 0.5 },
-  { path: "/services", changeFrequency: "monthly", priority: 0.7 },
-  { path: "/lookout", changeFrequency: "monthly", priority: 0.8 },
-  { path: "/lookout/sample", changeFrequency: "monthly", priority: 0.5 },
-  { path: "/blog", changeFrequency: "daily", priority: 0.7 },
-  { path: "/how-we-write", changeFrequency: "yearly", priority: 0.3 },
-  { path: "/agencies", changeFrequency: "monthly", priority: 0.6 },
-  { path: "/docs/ci", changeFrequency: "monthly", priority: 0.5 },
-  { path: "/docs/api", changeFrequency: "monthly", priority: 0.5 },
-  { path: "/contact", changeFrequency: "yearly", priority: 0.5 },
-  { path: "/trust", changeFrequency: "monthly", priority: 0.4 },
-  { path: "/privacy", changeFrequency: "yearly", priority: 0.2 },
-  { path: "/terms", changeFrequency: "yearly", priority: 0.2 },
-];
-
 // Rendered on every request. The old hourly cache (revalidate = 3600) was
 // never refreshed on Azure Static Web Apps, only replaced by the next deploy,
 // so the feed (and this sitemap) sat on 20 November 2026 for weeks while briefs kept publishing.
@@ -46,7 +20,7 @@ export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // /threat-watch 404s while Threat Watch is off.
-  const pages = threatWatchEnabled() ? [...STATIC_PAGES, { path: "/threat-watch", changeFrequency: "monthly" as const, priority: 0.8 }] : STATIC_PAGES;
+  const pages = threatWatchEnabled() ? [...SITE_PAGES, { path: "/threat-watch", changeFrequency: "monthly" as const, priority: 0.8 }] : SITE_PAGES;
   const staticEntries: MetadataRoute.Sitemap = pages.map((p) => ({
     url: `${SITE_URL}${p.path}`,
     changeFrequency: p.changeFrequency,
