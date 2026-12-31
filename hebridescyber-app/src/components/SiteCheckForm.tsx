@@ -16,7 +16,7 @@ export default function SiteCheckForm({ id }: { id: string }) {
         required
         maxLength={253}
         placeholder="yourbusiness.com"
-        className="flex-1 rounded-md border border-cyberborder bg-cyberbg px-4 py-3 text-base text-cybertext placeholder:text-cybermuted/70 focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40"
+        className="flex-1 rounded-md border border-cyberborder bg-cyberbg px-4 py-3 text-base text-cybertext placeholder:text-cybermuted focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40"
       />
       <button
         type="submit"

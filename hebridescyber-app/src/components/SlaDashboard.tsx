@@ -281,26 +281,26 @@ export default function SlaDashboard({ token }: { token: string | null }) {
                     </td>
                     <td
                       data-label="Site"
-                      className="flex items-baseline justify-between gap-3 py-0.5 text-cybermuted before:shrink-0 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted/60 before:content-[attr(data-label)] sm:table-cell sm:py-2.5 sm:pr-4 sm:before:hidden"
+                      className="flex items-baseline justify-between gap-3 py-0.5 text-cybermuted before:shrink-0 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:table-cell sm:py-2.5 sm:pr-4 sm:before:hidden"
                     >
                       {item.host}
                     </td>
                     <td
                       data-label="First seen"
-                      className="flex items-baseline justify-between gap-3 py-0.5 tabular-nums text-cybermuted before:shrink-0 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted/60 before:content-[attr(data-label)] sm:table-cell sm:py-2.5 sm:pr-4 sm:before:hidden"
+                      className="flex items-baseline justify-between gap-3 py-0.5 tabular-nums text-cybermuted before:shrink-0 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:table-cell sm:py-2.5 sm:pr-4 sm:before:hidden"
                     >
                       {formatDate(item.firstSeenAt)}
                     </td>
                     <td
                       data-label="Due"
-                      className="flex items-baseline justify-between gap-3 py-0.5 tabular-nums text-cybermuted before:shrink-0 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted/60 before:content-[attr(data-label)] sm:table-cell sm:py-2.5 sm:pr-4 sm:before:hidden"
+                      className="flex items-baseline justify-between gap-3 py-0.5 tabular-nums text-cybermuted before:shrink-0 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:table-cell sm:py-2.5 sm:pr-4 sm:before:hidden"
                     >
                       {formatDate(item.dueAt)}
                     </td>
                     <td
                       data-label="Status"
                       className={cn(
-                        "flex items-baseline justify-between gap-3 py-0.5 font-medium tabular-nums before:shrink-0 before:font-mono before:text-[10px] before:font-normal before:uppercase before:tracking-wide before:text-cybermuted/60 before:content-[attr(data-label)] sm:table-cell sm:py-2.5 sm:before:hidden",
+                        "flex items-baseline justify-between gap-3 py-0.5 font-medium tabular-nums before:shrink-0 before:font-mono before:text-[10px] before:font-normal before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:table-cell sm:py-2.5 sm:before:hidden",
                         STATE_CLASS[item.state],
                       )}
                     >
@@ -362,25 +362,25 @@ export default function SlaDashboard({ token }: { token: string | null }) {
                     <th scope="row" className="block pb-1 text-left font-medium text-cybertext sm:table-cell sm:py-2 sm:pr-3">{SEVERITY_LABEL[s]}</th>
                     <td
                       data-label="Target"
-                      className="flex items-baseline justify-between gap-3 py-0.5 text-cybermuted before:shrink-0 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted/60 before:content-[attr(data-label)] sm:table-cell sm:py-2 sm:pr-3 sm:before:hidden"
+                      className="flex items-baseline justify-between gap-3 py-0.5 text-cybermuted before:shrink-0 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:table-cell sm:py-2 sm:pr-3 sm:before:hidden"
                     >
                       {policy.days[s]}d
                     </td>
                     <td
                       data-label="Fixed"
-                      className="flex items-baseline justify-between gap-3 py-0.5 text-cybermuted before:shrink-0 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted/60 before:content-[attr(data-label)] sm:table-cell sm:py-2 sm:pr-3 sm:before:hidden"
+                      className="flex items-baseline justify-between gap-3 py-0.5 text-cybermuted before:shrink-0 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:table-cell sm:py-2 sm:pr-3 sm:before:hidden"
                     >
                       {r.count}
                     </td>
                     <td
                       data-label="Median"
-                      className="flex items-baseline justify-between gap-3 py-0.5 text-cybermuted before:shrink-0 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted/60 before:content-[attr(data-label)] sm:table-cell sm:py-2 sm:pr-3 sm:before:hidden"
+                      className="flex items-baseline justify-between gap-3 py-0.5 text-cybermuted before:shrink-0 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:table-cell sm:py-2 sm:pr-3 sm:before:hidden"
                     >
                       {r.medianDaysToFix === null ? "—" : `${Math.round(r.medianDaysToFix * 10) / 10}d`}
                     </td>
                     <td
                       data-label="In SLA"
-                      className="flex items-baseline justify-between gap-3 py-0.5 text-cybermuted before:shrink-0 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted/60 before:content-[attr(data-label)] sm:table-cell sm:py-2 sm:before:hidden"
+                      className="flex items-baseline justify-between gap-3 py-0.5 text-cybermuted before:shrink-0 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:table-cell sm:py-2 sm:before:hidden"
                     >
                       {r.count === 0 ? "—" : `${Math.round((r.withinSla / r.count) * 100)}%`}
                     </td>

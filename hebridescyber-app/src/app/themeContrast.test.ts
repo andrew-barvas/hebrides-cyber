@@ -26,15 +26,25 @@ const contrast = (a: Rgb, b: Rgb) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
+/** Tailwind's -400 shades, which badges and errors use as text on a tint of themselves. */
+const SHADES: Record<string, Rgb> = { red: [248, 113, 113], orange: [251, 146, 60], amber: [251, 191, 36], yellow: [250, 204, 21], blue: [96, 165, 250], emerald: [52, 211, 153] };
 const TOKENS = { cybertext: "text", neon: "neon", cybermuted: "muted" } as const;
-const used = [...new Set(execFileSync("git", ["grep", "-ohE", "\\btext-(cybertext|neon|cybermuted)(/[0-9]+)?", "--", "src/app", "src/components"], { encoding: "utf8" }).trim().split(/\r?\n/))].sort();
+const inUse = (pattern: string) =>
+  [...new Set(execFileSync("git", ["grep", "-ohE", pattern, "--", "src/app/*.tsx", "src/components/*.tsx"], { encoding: "utf8" }).trim().split(/\r?\n/))].sort();
+const used = inUse("\\btext-(cybertext|neon|cybermuted)(/[0-9]+)?");
+const shadesUsed = inUse("\\btext-[a-z]+-400(/[0-9]+)?");
 
-/** The strength a faded class really has: its own number, unless this theme's rules raise it. */
-function strength(theme: "light" | "dark", cls: string): number {
+/** This theme's own rule for a class, if it has one. */
+function rule(theme: "light" | "dark", cls: string): string | null {
   const prefix = theme === "light" ? ":root:not(.dark)" : ".dark";
   const at = css.search(new RegExp(`${prefix} .${cls.replace("/", "\\/")}`.replace(/[.()\\/]/g, "\\$&") + "[,\\s]"));
-  if (at >= 0) return Number(/\/ ([\d.]+)\)/.exec(css.slice(at, css.indexOf("}", at)))?.[1] ?? 1);
-  return cls.includes("/") ? Number(cls.split("/")[1]) / 100 : 1;
+  return at >= 0 ? css.slice(css.indexOf("{", at), css.indexOf("}", at)) : null;
+}
+const faded = (cls: string) => (cls.includes("/") ? Number(cls.split("/")[1]) / 100 : 1);
+/** The strength a faded class really has: its own number, unless this theme's rules raise it. */
+function strength(theme: "light" | "dark", cls: string): number {
+  const own = rule(theme, cls);
+  return own ? Number(/\/ ([\d.]+)\)/.exec(own)?.[1] ?? 1) : faded(cls);
 }
 
 describe.each([["light", blockOf(":root")], ["dark", blockOf(".dark")]] as const)("text in the %s theme", (theme, tokens) => {
@@ -48,5 +58,18 @@ describe.each([["light", blockOf(":root")], ["dark", blockOf(".dark")]] as const
       return ratio < REQUIRED ? [`${ratio.toFixed(2)} on ${name}`] : [];
     });
     expect(faint).toEqual([]);
+  });
+
+  it.each(shadesUsed)("%s can be read on a tint of itself", (cls) => {
+    const shade = SHADES[cls.slice(5).split("-")[0]];
+    const own = /rgb\((\d+) (\d+) (\d+)\)/.exec(rule(theme, cls) ?? "");
+    const ink = own ? own.slice(1).map(Number) : shade;
+    const ratios = [page, surfaces.panel].flatMap((under) => [0, 0.1, 0.2].map((tint) => mix(shade, under, tint))).map((under) => contrast(mix(ink, under, own ? 1 : faded(cls)), under));
+    expect(Math.min(...ratios)).toBeGreaterThanOrEqual(REQUIRED);
+  });
+
+  it.each(["danger", "warning"])("%s can be read on a tint of itself", (name) => {
+    const ink = colour(tokens, name);
+    expect(Math.min(...[0, 0.1].map((tint) => contrast(ink, mix(ink, page, tint))))).toBeGreaterThanOrEqual(REQUIRED);
   });
 });
