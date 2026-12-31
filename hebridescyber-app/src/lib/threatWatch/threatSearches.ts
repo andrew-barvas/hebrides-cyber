@@ -18,6 +18,7 @@ import type { AdvisoriesResult } from "./publicAdvisories";
 import { loadPublicItems } from "./publicItems";
 import { describeSearch, filterOf, savedQuery, type SavedSearch } from "./threatSearchText";
 import { filterItems, type ListItem } from "./vulnFilter";
+import { recordNotice } from "../notices";
 
 export const MAX_SEARCHES = 10;
 /** A little under a day, so a daily email doesn't slip later each time. */
@@ -152,7 +153,12 @@ async function tell(supabase: SupabaseClient, owner: string, found: Found[], now
   if (userError) throw new Error(`could not read who to email: ${userError.message}`);
   const to = (user as { email: string | null } | null)?.email;
   if (!to) return false;
-  return sendOnce(supabase, "threat_searches", found, now, (claimed) => send({ to, ...searchEmail(claimed, siteUrl) }));
+  return sendOnce(supabase, "threat_searches", found, now, async (claimed) => {
+    const message = searchEmail(claimed, siteUrl);
+    const sent = await send({ to, ...message });
+    if (sent.ok) await recordNotice(supabase, { owner, kind: "threat-search", title: message.subject, path: "/threats" });
+    return sent;
+  });
 }
 
 /**

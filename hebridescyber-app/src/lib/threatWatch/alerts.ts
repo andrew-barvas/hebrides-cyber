@@ -61,6 +61,7 @@ import { toExposureView, type ExposureDbRow, type ExposureView } from "./exposur
 import type { AssetKind } from "./reasons";
 import { SETTLED_STATUSES, type ExposureStatus } from "./transitions";
 import { RUN_JOBS } from "./watermark";
+import { recordNotice } from "../notices";
 
 export { DEFAULT_ESCALATE_FIRST_HOURS, DEFAULT_ESCALATE_SECOND_HOURS };
 export const ALERT_JOB = RUN_JOBS.alerts;
@@ -205,8 +206,8 @@ export function accessFor(owner: OwnerContext): PlanChannels {
   return planChannels({ paid: active, pro: owner.isAdmin || (active && planIncludes(owner.plan, "pro")), agency: owner.isAdmin || (active && planIncludes(owner.plan, "agency")) });
 }
 
-/** The owner's email, plus team admins on urgent routes, plus the extra recipients who are still on the team. */
-export async function recipientsFor(supabase: SupabaseClient, ownerId: string, withAdmins: boolean, extra: string[]): Promise<string[]> {
+/** Who to tell, by user id: the owner, team admins on urgent routes, and the extra recipients who are still on the team. */
+export async function recipientIds(supabase: SupabaseClient, ownerId: string, withAdmins: boolean, extra: string[]): Promise<string[]> {
   // A failed read throws: "couldn't look up who to tell" must never read as "nobody to tell".
   const ids = new Set<string>([ownerId]);
   if (withAdmins || extra.length > 0) {
@@ -222,16 +223,22 @@ export async function recipientsFor(supabase: SupabaseClient, ownerId: string, w
       }
     }
   }
-  const { data: users, error: userError } = await supabase.from("users").select("id, email").in("id", [...ids]);
+  return [...ids].slice(0, 25);
+}
+
+export async function emailsOf(supabase: SupabaseClient, ids: string[]): Promise<string[]> {
+  const { data: users, error: userError } = await supabase.from("users").select("id, email").in("id", ids);
   if (userError) throw new Error(`could not read recipients: ${userError.message}`);
   const emails = ((users ?? []) as Array<{ email: string | null }>).map((u) => u.email).filter((e): e is string => typeof e === "string" && e.includes("@"));
-  return [...new Set(emails)].slice(0, 25);
+  return [...new Set(emails)];
 }
 
 // ---- Message copy ---------------------------------------------------------------------------
 
+export const threatPath = (slug: string) => `/dashboard/threats/${encodeURIComponent(slug)}` as const;
+
 export function threatLink(siteUrl: string, slug: string): string {
-  return `${siteUrl}/dashboard/threats/${encodeURIComponent(slug)}`;
+  return `${siteUrl}${threatPath(slug)}`;
 }
 
 export function alertTitle(route: AlertRoute, threat: ThreatMeta, assetCount: number): string {
@@ -623,9 +630,11 @@ async function sendUnsent(
     if (!threat) continue;
     const s = settingsFor(settings, g.owner);
     const access = accessFor(owner);
+    let people: string[];
     let emails: string[];
     try {
-      emails = await recipientsFor(supabase, g.owner, g.route === "urgent" && access.escalation, access.chat ? s.extraRecipients : []);
+      people = await recipientIds(supabase, g.owner, g.route === "urgent" && access.escalation, access.chat ? s.extraRecipients : []);
+      emails = await emailsOf(supabase, people);
     } catch (err) {
       // Left as they are: the next run tries again.
       out.errors.push(`${g.owner} ${threat.slug}: ${(err as Error).message}`);
@@ -646,6 +655,9 @@ async function sendUnsent(
       if (e) out.errors.push(`${g.owner}: could not record a route with no channels: ${e.message}`);
       continue;
     }
+    // Also once for each asset.
+    const firstTry = g.rows.filter((r) => r.attempts === 0).length;
+    if (firstTry > 0) await recordNotice(supabase, { owner: g.owner, people, kind: "threat-exposure", title: alertTitle(g.route, threat, firstTry), path: threatPath(threat.slug) });
     const sentNow = new Map<string, Set<string>>(g.rows.map((r) => [r.id, new Set(r.channels_sent ?? [])]));
     const failures: string[] = [];
 
@@ -765,9 +777,11 @@ async function escalate(
     const s = settingsFor(settings, owner);
     const hours = level === 2 ? s.secondHours : s.firstHours;
     const groupViews = items.map((d) => views.get(d.row.exposure_id)).filter((v): v is ExposureView => Boolean(v));
+    let people: string[];
     let emails: string[];
     try {
-      emails = await recipientsFor(supabase, owner, true, []);
+      people = await recipientIds(supabase, owner, true, []);
+      emails = await emailsOf(supabase, people);
     } catch (err) {
       out.errors.push(`${owner} ${threat.slug}: escalation: ${(err as Error).message}`);
       continue;
@@ -793,6 +807,7 @@ async function escalate(
       if (errors.length > 0) out.errors.push(`${owner} ${threat.slug}: escalation not delivered: ${errors.join("; ")}`);
       continue;
     }
+    await recordNotice(supabase, { owner, people, kind: "threat-exposure", title: `${level === 2 ? "Still open" : "Not picked up"}: ${threat.name} (${groupViews.length} asset${groupViews.length === 1 ? "" : "s"})`, path: threatPath(threat.slug) });
     const nowIso = now.toISOString();
     const patch = level === 2 ? { escalated_second_at: nowIso } : { escalated_first_at: nowIso };
     const ids = items.map((d) => d.row.id);

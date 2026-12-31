@@ -29,6 +29,7 @@ import {
   type NoticeStage,
   type ReverifyRow,
 } from "../lib/verificationExpiry";
+import { recordNotice } from "../lib/notices";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -139,8 +140,12 @@ async function main() {
         console.warn(`[reverify] ${row.id}: owner has no email on file; notice not sent`);
         continue;
       }
-      const sent = await sendEmail({ to, ...noticeEmail(row.domain, decision.notice, row.expires_at, now) });
-      if (sent.ok) notices++;
+      const message = noticeEmail(row.domain, decision.notice, row.expires_at, now);
+      const sent = await sendEmail({ to, ...message });
+      if (sent.ok) {
+        notices++;
+        await recordNotice(db, { owner: row.owner, kind: "ownership", title: message.subject, path: "/dashboard/assets#domain-verification" });
+      }
       else await untold("email refused");
     }
   }

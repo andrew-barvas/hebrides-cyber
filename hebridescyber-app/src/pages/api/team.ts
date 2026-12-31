@@ -13,6 +13,7 @@ import { logAuditEvent } from "@/lib/audit";
 import { sendPlainEmail } from "@/lib/plainEmail";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { hasTwoStep, membersWithoutTwoStep } from "@/lib/teamTwoStep";
+import { recordNotice } from "@/lib/notices";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 const MAX_TEAM_NAME_LENGTH = 60;
@@ -205,6 +206,8 @@ async function tell(teamName: string, from: string, now: boolean, userIds: strin
     `Your account doesn't have it yet. Until you set it up, you won't be able to see the team's scans and reports${now ? "" : " after that date"}. Your own account isn't affected.`,
     `It takes a couple of minutes with an authenticator app. Sign in and open your account page: ${SITE_URL}/account`,
   ].join("\n\n");
+  // Each about the person's own account: the rule may already hide the team's.
+  await Promise.all(userIds.map((id) => recordNotice(supabaseAdmin, { owner: id, kind: "two-factor", title: `Set up two-factor sign-in for ${name}`, path: "/account" })));
   const sent = await Promise.all(((data ?? []) as Array<{ email: string | null }>).map((u) => (u.email ? sendPlainEmail(u.email, `Set up two-factor sign-in for ${name}`, text) : false)));
   return sent.filter(Boolean).length;
 }

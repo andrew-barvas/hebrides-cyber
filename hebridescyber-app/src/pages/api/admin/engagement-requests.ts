@@ -15,6 +15,7 @@ import { applyScopeChanges } from "@/lib/engagements";
 import { customerEmails } from "@/lib/lookoutCustomer";
 import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
 import { parseBody } from "@/lib/validate";
+import { recordNotice } from "@/lib/notices";
 
 const requestId = z.string().uuid();
 const bodySchema = z.discriminatedUnion("action", [
@@ -50,6 +51,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!moved.ok) return res.status(500).json({ error: moved.error.message });
     if (!moved.data) return res.status(409).json({ error: GONE });
     await audit(moved.data.owner, "engagement_request.declined", {});
+    await recordNotice(supabaseAdmin, { owner: moved.data.owner, kind: "engagement", title: "We've answered your request for a test", path: "/dashboard/engagements" });
     await notifyOwner(supabaseAdmin, moved.data.owner, "Your testing request", "We've answered your request for a test. Our answer is on your testing page.", "/dashboard/engagements");
     return res.status(200).json({ ok: true });
   }
@@ -74,6 +76,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // The engagement exists from here, so a problem adding systems is reported, not failed.
   const scope = await applyScopeChanges(supabaseAdmin, { id, owner }, adminId, { add: systems.map((host) => ({ host, included: true })), remove: [] });
   const added = scope.status === "ok" ? scope.data.added.map((a) => a.host) : [];
+  await recordNotice(supabaseAdmin, { owner, kind: "engagement", title: "We've accepted your request for a test", path: "/dashboard/engagements" });
   await notifyOwner(supabaseAdmin, owner, "Your testing request", "We've accepted your request for a test. Nothing is tested yet: the next steps are on your testing page.", "/dashboard/engagements");
   return res.status(201).json({ engagementId: id, notAdded: systems.filter((s) => !added.includes(s)) });
 }

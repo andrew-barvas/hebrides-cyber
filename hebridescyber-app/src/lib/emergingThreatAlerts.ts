@@ -53,6 +53,7 @@ import { loadKev } from "./scanners/threatIntel";
 import { sendSlackThreatAlert, type ThreatAlertItem } from "./slack";
 import { hostInventory, matchStoredHost, type HostInventory } from "./kevRecheck/match";
 import { queueKevRechecks, type SiteMatch } from "./kevRecheck/service";
+import { recordNotice, sitePath } from "./notices";
 
 export const NVD_CVE_API = "https://services.nvd.nist.gov/rest/json/cves/2.0";
 export const OSV_VULN_API = "https://api.osv.dev/v1/vulns";
@@ -539,6 +540,9 @@ export async function deliver(
     } catch (err) {
       errors.push(`Teams alert for owner ${owner.ownerId} failed: ${(err as Error).message}`);
     }
+  }
+  if (delivered) {
+    await recordNotice(supabase, { owner: owner.ownerId, kind: items.every((i) => i.kit) ? "kit-watch" : "emerging-threat", title: buildThreatAlertEmail(items, siteUrl).subject, path: sitePath(alertLink(items[0], siteUrl)) });
   }
   return { delivered, errors };
 }

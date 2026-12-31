@@ -5,6 +5,7 @@
 // record is on the engagement page either way.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
+import { recordNotice } from "./notices";
 
 const site = () => (process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk").replace(/\/$/, "");
 
@@ -24,8 +25,11 @@ export async function notifyTeam(reference: string, what: string): Promise<boole
 
 export const engagementUrl = (id: string) => `${site()}/dashboard/engagements/${id}`;
 
-export function notifyCustomer(admin: SupabaseClient, engagement: { id: string; owner: string; reference: string }, what: string, detail: string): Promise<boolean> {
-  return notifyOwner(admin, engagement.owner, `Engagement ${engagement.reference}: ${what}`, detail, `/dashboard/engagements/${engagement.id}`);
+export async function notifyCustomer(admin: SupabaseClient, engagement: { id: string; owner: string; reference: string }, what: string, detail: string): Promise<boolean> {
+  const title = `Engagement ${engagement.reference}: ${what}`;
+  const path = `/dashboard/engagements/${engagement.id}` as const;
+  await recordNotice(admin, { owner: engagement.owner, kind: "engagement", title, path });
+  return notifyOwner(admin, engagement.owner, title, detail, path);
 }
 
 /** Everyone with a sign-in to this engagement now (migration 172). One failed email doesn't stop the others. */

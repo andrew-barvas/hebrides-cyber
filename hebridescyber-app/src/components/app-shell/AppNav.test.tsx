@@ -90,7 +90,7 @@ describe("clients", () => {
 describe("testing engagements", () => {
   it("is near the top for someone who has one, and absent otherwise", () => {
     expect(navItems().map((i) => i.label)).not.toContain("Testing engagements");
-    expect(navItems({ testing: true }).map((i) => i.label).slice(0, 4)).toEqual(["Overview", "Work list", "Testing engagements", "Scans"]);
+    expect(navItems({ testing: true }).map((i) => i.label).slice(0, 5)).toEqual(["Overview", "Notices", "Work list", "Testing engagements", "Scans"]);
     expect(activeNavHref("/dashboard/engagements/e1", navItems({ testing: true }))).toBe("/dashboard/engagements");
   });
 });
@@ -113,11 +113,26 @@ describe("AppSidebar groups", () => {
 });
 
 describe("AppMobileNav", () => {
+  it("says how many notices are unread, in both menus, and nothing when none are", () => {
+    const both = (unread: number) => (
+      <>
+        <AppMobileNav unread={unread} />
+        <AppSidebar unread={unread} summary={{ plan: "pro", billingPlan: "pro", planStatus: "active" }} />
+      </>
+    );
+    const { rerender } = render(both(4));
+    expect(screen.getAllByRole("link", { name: "Notices 4 unread" })).toHaveLength(2);
+    rerender(both(120));
+    expect(screen.getAllByRole("link", { name: "Notices 99+ unread" })).toHaveLength(2);
+    rerender(both(0));
+    expect(screen.getAllByRole("link", { name: "Notices" })).toHaveLength(2);
+  });
+
   it("renders every section with the current one marked", () => {
     state.pathname = "/dashboard/integrations";
     render(<AppMobileNav />);
     const links = screen.getAllByRole("link");
-    expect(links.map((l) => l.textContent)).toEqual(["Overview", "Work list", "Scans", "Trends", "Findings", "Assets", "SLAs", "Cyber Essentials", "Questionnaires", "Alerts", "Integrations", "Account", "Help"]);
+    expect(links.map((l) => l.textContent)).toEqual(["Overview", "Notices", "Work list", "Scans", "Trends", "Findings", "Assets", "SLAs", "Cyber Essentials", "Questionnaires", "Alerts", "Integrations", "Account", "Help"]);
     expect(screen.getByRole("link", { name: "Integrations" })).toHaveAttribute("aria-current", "page");
   });
 

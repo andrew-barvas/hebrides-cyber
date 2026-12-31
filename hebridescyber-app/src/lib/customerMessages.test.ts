@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { ALERT_KINDS } from "./alertKinds";
 import { MESSAGE_GROUPS } from "./customerMessages";
+import { NOT_NOTICES, NOTICE_AREAS, NOTICE_KINDS, noticeLabel } from "./noticeKinds";
 
 // Every file that sends email, and the messages on /dashboard/alerts it
 // accounts for. A new sender fails here until it is listed: add the message to
@@ -88,6 +89,21 @@ describe("the list of everything we send", () => {
     expect(new Set(ids).size).toBe(ids.length);
     const sent = Object.values(SENDERS).flatMap((s) => ("why" in s ? [] : s));
     expect([...ids].sort()).toEqual([...new Set([...sent, ...NOT_OUR_EMAIL])].sort());
+  });
+
+  it("puts each message in the notices list, or says why not", () => {
+    expect([...NOTICE_KINDS, ...Object.keys(NOT_NOTICES)].sort()).toEqual(messages.map((m) => m.id).sort());
+    expect(NOTICE_AREAS.flatMap((a) => a.kinds).sort()).toEqual([...NOTICE_KINDS].sort());
+    expect(noticeLabel("site-down")).toEqual({ label: "Site down or back up", area: "Changes to your sites and devices" });
+    expect(noticeLabel("retired-kind")).toBeNull();
+  });
+
+  it("records a notice wherever one of those messages is sent", () => {
+    const code = execFileSync("git", ["grep", "-hE", "recordNotice\\(", "--", "src/lib", "src/pages", "src/scripts", ":!*.test.ts"], { encoding: "utf8" });
+    // The alerts about a customer's sites go through one function, which passes the kind on.
+    const missing = NOTICE_KINDS.filter((k) => !(ALERT_KINDS as readonly string[]).includes(k) && !code.includes(`"${k}"`));
+    expect(missing).toEqual([]);
+    expect(code).toContain("owner.ownerId, kind, title: subject");
   });
 
   it("shows every switch a customer has", () => {
