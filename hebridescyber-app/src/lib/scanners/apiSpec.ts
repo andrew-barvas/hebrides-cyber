@@ -329,7 +329,7 @@ export async function checkApiSpecPassive(
     const findings: Finding[] = [];
     const states = new Map<ApiEndpoint, Omit<EndpointCoverage, "method" | "path">>();
     const incomplete = new Set<string>();
-    const baseUrl = targetUrl.replace(/\/+$/, "");
+    const baseUrl = specBaseUrl(rawSpec, targetUrl);
 
     const authId = (ep: ApiEndpoint) => `api-spec.auth-bypass:${ep.method}:${ep.path}`;
     const responseIds = (ep: ApiEndpoint) => [`api-spec.excessive-data:${ep.path}`, `api-spec.undocumented-fields:${ep.path}`];
@@ -447,7 +447,7 @@ export async function checkApiSpecInjection(
     }
 
     const findings: Finding[] = [];
-    const baseUrl = targetUrl.replace(/\/+$/, "");
+    const baseUrl = specBaseUrl(rawSpec, targetUrl);
 
     // SQLi payloads — minimal, designed to trigger error messages not exploit
     const sqliPayloads = ["' OR '1'='1", "1; SELECT 1--", "' UNION SELECT NULL--"];
@@ -566,6 +566,17 @@ export async function checkApiSpecInjection(
 }
 
 // ---- Helpers -------------------------------------------------------------
+
+const trimmed = (url: string) => url.replace(/\/+$/, "");
+
+/** Where the API starts: the description's own address when that is on this site, else the site. */
+export function specBaseUrl(spec: Record<string, unknown>, targetUrl: string): string {
+  const site = trimmed(targetUrl);
+  const server = Array.isArray(spec.servers) ? (spec.servers[0] as { url?: unknown } | undefined)?.url : spec.basePath;
+  if (typeof server !== "string" || server.includes("{") || !URL.canParse(server, targetUrl)) return site;
+  const url = new URL(server, targetUrl);
+  return url.origin === new URL(targetUrl).origin && !url.username ? trimmed(url.origin + url.pathname) : site;
+}
 
 /** Resolve an OpenAPI path template against a base URL, replacing path params with safe defaults. */
 function resolveUrl(baseUrl: string, path: string): string {
