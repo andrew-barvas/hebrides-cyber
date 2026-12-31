@@ -70,7 +70,7 @@ describe("saving a search", () => {
 
   it("does nothing before its table exists", async () => {
     db.fail({ table: "threat_searches", op: "*", message: "no table", code: "42P01" });
-    expect(await run()).toMatchObject({ skipped: "migrations 142 and 194 are not both applied", errors: [] });
+    expect(await run()).toMatchObject({ skipped: "migrations 142 and 196 are not both applied", errors: [] });
   });
 
   it("saves nothing when the list can't be read, or the first email would hold all of it", async () => {
@@ -169,7 +169,7 @@ describe("sending a search somewhere other than email", () => {
   const slack = vi.fn();
   const teams = vi.fn();
   const channels = { slack, teams };
-  const setUp = (over: { plan?: string; slack?: string | null; hooks?: object[] } = {}) => {
+  const setUp = (over: { plan?: string; slack?: string | null; hooks?: Array<Record<string, unknown>> } = {}) => {
     db = memoryDb({
       threat_searches: [], webhook_deliveries: [], webhooks: over.hooks ?? [HOOK], site_alerts: [], notices: [],
       users: [{ id: "u1", email: "one@example.test", is_admin: false }],

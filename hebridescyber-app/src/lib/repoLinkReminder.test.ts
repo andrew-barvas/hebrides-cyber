@@ -15,7 +15,7 @@ const db = () =>
         select: () => q,
         is: () => q,
         eq: () => q,
-        maybeSingle: async () => ({ data: { email: "owner@example.com" }, error: null }),
+        maybeSingle: async () => ownerRead,
         update: (row: Record<string, unknown>) => ({ in: async (_c: string, ids: string[]) => (marked.push({ ids, row }), { error: null }) }),
         then: (r: (v: unknown) => void) => r(table === "repo_connections" ? { data: rows, error: null } : { data: null, error: null }),
       };
@@ -23,7 +23,9 @@ const db = () =>
     },
   }) as unknown as SupabaseClient;
 
+let ownerRead: { data: unknown; error: { message: string } | null };
 beforeEach(() => {
+  ownerRead = { data: { email: "owner@example.com" }, error: null };
   rows = [
     { id: "1", owner: "o1", github_repo: "acme/site" },
     { id: "2", owner: "o1", github_repo: "acme/api" },
@@ -59,6 +61,14 @@ describe("repo link reminders", () => {
     sendEmailMock.mockResolvedValue({ ok: false, error: "RESEND_API_KEY not configured" });
     const r = await sendRepoLinkReminders(db());
     expect(r.errors).toHaveLength(2);
+    expect(marked).toEqual([]);
+  });
+
+  it("reports an address it couldn't read, and leaves the reminder for next time", async () => {
+    ownerRead = { data: null, error: { message: "down" } };
+    const r = await sendRepoLinkReminders(db());
+    expect(r).toMatchObject({ sent: 0, skipped: 0 });
+    expect(r.errors[0]).toContain("down");
     expect(marked).toEqual([]);
   });
 });

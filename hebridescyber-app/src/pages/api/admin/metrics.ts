@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { countCancelReasons } from "@/lib/cancelReasons";
 import { readAllRows } from "@/lib/pagedRead";
+import { loadPhoneUse } from "@/lib/phoneUse";
 import { loadWeeklyFunnel } from "@/lib/weeklyFunnel";
 import { computeMrr, churnRatePct, type RevenueSubRow } from "@/lib/revenueMetrics";
 
@@ -87,6 +88,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return null;
   });
 
+  const phoneUse = await loadPhoneUse(supabaseAdmin).catch((err: Error) => {
+    console.error("[admin/metrics]", err.message);
+    return null;
+  });
+
   // Only include statuses that actually occur, matching the previous
   // behaviour of building this object incrementally from real rows.
   const scansByStatus = Object.fromEntries(scanStatusCounts.filter(([, count]) => count > 0));
@@ -131,6 +137,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     },
     // Last week, then the week before. Null when they couldn't be read, never noughts.
     funnel,
+    // Newest first; empty before the first count, null when it couldn't be read.
+    phoneUse,
     recentSignups: recentSignups ?? [],
   });
 }

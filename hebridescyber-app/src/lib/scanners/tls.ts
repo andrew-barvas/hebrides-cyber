@@ -11,6 +11,7 @@
 // problems ever became a finding. Nothing is sent over this connection; it
 // only reads the certificate.
 import { connect as tlsConnect, type PeerCertificate } from "node:tls";
+import { pacedConnection } from "../testPace";
 import { noSuchRecord } from "./dnsAnswer";
 
 export type CertTrustProblem = "expired" | "self-signed" | "hostname-mismatch" | "incomplete-chain" | "untrusted";
@@ -122,7 +123,8 @@ type Handshake =
   | { ok: false; note: string; gone?: boolean };
 
 /** One TLS handshake to host:443, reading whatever certificate it presents. */
-function handshake(host: string, timeoutMs: number): Promise<Handshake> {
+async function handshake(host: string, timeoutMs: number): Promise<Handshake> {
+  await pacedConnection(host);
   return new Promise<Handshake>((resolve) => {
     const socket = tlsConnect({ host, port: 443, servername: host, timeout: timeoutMs, rejectUnauthorized: false }, () => {
       try {

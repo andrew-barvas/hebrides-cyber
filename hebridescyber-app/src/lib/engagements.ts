@@ -21,7 +21,7 @@ import { readAllRows } from "./pagedRead";
 
 export const ENGAGEMENT_COLUMNS =
   "id, owner, reference, state, scan_profile, window_start, window_end, contract_signed_at, contract_signed_by_name, contract_signed_by_role, created_at, closed_at, aborted_at, abort_reason, " +
-  "customer_name, contract_document_ref, roe_document_ref, roe_document_sha256, roe_signed_at, roe_signed_by_name, roe_signed_by_role, expires_at";
+  "customer_name, contract_document_ref, roe_document_ref, roe_document_sha256, roe_signed_at, roe_signed_by_name, roe_signed_by_role, expires_at, max_requests_per_second";
 
 export type EngagementRow = {
   id: string;
@@ -47,6 +47,8 @@ export type EngagementRow = {
   roe_signed_by_name: string | null;
   roe_signed_by_role: string | null;
   expires_at: string | null;
+  /** The most requests a second to each system (migration 194). Null: none agreed. */
+  max_requests_per_second?: number | null;
 };
 
 export const CONTACT_KINDS = ["authoriser", "technical", "emergency"] as const;
@@ -137,7 +139,7 @@ function currentFor(host: string, rows: readonly LinkedAuthorization[], now: Dat
  */
 export async function loadIncludedHostFacts(
   admin: SupabaseClient,
-  engagement: Pick<EngagementRow, "id" | "owner" | "window_start" | "window_end">,
+  engagement: Pick<EngagementRow, "id" | "owner" | "window_start" | "window_end" | "max_requests_per_second">,
   now: Date,
 ): Promise<EngagementResult<TransitionFacts["includedHosts"]>> {
   const scope = await loadScope(admin, engagement.id);
@@ -313,6 +315,15 @@ export async function takeSystemOut(admin: SupabaseClient, id: string, host: str
   if (row.outcome === "not_running") return { status: "ok", data: { outcome: row.outcome, state: row.state as EngagementState } };
   if (row.outcome === "not_listed" || row.outcome === "not_found") return { status: "ok", data: { outcome: row.outcome } };
   return { status: "ok", data: { outcome: row.outcome, authorisationsRevoked: row.authorisations_revoked ?? 0, simulationsWithdrawn: row.simulations_withdrawn ?? 0, signInsErased: row.sign_ins_erased ?? 0 } };
+}
+
+export type SpeedLimitOutcome = { outcome: "set" | "same" | "not_lower"; was: number | null } | { outcome: "over" | "not_found" };
+
+/** Calls set_engagement_speed_limit() (migration 194), which decides who may move it which way. */
+export async function setSpeedLimit(admin: SupabaseClient, id: string, by: string, perSecond: number | null): Promise<EngagementResult<SpeedLimitOutcome>> {
+  const { data, error } = await admin.rpc("set_engagement_speed_limit", { p_engagement_id: id, p_by: by, p_per_second: perSecond });
+  if (error) return rpcFailure(error);
+  return { status: "ok", data: data as SpeedLimitOutcome };
 }
 
 /** The details still editable before an engagement is authorised. After that, what was checked stays on record. */

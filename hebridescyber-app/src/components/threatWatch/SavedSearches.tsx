@@ -116,7 +116,7 @@ export default function SavedSearches({ filter }: { filter: VulnFilter }) {
       )}
       {searches.length > 0 && (
         <>
-          <p className="text-slatedark/70 dark:text-cybermuted">We tell you when something new matches:</p>
+          <p className="text-slatedark/80 dark:text-cybermuted">We tell you when something new matches:</p>
           <ul>
             {searches.map((s) => (
               <li key={s.id} className="flex flex-wrap items-center gap-x-3">
@@ -144,7 +144,7 @@ export default function SavedSearches({ filter }: { filter: VulnFilter }) {
             ))}
           </ul>
           {channels && (
-            <p className="text-slatedark/70 dark:text-cybermuted">
+            <p className="text-slatedark/80 dark:text-cybermuted">
               {channels.pro ? (
                 <>
                   Send any of them to Slack, Teams or a webhook instead.{" "}

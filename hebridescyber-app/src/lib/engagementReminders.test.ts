@@ -12,7 +12,7 @@ const NOW = new Date("2027-01-10T07:52:00Z");
 const facts = (over: Partial<ReminderFacts> = {}): ReminderFacts => ({ state: "reported", windowStart: null, included: 2, days: 60, publishedAt: null, retests: [], fixDates: [], risks: [], ...over });
 const keys = (over: Partial<ReminderFacts>, now = NOW) => dueReminders(facts(over), now).map((d) => d.key);
 const fix = (dueOn: string, over: object = {}) => ({ id: "f1", fixed: false, agreed: { dueOn, late: dueOn < "2027-01-10" }, ...over });
-const risk = (reviewOn: string | null, over: object = {}) => ({ id: "f1", fixed: false, accepted: reviewOn && { reviewOn }, ...over });
+const risk = (reviewOn: string | null, over: object = {}) => ({ id: "f1", fixed: false, accepted: reviewOn ? { reviewOn } : null, ...over });
 
 describe("dueReminders", () => {
   it("says testing starts, the day before and only when it is authorised", () => {

@@ -31,7 +31,7 @@ export async function loadWeeklyFunnel(sb: SupabaseClient, now: Date = new Date(
 }
 
 /** Pure: the Monday email to us. Always sent, so a quiet week can't be mistaken for a broken job. */
-export function funnelEmail([last, before]: [FunnelWeek, FunnelWeek], adminUrl: string): { subject: string; html: string } {
+export function funnelEmail([last, before]: [FunnelWeek, FunnelWeek], adminUrl: string, extraHtml = ""): { subject: string; html: string } {
   const cell = "padding:6px 16px 6px 0;text-align:left;";
   return {
     subject: `Week of ${dayText(last.from)}: ${countText(last.signUps)} sign-up${last.signUps === 1 ? "" : "s"}, ${countText(last.firstPayments)} started paying`,
@@ -41,6 +41,7 @@ export function funnelEmail([last, before]: [FunnelWeek, FunnelWeek], adminUrl: 
       ...FUNNEL_STEPS.map((s) => `<tr><td style="${cell}">${s.label}</td><td style="${cell}"><strong>${countText(last[s.key])}</strong></td><td style="${cell}">${countText(before[s.key])}</td></tr>`),
       "</table>",
       "<p>Different people can be at each step in the same week, so don't read these as a conversion rate. Our own admin accounts aren't counted.</p>",
+      extraHtml,
       `<p><a href="${escapeHtml(adminUrl)}">Open the admin panel</a></p>`,
     ].join(""),
   };

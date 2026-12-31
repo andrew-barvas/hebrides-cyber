@@ -10,6 +10,7 @@
 // is not set, returns { status: "not_configured" }.
 
 import { outsideGuard } from "../../lib/publicNetwork";
+import { refuseIfPaced } from "../../lib/testPace";
 import { assertNotHalted, currentHalt } from "../../lib/toolHalt";
 
 const ZAP_AJAX_SPIDER_POLL_MS = 10_000;
@@ -70,6 +71,7 @@ export async function runZapAjaxSpider(targetUrl: string): Promise<AjaxSpiderRes
 
   try {
     assertNotHalted();
+    refuseIfPaced("zapAjaxSpider");
     await zapPost<{ scan: string }>(
       zapApiUrl,
       "/JSON/ajaxSpider/action/scan/",

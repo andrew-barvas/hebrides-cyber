@@ -239,6 +239,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "engagement.state_changed": show("testing", "Test moved to its next stage", ["from", "to"]),
   "engagement.contacts_updated": show("testing", "Test contacts changed"),
   "engagement.windows_updated": show("testing", "Testing times changed", ["count"]),
+  "engagement.speed_limit_changed": show("testing", "Test speed limit changed", ["from", "to"]),
   "engagement.aborted": show("testing", "Testing stopped", ["from", "authorisations_revoked"]),
   "engagement_scope.host_added": show("testing", "Address added to the test's scope", ["host", "included"]),
   "engagement_scope.host_removed": show("testing", "Address removed from the test's scope", ["host"]),

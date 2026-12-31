@@ -6,6 +6,7 @@
 // the heavier active scanning tools.
 
 import { isNoAnswer } from "../../lib/scanners/httpProbe";
+import { refuseIfPaced } from "../../lib/testPace";
 import { haltableFetch } from "../../lib/toolHalt";
 import { postShowsCredentialHandling } from "../../lib/scanners/businessLogic";
 import { analyseTokens, describeTokenIssues, MIN_TOKEN_SAMPLES } from "../../lib/scanners/tokenEntropy";
@@ -222,6 +223,8 @@ export async function checkSessionTokenQuality(targetUrl: string, unread: string
 
 export async function runSessionCheck(targetUrl: string): Promise<SessionCheckResult> {
   try {
+    // It sends a burst on purpose, to see whether the site slows it down.
+    refuseIfPaced("sessionCheck");
     const unread: string[] = [];
     const [rateLimitFindings, sessionFixationFindings, idorFindings, tokenFindings] = await Promise.allSettled([
       checkRateLimiting(targetUrl, unread),

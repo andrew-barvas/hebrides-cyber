@@ -2,6 +2,7 @@
 // required. Checks the 30 most security-relevant ports with a short timeout
 // per connection. Runs all probes in parallel for speed.
 import { createConnection } from "node:net";
+import { pacedConnection } from "../testPace";
 import { PORT_TARGETS, type PortRisk } from "./portRisk";
 
 export type PortsResult =
@@ -32,7 +33,8 @@ function probeFromError(err: Error): Probe {
   return codes.every((code) => SILENT_CODES.has(code)) ? "silent" : "failed";
 }
 
-function probePort(host: string, port: number): Promise<Probe> {
+async function probePort(host: string, port: number): Promise<Probe> {
+  await pacedConnection(host);
   return new Promise((resolve) => {
     const socket = createConnection({ host, port }, () => {
       socket.destroy();

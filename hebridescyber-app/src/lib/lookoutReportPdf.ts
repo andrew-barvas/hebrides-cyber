@@ -195,7 +195,7 @@ export async function loadEstateGallery(supabaseAdmin: SupabaseClient, customer:
   const connectionString = process.env.AZURE_STORAGE_CONNECTION_STRING;
   if (!connectionString) return [];
   const until = new Date(`${periodEnd}T23:59:59Z`).toISOString();
-  const { data: scans } = await supabaseAdmin
+  const { data: scans, error } = await supabaseAdmin
     .from("scans")
     .select("id")
     .eq("owner", customer)
@@ -203,6 +203,8 @@ export async function loadEstateGallery(supabaseAdmin: SupabaseClient, customer:
     .lte("created_at", until)
     .order("created_at", { ascending: false })
     .limit(GALLERY_SCANS);
+  // The report stands without pictures, as when storage is down below, but not without a trace.
+  if (error) console.error("[lookout-report] could not read the scans for its pictures:", error.message);
   if (!scans?.length) return [];
   try {
     const { BlobServiceClient } = await import("@azure/storage-blob");
