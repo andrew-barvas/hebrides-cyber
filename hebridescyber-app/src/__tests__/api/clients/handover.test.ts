@@ -29,6 +29,8 @@ beforeEach(() => {
     users: [{ id: "o1", email: "o1@example.test", is_admin: false }],
     subscriptions: [{ id: "sub", owner: "o1", plan: "agency", status: "active" }],
     audit_logs: [],
+    software_lists: [],
+    software_flaw_statements: [],
     clients: [
       { id: BAKERY, owner: "o1", name: "Bakery", archived_at: null },
       { id: GARAGE, owner: "o1", name: "Garage", archived_at: null },
@@ -103,6 +105,19 @@ describe("a client's records", () => {
   it("lists every finished scan of their sites, newest first, and leaves a missing score blank", async () => {
     const res = await file(BAKERY, "scans");
     expect(lines(res.text)).toEqual(["Site,Address,Scanned,Score out of 100", "bakery.test,https://bakery.test/,2026-12-20,", "bakery.test,https://bakery.test/,2026-10-01,55"]);
+  });
+
+  it("lists the known flaws in software parts lists kept for them, and gives no file when they can't be read", async () => {
+    const list = (id: string, client_id: string | null, name: string) => ({ id, owner: "o1", client_id, name, format: "spdx", total_parts: 3, skipped: {}, checked_at: "2026-12-30T10:00:00Z", check_failed_at: null, result: { checked: 2, affected: [{ e: "npm", n: "=a", v: "1", flaws: ["G"], fixed: "2" }], flaws: { G: { id: "G", cves: ["CVE-2026-1111"], severity: "high", exploited: true, summary: "" } }, exploitedKnown: true, withoutDetails: 0 } });
+    db.rows("software_lists").push(list("l1", BAKERY, "Till"), list("l2", GARAGE, "Lift"), list("l3", null, "Ours"));
+    const res = await file(BAKERY, "software");
+    expect(lines(res.text)).toEqual([
+      "Parts list,Part,Version,From,Flaw,Severity,Being exploited,Status,Reason given,Fixed in,Checked,Parts not checked",
+      "Till,'=a,1,npm,CVE-2026-1111,high,Yes,Known flaw,,2,2026-12-30,1",
+    ]);
+    expect(audited()).toEqual([["client.records_downloaded", { name: "Bakery", file: "software", rows: 1 }]]);
+    db.fail({ table: "software_lists", op: "select", message: "down" });
+    expect((await file(BAKERY, "software")).status).toBe(500);
   });
 
   it("still works once the client is archived", async () => {

@@ -11,7 +11,7 @@ const list = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const said = { id: "s", owner: "o", list_id: "l1", ecosystem: "npm", part: "a", version: "1", flaw_id: "2", justification: "component_not_present", detail: "Only in the test build", review_on: "2027-01-31", exploited_when_set: false };
-const gather = (lists: unknown[], statements: unknown[] = [], viewer = "o") => gatherSoftwareSection(memoryDb({ software_lists: lists as never, software_flaw_statements: statements as never }).client, "o", viewer, NOW);
+const gather = (lists: unknown[], statements: unknown[] = [], role = "owner") => gatherSoftwareSection(memoryDb({ software_lists: lists as never, software_flaw_statements: statements as never }).client, "o", role, NOW);
 const html = (software: SoftwareSection | null) => threatReportHtml({ generatedAt: NOW.toISOString(), view: null, sections: ["software"], rows: [], total: 0, truncated: false, people: {}, software } as ThreatReportData, { accountLabel: "Me" });
 
 describe("the software parts lists section", () => {
@@ -31,10 +31,15 @@ describe("the software parts lists section", () => {
     expect(threatReportJson({ sections: ["software"], rows: [], total: 0, software: got } as unknown as ThreatReportData)).toMatchObject({ software: got });
   });
 
-  it("shows nobody but the owner any list", async () => {
-    const got = await gather([list()], [said], "colleague");
-    expect(got).toEqual({ shown: false });
-    expect(html(got)).toContain("belong to the account owner");
+  it("gives a read-only role none that is kept for a client, and says so", async () => {
+    const lists = [list(), list({ id: "l2", name: "Bakery's till", client_id: "c1" })];
+    for (const role of ["owner", "admin", "developer"]) expect((await gather(lists, [], role))!.lists).toHaveLength(2);
+    for (const role of ["auditor", "member", "something-new"]) {
+      const got = await gather(lists, [], role);
+      expect(got!.lists.map((l) => l.name)).toEqual(["Till <b>"]);
+      expect(html(got)).toContain("kept for one of the account's clients isn't shown");
+      expect(html(got)).not.toContain("Bakery");
+    }
   });
 
   it("never reads a failed check or a failed read as clean", async () => {
@@ -44,7 +49,7 @@ describe("the software parts lists section", () => {
     for (const table of ["software_lists", "software_flaw_statements"]) {
       const db = memoryDb({ software_lists: [list()] as never, software_flaw_statements: [] });
       db.fail({ table, op: "select", message: "down" });
-      expect(await gatherSoftwareSection(db.client, "o", "o", NOW)).toBeNull();
+      expect(await gatherSoftwareSection(db.client, "o", "owner", NOW)).toBeNull();
     }
     for (const page of [never, html(null)]) expect(page).not.toContain("No known flaws");
   });

@@ -64,7 +64,7 @@ const sla = {
 };
 
 const softwareLists = [{
-  id: "l1", name: "Point-of-sale-and-stock-control-software-for-the-harbour-shops", format: "cyclonedx", total_parts: 212, skipped: { unidentified: 3, noVersion: 1, unsupported: 8, overLimit: 0 },
+  id: "l1", client_id: "c1", name: "Point-of-sale-and-stock-control-software-for-the-harbour-shops", format: "cyclonedx", total_parts: 212, skipped: { unidentified: 3, noVersion: 1, unsupported: 8, overLimit: 0 },
   result: {
     checked: 200, exploitedKnown: true, withoutDetails: 0,
     affected: [{ e: "Maven", n: "org.example-holdings-group.accounts:remote-gateway-connector-library", v: "2.14.1-release-candidate", flaws: ["GHSA-aaaa-bbbb-cccc"], fixed: "2.17.1" }],
@@ -72,6 +72,7 @@ const softwareLists = [{
   },
   checked_at: "2026-12-28T09:00:00Z", check_failed_at: null, created_at: "2026-12-01T09:00:00Z", updated_at: "2026-12-01T09:00:00Z",
 }];
+const listClients = [{ id: "c1", name: "The Harbour and Islands Community Trading Partnership Ltd", archived: false }];
 const lookalike = { target_domain: "example-holdings-group.co.uk", candidate_domain: "example-ho1dings-group.co.uk", technique: "homoglyph", first_seen_at: "2026-12-01T09:00:00Z", notified_at: "2026-12-02T09:00:00Z", case_status: "reported", reported_to: ["registrar"], reported_at: "2026-12-03T09:00:00Z", case_note: "Case 4471 with the registrar", case_updated_at: "2026-12-03T09:00:00Z", reopened_at: null };
 
 type Screen = { name: string; path: string; ready: (page: Page) => ReturnType<Page["getByText"]>; api?: Parameters<typeof mockApi>[1] };
@@ -83,7 +84,7 @@ const SCREENS: Screen[] = [
   { name: "Findings", path: "/dashboard/findings", ready: (p) => p.getByText("No SPF record").first(), api: { "GET /api/findings": { json: findingList }, "GET /api/findings/assign": { json: { available: true, assignees: [{ id: TEST_USER.id, email: TEST_USER.email, role: "owner" }, { id: "o9", email: EMAIL, role: "developer" }] } } } },
   { name: "Assets", path: "/dashboard/assets", ready: (p) => p.getByText("Remote access for the accounts department").first(), api: { "GET /api/estate/map": { json: estate } } },
   { name: "Lookalike domains", path: "/dashboard/assets", ready: (p) => p.getByText(lookalike.candidate_domain).first(), api: { "GET /api/estate/map": { json: estate } } },
-  { name: "Software parts lists", path: "/dashboard/threats/software", ready: (p) => p.getByText(softwareLists[0].name).first(), api: { "GET /api/threats/software": { json: { lists: softwareLists, statements: [], limit: 10 } } } },
+  { name: "Software parts lists", path: "/dashboard/threats/software", ready: (p) => p.getByText(softwareLists[0].name).first(), api: { "GET /api/threats/software": { json: { lists: softwareLists, statements: [], canAct: true, clients: listClients, limit: 50 } } } },
   { name: "Lookout contacts", path: "/dashboard/lookout", ready: (p) => p.getByText("Ring 1st").first(), api: {
     "GET /api/lookout/reports": { json: { reports: [{ id: "r1", period_start: "2026-10-21", period_end: "2026-11-20", status: "published", summary: "Two things to fix.", published_at: "2026-11-20T09:00:00Z", acknowledged_at: null }] } },
     "GET /api/lookout/contacts": { json: { contacts: [{ id: "c1", name: "Infrastructure and operations duty manager", role: "Information technology", email: EMAIL, phone: "+44 1851 000000", gets_reports: true, urgent_order: 1 }], limit: 10 } },
@@ -128,7 +129,7 @@ test("setting a flaw aside works on a phone", async ({ page, context }) => {
   const [part] = softwareLists[0].result.affected;
   const statement = { id: "s1", list_id: "l1", ecosystem: part.e, part: part.n, version: part.v, flaw_id: part.flaws[0], justification: "vulnerable_code_not_in_execute_path", detail: "The remote gateway is switched off in every shop, checked with the supplier", review_on: "2099-03-31", exploited_when_set: true, updated_at: "2026-12-29T09:00:00Z" };
   await mockApi(page, {
-    "GET /api/threats/software": { json: { lists: softwareLists, statements: [], limit: 10 } },
+    "GET /api/threats/software": { json: { lists: softwareLists, statements: [], canAct: true, clients: listClients, limit: 50 } },
     "PUT /api/threats/software/l1/flaws": { json: { statement } },
   });
   await page.setViewportSize({ width: 360, height: 800 });
@@ -140,7 +141,7 @@ test("setting a flaw aside works on a phone", async ({ page, context }) => {
   expect.soft(await phoneProblems(page, "main"), "form").toEqual([]);
   await page.getByRole("button", { name: "Set it aside" }).click();
   await expect(page.getByText(/Every known flaw in the 200 parts checked/)).toBeVisible();
-  await page.getByText(/set aside by you/).click();
+  await page.getByText(/all set aside/).click();
   await expect(page.getByText(/Set aside until 31 Mar 2099/)).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/set-aside-done.png`, fullPage: true });
   expect.soft(await phoneProblems(page, "main"), "set aside").toEqual([]);
