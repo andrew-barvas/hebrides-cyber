@@ -72,7 +72,7 @@ describe("/api/threats/software", () => {
     const find = async (text: string) => {
       const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: "GET", query: { find: text } });
       await listHandler(req, res);
-      return { status: res._getStatusCode(), body: res._getJSONData() };
+      return { status: res._getStatusCode(), body: res._getJSONData() as { found: { lists: unknown[] } } };
     };
     expect(await find("a")).toMatchObject({ status: 400 });
     expect(await find("ab")).toEqual({ status: 200, body: { found: { lists: [], total: 0, incomplete: 1 } } });
