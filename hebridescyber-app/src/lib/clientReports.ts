@@ -16,6 +16,7 @@ import { renderHtmlPdf } from "./htmlPdf";
 import { readAllRows, type ReadError } from "./pagedRead";
 import { loadPortfolioInput } from "./portfolioData";
 import { renderPortfolioReportHtml } from "./portfolioReport";
+import type { ClientSoftware } from "./softwareListClients";
 import { deliverReportEmail, dueAtNewFrequency, markReportSent, type PlanCheck, type ReportDelivery, type ScheduledReport, type SendReportEmail } from "./scheduledReports";
 
 export const MAX_CLIENT_RECIPIENTS = 5;
@@ -23,7 +24,7 @@ export const MAX_CLIENT_RECIPIENTS = 5;
 export type ClientReportSettings = { frequency: "weekly" | "monthly"; recipients: string[] };
 export type ClientReport = ClientReportSettings & { lastSent: string | null; nextDue: string | null };
 /** What the Clients page is given: each client with its schedule, if it has one. */
-export type ClientsPage = Omit<ClientsAnswer, "clients"> & { clients: (ClientSummary & { report: ClientReport | null })[] };
+export type ClientsPage = Omit<ClientsAnswer, "clients"> & { clients: (ClientSummary & { report: ClientReport | null; software: ClientSoftware | null })[]; /** False: the parts lists couldn't be read, so a null `software` says nothing. */ softwareKnown: boolean };
 
 const failure = (e: ReadError): ClientFailure => {
   if (isMissingSchemaError(e)) return { ok: false, status: 503, error: "Scheduled client reports aren't available on this server yet." };
