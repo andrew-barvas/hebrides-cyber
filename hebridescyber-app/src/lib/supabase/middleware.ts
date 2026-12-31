@@ -7,6 +7,7 @@
 // checked, and a response built any other way leaves the browser with the old one.
 import { createServerClient, type CookieMethodsServer } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
+import { asBrowser } from "./asBrowser";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder.supabase.co";
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "placeholder-anon-key";
@@ -19,6 +20,7 @@ export function createMiddlewareClient(req: NextRequest) {
   const headers: SessionChange[1] = {};
 
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+    global: asBrowser(req.headers),
     cookies: {
       getAll() {
         return req.cookies.getAll();

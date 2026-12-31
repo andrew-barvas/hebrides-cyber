@@ -24,7 +24,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!scan) return res.status(404).json({ error: "Scan not found" });
   if (scan.owner !== caller.ownerId && !(await callerCanActFor(supabaseAdmin, caller.ownerId, scan.owner))) return res.status(403).json({ error: "Forbidden" });
 
-  const { data: result } = await supabaseAdmin.from("scan_results").select("score").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data: result, error: resultError } = await supabaseAdmin.from("scan_results").select("score").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (resultError) return respondInternalError(res, "scans/id/benchmark", resultError);
   const score = (result as { score?: unknown } | null)?.score;
   if (typeof score !== "number") return res.status(200).json({ benchmark: null });
 

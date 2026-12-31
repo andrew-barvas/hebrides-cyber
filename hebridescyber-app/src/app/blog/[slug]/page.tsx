@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { marked } from "marked";
 import DOMPurify from "isomorphic-dompurify";
 import { originLine } from "@/lib/postOrigin";
+import { summaryToShow } from "@/lib/postSummary";
 import { supabase } from "@/lib/supabaseClient";
 
 export const revalidate = 3600;
@@ -113,6 +114,7 @@ export default async function BlogPostPage({ params }: Props) {
   const html = DOMPurify.sanitize(marked.parse(post.body, { async: false }) as string);
   const mins = readingTime(post.body);
   const origin = originLine(post);
+  const summary = summaryToShow(post.excerpt, post.body);
 
   return (
     <div className="bg-slatelight dark:bg-cyberbg min-h-screen">
@@ -170,9 +172,9 @@ export default async function BlogPostPage({ params }: Props) {
             </aside>
           )}
 
-          {post.excerpt && (
+          {summary && (
             <p className="mt-5 text-base leading-relaxed text-slatedark/80 dark:text-cybertext/60">
-              {post.excerpt}
+              {summary}
             </p>
           )}
         </div>

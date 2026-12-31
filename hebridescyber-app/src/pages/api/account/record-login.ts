@@ -61,7 +61,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: "totpSecret must be the base32 key shown when the authenticator was set up." });
   }
 
-  const { data: target } = await supabaseAdmin.from("monitored_targets").select("id, owner, target_url").eq("id", monitoredTargetId).maybeSingle();
+  const { data: target, error: targetError } = await supabaseAdmin.from("monitored_targets").select("id, owner, target_url").eq("id", monitoredTargetId).maybeSingle();
+  if (targetError) return respondInternalError(res, "account/record-login", targetError);
   if (!target) return res.status(404).json({ error: "Monitored target not found" });
   if (target.owner !== caller.ownerId) return res.status(403).json({ error: "Forbidden" });
 
