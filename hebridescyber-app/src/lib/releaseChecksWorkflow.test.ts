@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
-type Step = { name?: string; run?: string; env?: Record<string, string>; with?: Record<string, unknown> };
+type Step = { name?: string; if?: string; run?: string; env?: Record<string, string>; with?: Record<string, unknown> };
 type Job = { name?: string; needs?: string | string[]; if?: string; steps: Step[]; strategy?: { "fail-fast"?: boolean; matrix: { part: number[] } } };
 const jobs = parse(readFileSync(resolve(__dirname, "../../../.github/workflows/deploy.yml"), "utf8")).jobs as Record<string, Job>;
 const gate = jobs.check;
@@ -17,10 +17,10 @@ const PARTS = ["scope", "static", "unit", "coverage", "e2e"];
 
 type Results = Partial<Record<string, string>>;
 /** Runs the final step with these results. Anything not named succeeded. */
-function run(results: Results = {}, { event = "pull_request", code = "true" } = {}) {
+function run(results: Results = {}, { code = "true" } = {}) {
   const all = PARTS.map((p) => `${p}=${results[p] ?? "success"}`).join(" ");
   // -e, as GitHub runs a step's script.
-  return spawnSync("bash", ["-e"], { input: step?.run, encoding: "utf8", env: { ...process.env, EVENT_NAME: event, CODE: code, RESULTS: all } }).status;
+  return spawnSync("bash", ["-e"], { input: step?.run, encoding: "utf8", env: { ...process.env, CODE: code, RESULTS: all } }).status;
 }
 
 describe("the check a merge and a release wait for", () => {
@@ -29,7 +29,6 @@ describe("the check a merge and a release wait for", () => {
     expect([gate.needs].flat().sort()).toEqual([...PARTS].sort());
     // Without always(), a failed part would skip this job, and GitHub counts a skipped required check as passed.
     expect(gate.if).toBe("always()");
-    expect(step?.env?.EVENT_NAME).toBe("${{ github.event_name }}");
     expect(step?.env?.CODE).toBe("${{ needs.scope.outputs.code }}");
     expect(step?.env?.RESULTS).toBe(PARTS.map((p) => `${p}=\${{ needs.${p}.result }}`).join(" "));
   });
@@ -47,10 +46,10 @@ describe("the check a merge and a release wait for", () => {
     expect(run({ [part]: result })).not.toBe(0);
   });
 
-  it("lets only the browser tests be skipped on a release, because they ran on the pull request", () => {
-    expect(run({ e2e: "skipped" }, { event: "push" })).toBe(0);
-    expect(run({ e2e: "failure" }, { event: "push" })).not.toBe(0);
-    expect(run({ unit: "skipped" }, { event: "push" })).not.toBe(0);
+  it("skips the browser tests' steps on a release, never the job, or GitHub would skip the deploy after it", () => {
+    for (const part of PARTS) expect(jobs[part].if ?? "", part).not.toContain("github.event_name");
+    expect(jobs.e2e.steps.length).toBeGreaterThan(0);
+    for (const s of jobs.e2e.steps) expect(s.if).toBe("github.event_name != 'push'");
   });
 
   it("passes a docs-only change with every part skipped, but not a failed one", () => {

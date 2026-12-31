@@ -220,34 +220,41 @@ jobs:
 
   # E2E runs on the pull request (against the PR merged into master),
   # not again after the merge: the deploy job builds the same commit and
-  # the post-deploy health check covers the live site.
+  # the post-deploy health check covers the live site. On a release the job
+  # still runs, with every step skipped: GitHub skips everything downstream of
+  # a skipped job, "check" or not, so skipping the job would skip the deploy.
   e2e:
     runs-on: ubuntu-latest
     name: Browser tests
     needs: scope
-    if: github.event_name != 'push' && needs.scope.outputs.code == 'true'
+    if: needs.scope.outputs.code == 'true'
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'push'
         with:
           submodules: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: github.event_name != 'push'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: hebridescyber-app/package-lock.json
 
       - name: Install dependencies
+        if: github.event_name != 'push'
         working-directory: hebridescyber-app
         run: npm ci
 
       - name: Install Playwright browsers
+        if: github.event_name != 'push'
         working-directory: hebridescyber-app
         run: npx playwright install --with-deps chromium
 
       - name: E2E tests
+        if: github.event_name != 'push'
         working-directory: hebridescyber-app
         env:
           # Build and test the same package the deploy job sends to Azure.
@@ -257,6 +264,7 @@ jobs:
       # Azure refuses a site over 250 MB, but only after the merge and after
       # migrations have run (#310, #344). Fail here instead, with the sizes.
       - name: Deploy package size
+        if: github.event_name != 'push'
         working-directory: hebridescyber-app
         run: npm run size:check
 
@@ -271,7 +279,6 @@ jobs:
     steps:
       - name: Every check passed?
         env:
-          EVENT_NAME: ${{ github.event_name }}
           CODE: ${{ needs.scope.outputs.code }}
           RESULTS: >-
             scope=${{ needs.scope.result }}
@@ -286,15 +293,25 @@ jobs:
             echo "$part: $result"
             [ "$result" = "success" ] && continue
             if [ "$result" = "skipped" ]; then
-              # A docs-only change skips everything but the scope job, and a
-              # release skips the browser tests the pull request already ran.
+              # A docs-only change skips everything but the scope job.
               [ "$CODE" = "false" ] && [ "$part" != "scope" ] && continue
-              [ "$EVENT_NAME" = "push" ] && [ "$part" = "e2e" ] && continue
             fi
             echo "::error::$part ended as $result"
             failed=1
           done
           exit "$failed"
+
+  # ── Database tests ─────────────────────────────────────────────────
+  # A migration can't be taken back once it has run on the live database, so
+  # every release runs the database tests first, alongside the checks, and stops
+  # if they fail or can't start. Pull requests run the same workflow by itself,
+  # when they touch what it tests. It uses no secrets, so it is given none.
+  db-tests:
+    name: Database tests
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/db-tests.yml
 
   # ── Wait for approval ──────────────────────────────────────────────
   # Pauses the release when the GitHub environment "prod" has a required
@@ -306,7 +323,7 @@ jobs:
   approve:
     runs-on: ubuntu-latest
     name: Approve the release
-    needs: check
+    needs: [check, db-tests]
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     environment: prod
     permissions: {}
@@ -423,7 +440,7 @@ jobs:
 
   # ── Deploy ─────────────────────────────────────────────────────────
   # Only runs on push to master (not on pull_request), and only after
-  # the check job passes and the release is approved.
+  # the check job and the database tests pass and the release is approved.
   deploy:
     runs-on: ubuntu-latest
     name: Deploy to Azure Static Web Apps
