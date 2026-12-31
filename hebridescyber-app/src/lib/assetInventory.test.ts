@@ -19,7 +19,6 @@ function baseResults(overrides: Partial<ScanResults> = {}): ScanResults {
     wpvdb: { status: "not_applicable" },
     playwright: { status: "checked" },
     webapp: { status: "checked" },
-    zap: { status: "not_configured" },
     target_url: "https://example.com",
     ...overrides,
   } as unknown as ScanResults;

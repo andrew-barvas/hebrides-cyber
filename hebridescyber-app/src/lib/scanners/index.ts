@@ -3,7 +3,6 @@
 // single-file scanners.ts so run-scan/index.ts needs no import changes.
 import { aiMessages, callAi, isAiConfigured } from "../ai/call";
 import { contactDetail, inventedCve, inventedNumber } from "../ai/checkAnswer";
-import { outsideGuard } from "../publicNetwork";
 import { applyPlatformGuides, mailProviderFromMx } from "./platformGuides";
 import { checkTls, type TlsResult } from "./tls";
 import type { FindingEvidence } from "../findingEvidence";
@@ -46,7 +45,6 @@ export { enrichFindingsWithThreatIntel } from "./threatIntel";
 import { scoreFromPenalties } from "./riskScore";
 import * as FIX from "./remediationText";
 import type { FindingExploitability } from "../exploitability/types";
-import { refuseIfPaced } from "../testPace";
 
 export type {
   TlsResult, HeadersResult, DnsResult, ExposureResult, FingerprintResult,
@@ -89,8 +87,6 @@ export type ScanResults = {
   backendExposure?: BackendExposureResult;
   jsSecrets?: JsSecretsResult;
   graphql?: GraphqlResult;
-  // Optional: ZAP stays available if ZAP_API_URL is set
-  zap: ZapResult;
 };
 
 /** Another tool's report of the same underlying issue, folded into the canonical finding
@@ -234,31 +230,6 @@ export type Finding = {
   metadata?: Record<string, unknown>;
 };
 
-// ---- ZAP (optional — requires running ZAP daemon) -------------------------
-
-export type ZapResult =
-  | { status: "not_configured"; note: string }
-  | { status: "started"; zapScanId: string | null; note: string }
-  | { status: "error"; note: string };
-
-async function checkZap(targetUrl: string): Promise<ZapResult> {
-  const zapApiUrl = process.env.ZAP_API_URL;
-  if (!zapApiUrl) {
-    return { status: "not_configured", note: "ZAP_API_URL is not set — skipping active web application scan" };
-  }
-  try {
-    refuseIfPaced("zap");
-    // Our own ZAP, which runs beside the worker.
-    const res = await outsideGuard(() =>
-      fetch(`${zapApiUrl}/JSON/spider/action/scan/?url=${encodeURIComponent(targetUrl)}`, { signal: AbortSignal.timeout(8000) })
-    );
-    const body = (await res.json()) as { scan?: string };
-    return { status: "started", zapScanId: body.scan ?? null, note: "ZAP spider scan started" };
-  } catch (err) {
-    return { status: "error", note: `Failed to reach ZAP at ${zapApiUrl}: ${(err as Error).message}` };
-  }
-}
-
 // ---- Orchestration ---------------------------------------------------------
 
 /** Leaves out the hosts the customer rejected. Decisions we couldn't read make the whole list unknown, as a failed lookup does. */
@@ -271,7 +242,7 @@ export function reviewedRecon(recon: ReconResult, review: HostReview | null | un
 /**
  * Runs all scanner checks. TLS, headers, DNS, exposure, fingerprint, and
  * port probes run in parallel (independent, read-only). Playwright (heavy)
- * and ZAP (async server-side) run after.
+ * runs after. ZAP isn't here: it belongs to the deep scan (worker/tools/zap.ts).
  *
  * The optional supabaseAdmin/ownerId pair enables checks that need the
  * database (API spec lookup). When omitted (e.g. scan-local.ts), those
@@ -353,7 +324,6 @@ export async function runAllChecks(
   const settled2 = await Promise.allSettled([
     checkPlaywrightPageLoad(targetUrl),
     checkWebApp(targetUrl, cms),
-    checkZap(targetUrl),
     // API spec passive checks need the database to look up stored specs.
     // When supabaseAdmin/ownerId are not provided (scan-local.ts), pass
     // null so the check skips the DB lookup and falls back to auto-discovery.
@@ -361,8 +331,7 @@ export async function runAllChecks(
   ]);
   const playwright = unwrap(settled2[0], { status: "error" } as PlaywrightResult);
   const webapp = unwrap(settled2[1], { status: "error" } as WebAppResult);
-  const zap = unwrap(settled2[2], { status: "error", note: "ZAP check crashed" } as unknown as ZapResult);
-  const apiSpec = unwrap(settled2[3], { status: "not_configured", findings: [], endpointsTested: 0, specSource: "none" } as ApiSpecResult);
+  const apiSpec = unwrap(settled2[2], { status: "not_configured", findings: [], endpointsTested: 0, specSource: "none" } as ApiSpecResult);
 
   // Needs fingerprint and webapp versions; runs alongside the enrichment below.
   const endOfLifePending = checkEndOfLife(fingerprint, webapp).catch(
@@ -479,7 +448,6 @@ export async function runAllChecks(
     backendExposure,
     jsSecrets,
     graphql,
-    zap,
   };
 }
 

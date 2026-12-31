@@ -105,7 +105,7 @@ export async function runInstantCheck(
     dns,
     exposure: notRun, directoryListing: notRun, cloudMisconfig: notRun, fingerprint: notRun, ports: notRun,
     playwright: notRun, recon: notRun, webapp: notRun, safeBrowsing: notRun, waybackDiscovery: notRun,
-    hibp: notRun, wpVulnDb: notRun, softwareCveDb: notRun, businessLogic: notRun, apiSpec: notRun, zap: notRun,
+    hibp: notRun, wpVulnDb: notRun, softwareCveDb: notRun, businessLogic: notRun, apiSpec: notRun,
   } as unknown as ScanResults;
 
   const findings: Finding[] = summariseResults(results).findings.filter((f) => REPORTED_PREFIXES.some((p) => (f.checkId ?? "").startsWith(p)));

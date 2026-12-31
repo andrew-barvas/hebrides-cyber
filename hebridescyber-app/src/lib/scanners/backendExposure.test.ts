@@ -257,7 +257,7 @@ function results(backendExposure: ScanResults["backendExposure"]): ScanResults {
     target_url: "https://shop.example", checked_at: "2026-10-05T00:00:00Z",
     tls: err, headers: err, dns: err, exposure: err, directoryListing: err, cloudMisconfig: err, fingerprint: err, ports: err,
     playwright: err, recon: err, webapp: err, safeBrowsing: err, waybackDiscovery: err, hibp: err, wpVulnDb: err, softwareCveDb: err,
-    businessLogic: err, apiSpec: err, zap: err, backendExposure,
+    businessLogic: err, apiSpec: err, backendExposure,
   } as unknown as ScanResults;
 }
 
