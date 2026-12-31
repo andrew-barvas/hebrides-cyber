@@ -5,6 +5,7 @@
 // openapi.test.ts fails when a route, method, scope, status or response field
 // and this file disagree, so a new /api/v1 route needs an entry here.
 import { z } from "zod";
+import { ACTIVITY_AREAS } from "../activityAreas";
 import type { ApiScope } from "../apiScopes";
 import { exploitLaunched } from "../exploitLaunch";
 import { EXPOSURE_SORTS, FILTER_KEYS, MAX_FILTER_VALUES, WORK_STATUS_FILTERS, DEADLINES } from "../threatWatch/filters";
@@ -12,6 +13,7 @@ import { ASSET_KINDS, CONFIDENCES, VERDICTS } from "../threatWatch/reasons";
 import { EXPOSURE_STATUSES } from "../threatWatch/transitions";
 import { CRITICALITIES, ENVIRONMENTS } from "../targetCriticality";
 import {
+  activityListSchema,
   allExposuresSchema,
   dependencyDiffSchema,
   deviceListSchema,
@@ -291,6 +293,18 @@ export const OPERATIONS: Operation[] = [
       }),
     },
     ok: { status: 201, description: "Saved. Read status before the counts.", json: softwareListSavedSchema }, errors: [400, 401, 403, 404, 429, 503],
+  },
+  {
+    method: "get", path: "/api/v1/activity", id: "listActivity", scope: "activity:read",
+    summary: "Your activity log, oldest first, for your own tools to collect",
+    description: "Every plan. The same events as the activity page, about a minute after they happen. Keep next_cursor and send it on the next visit: you get each event once. Entries are kept for 12 months. 120 requests an hour.",
+    query: [
+      { name: "from", description: "Where to start the first time: a date and time, at most 366 days ago. 30 days ago if left out. Don't send it with cursor.", schema: text({ format: "date-time" }) },
+      { name: "area", description: "Only this part of the log.", schema: oneOf(Object.keys(ACTIVITY_AREAS)) },
+      { name: "limit", schema: int(1, 500, 100) },
+      { name: "cursor", description: "next_cursor from your last visit.", schema: text() },
+    ],
+    ok: { status: 200, description: "The events since then.", json: activityListSchema }, errors: [400, 401, 403, 429],
   },
   {
     method: "get", path: "/api/v1/engagements", id: "listEngagements", scope: "engagements:read", unlaunched: true,
