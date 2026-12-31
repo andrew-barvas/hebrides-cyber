@@ -22,7 +22,7 @@ import { READY_WORDING } from "@/lib/readyWording";
 import { parseBody } from "@/lib/validate";
 
 const bodySchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("save"), engagementId: z.string().uuid(), entry: findingFields.omit({ evidence: true }) }),
+  z.object({ action: z.literal("save"), engagementId: z.string().uuid(), entry: findingFields.omit({ evidence: true, cves: true }) }),
   z.object({ action: z.literal("delete"), id: z.string().uuid() }),
 ]);
 const NOT_READY = "The library isn't available yet (database migration 159 pending).";

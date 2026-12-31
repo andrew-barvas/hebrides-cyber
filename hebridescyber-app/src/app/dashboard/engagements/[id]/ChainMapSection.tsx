@@ -26,6 +26,7 @@ const FIRST_PATHS = 10;
 
 const REFUSED: Readonly<Record<ScopeRefusal, string>> = {
   engagement_not_found: "the engagement couldn't be found",
+  engagement_paused: "testing is paused",
   engagement_not_in_window: "the engagement's window isn't open",
   engagement_expired: "the engagement has expired",
   outside_testing_window: "it's outside the agreed testing times",

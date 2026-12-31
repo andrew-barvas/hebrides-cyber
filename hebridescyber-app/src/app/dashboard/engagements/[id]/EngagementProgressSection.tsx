@@ -8,6 +8,7 @@
 // the findings, so the ones here are left out (hideFindings).
 import { useCallback, useEffect, useState } from "react";
 import EvidenceFingerprint from "@/components/EvidenceFingerprint";
+import FindingCves from "@/components/FindingCves";
 import Screenshots from "@/components/Screenshots";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -124,6 +125,7 @@ function Findings({ findings, engagementId, accessToken }: { findings: CustomerP
                 {cvss ? ` · CVSS ${cvss.version} ${cvss.score.toFixed(1)}` : ""}
                 {f.confirmed_at ? ` · confirmed ${formatWhen(f.confirmed_at)}` : ""}
               </p>
+              <FindingCves cves={f.cve_ids} threats={f.threats} />
               {f.status === "withdrawn" ? (
                 <p className="mt-2 text-cybermuted">{f.withdrawn_reason ? `Withdrawn: ${f.withdrawn_reason}` : "Withdrawn."}</p>
               ) : (

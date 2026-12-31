@@ -112,6 +112,7 @@ function findingColumns(f: z.infer<typeof findingChanges>): Record<string, unkno
     severity: f.severity,
     area: f.area,
     cvss_vector: f.cvssVector,
+    cve_ids: f.cves && [...new Set(f.cves)],
     evidence: f.evidence,
     business_impact: f.businessImpact,
     remediation: f.remediation,

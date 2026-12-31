@@ -22,7 +22,8 @@ import { RESPONSE_LABEL, describeMinutes, summariseDefence } from "./engagementD
 import { loadActivity, loadCoverageWithTests, type ActivityEntry } from "./engagementProgress";
 import { loadRetests } from "./engagementRetests";
 import { withControls, type ControlRef } from "./engagementControls";
-import { BAND_LABEL, OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, controlsByFramework } from "./engagementReportRules";
+import { withCves } from "./engagementThreats";
+import { BAND_LABEL, OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, TEST_METHOD, TEST_METHOD_TITLE, controlsByFramework } from "./engagementReportRules";
 import { SCOPE_CHANGE_LABEL, loadScopeChanges, type ScopeChange } from "./engagementScopeChanges";
 import { openScreenshot, reportScreenshots, type Screenshot } from "./engagementScreenshots";
 
@@ -52,6 +53,7 @@ export type EngagementPdfItem = {
   cvss_vector?: string | null;
   /** Related controls (engagementControls.ts). Empty unless confirmed. */
   control_refs?: ControlRef[];
+  cve_ids?: string[];
   /** `src` is filled in only for the PDF (withPictures); null there means it couldn't be loaded. */
   screenshots?: Array<Screenshot & { src?: string | null }>;
 };
@@ -304,6 +306,7 @@ export function renderEngagementReportHtml(input: EngagementPdfInput): string {
       (it, n) => `<div class="item">
       <h3>${n + 1}. <span class="sev" style="background:${SEVERITY_COLOUR[it.severity] ?? SEVERITY_COLOUR.info}">${e(it.severity)}</span> ${e(it.title)}</h3>
       <div class="muted">${e(it.host)} · Outcome: ${e(OUTCOME_LABEL[it.outcome] ?? it.outcome)}${it.exploitability_band ? ` · ${e(BAND_LABEL[it.exploitability_band] ?? it.exploitability_band)}` : ""} · Retest: ${e(RETEST_LABEL[it.retest_status] ?? it.retest_status)}${it.retested_at ? ` (${e(day(it.retested_at))})` : ""}${cvssText(it.cvss_vector)}</div>
+      ${it.cve_ids?.length ? `<p><b>Known as:</b> ${it.cve_ids.map(e).join(", ")}</p>` : ""}
       ${it.evidence.trim() ? `<p><b>Evidence:</b> ${lines(it.evidence)}</p>` : ""}
       ${screenshotSection(it.screenshots)}
       ${it.retest_note?.trim() ? `<p><b>When tested again:</b> ${lines(it.retest_note)}</p>` : ""}
@@ -339,6 +342,9 @@ ${STYLE}</head>
   ${speedSection(engagement)}
 
   ${coverageSection(input.coverage ?? [])}
+
+  <h2>${e(TEST_METHOD_TITLE)}</h2>
+  <ul>${TEST_METHOD.filter((_, k) => k !== 1 || input.coverage?.length).map((m) => `<li>${e(m)}</li>`).join("")}</ul>
 
   <h2>Findings</h2>
   ${engagement.evidence_deleted_at ? `<p class="muted">The evidence for these findings was deleted on ${e(day(engagement.evidence_deleted_at))}, after the time agreed for this engagement.</p>` : ""}
@@ -396,9 +402,21 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   if (!shots.ok) throw new Error(shots.error.message);
   if (!scopeChanges.ok) throw new Error(scopeChanges.error.message);
   // Oldest first, so the newest retest of a finding is the one that stands.
-  const notes = new Map([...retests.data].reverse().filter((t) => t.status === "done").flatMap((t) => t.items.map((i) => [i.item_id, i.note] as const)));
+  // One that couldn't look never replaces what an earlier one saw, as in the result itself (200).
+  const notes = new Map<string, { note: string; looked: boolean }>();
+  for (const t of [...retests.data].reverse()) {
+    if (t.status !== "done") continue;
+    for (const i of t.items) if (i.result !== "could_not_retest" || !notes.has(i.item_id)) notes.set(i.item_id, { note: i.note, looked: i.result !== "could_not_retest" });
+  }
+  // A result set by hand on the report stands too, and "the site was down" doesn't explain it.
+  const noteFor = (id: string, status: string) => {
+    const said = notes.get(id);
+    return said && (said.looked || status === "could_not_retest") ? said.note : "";
+  };
   if (!engagement.data) return null;
-  const listed = await withControls(admin, r.engagement_id, (items.data ?? []) as Array<EngagementPdfItem & { id: string }>);
+  const controlled = await withControls(admin, r.engagement_id, (items.data ?? []) as Array<EngagementPdfItem & { id: string }>);
+  if (!controlled.ok) throw new Error(controlled.error.message);
+  const listed = await withCves(admin, r.engagement_id, controlled.data);
   if (!listed.ok) throw new Error(listed.error.message);
   const hosts = (scope.data ?? []) as Array<{ host: string; included: boolean; taken_out_at?: string | null }>;
   return {
@@ -406,7 +424,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
     engagementId: r.engagement_id,
     engagement: engagement.data as EngagementPdfInput["engagement"],
     report: { status: r.status, summary: r.summary, published_at: r.published_at, acknowledged_at: r.acknowledged_at },
-    items: listed.data.map(({ id, ...i }) => ({ ...i, retest_note: notes.get(id) ?? "", screenshots: shots.data(i.host, i.check_id), attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
+    items: listed.data.map(({ id, ...i }) => ({ ...i, retest_note: noteFor(id, i.retest_status), screenshots: shots.data(i.host, i.check_id), attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
     inScope: hosts.filter((h) => h.included).map((h) => h.host).sort(),
     outOfScope: hosts.filter((h) => !h.included && !h.taken_out_at).map((h) => h.host).sort(),
     takenOut: hosts.flatMap((h) => (h.taken_out_at ? [{ host: h.host, at: h.taken_out_at }] : [])).sort((a, b) => a.host.localeCompare(b.host)),

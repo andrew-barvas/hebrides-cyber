@@ -25,7 +25,8 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/lib/siteLimits.ts": ["billing"],
   "src/lib/slaAlerts.ts": ["fix-deadline"],
   "src/lib/testFindingReturns.ts": ["test-finding-back"],
-  "src/lib/threatWatch/alerts.ts": ["threat-exposure", "threat-change"],
+  "src/lib/threatWatch/alerts.ts": ["threat-exposure", "threat-deadline", "threat-change"],
+
   "src/lib/threatWatch/threatSearches.ts": ["threat-search"],
   "src/lib/threatWatch/threatFollows.ts": { why: "to whoever asked on the public threats page, who may have no account. Each has its own link to stop it" },
   "src/lib/trial.ts": ["billing"],
@@ -64,6 +65,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/pages/api/contact.ts": { why: "to us" },
   "src/pages/api/engagement-requests.ts": { why: "to us" },
   "src/pages/api/engagements/[id]/abort.ts": { why: "to us" },
+  "src/pages/api/engagements/[id]/pause.ts": { why: "to us and the testers; the customer's comes from engagementAlerts.ts" },
   "src/pages/api/engagements/[id]/retests.ts": { why: "to us" },
   "src/scripts/check-deletion-requests.ts": { why: "to us" },
   "src/scripts/db-size-guard.ts": { why: "to us" },

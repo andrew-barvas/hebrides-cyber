@@ -18,6 +18,7 @@ import { loadEngagementReportForPdf } from "./engagementReportPdf";
 import type { RetestStatus } from "./engagementReportRules";
 import { loadRetests } from "./engagementRetests";
 import type { EngagementRow } from "./engagements";
+import { pausesOn } from "./engagementPauseRules";
 import { loadScopeChanges, type ScopeChange } from "./engagementScopeChanges";
 import type { FindingSeverity } from "./findingsView";
 import { readAllRows } from "./pagedRead";
@@ -25,11 +26,11 @@ import { isConfirmedFixed, loadTestFindings, type TestFinding } from "./workList
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const satisfies readonly FindingSeverity[];
 
-type Row = Pick<EngagementRow, "id" | "reference" | "state" | "window_start" | "window_end" | "created_at" | "closed_at" | "aborted_at">;
-const COLUMNS = "id, reference, state, window_start, window_end, created_at, closed_at, aborted_at";
+type Row = Pick<EngagementRow, "id" | "reference" | "state" | "window_start" | "window_end" | "created_at" | "closed_at" | "aborted_at" | "customer_paused_at" | "team_paused_at">;
+const COLUMNS = "id, reference, state, window_start, window_end, created_at, closed_at, aborted_at, customer_paused_at, team_paused_at";
 type Published = { id: string; engagement_id: string; status: string; published_at: string | null };
 
-export type ApiEngagementSummary = Row & { report_published_at: string | null; findings: { total: number; open: number } & Record<FindingSeverity, number> };
+export type ApiEngagementSummary = Omit<Row, "customer_paused_at" | "team_paused_at"> & { paused: boolean; report_published_at: string | null; findings: { total: number; open: number } & Record<FindingSeverity, number> };
 export type ApiEngagement = ApiEngagementSummary & {
   scope: { in_scope: string[]; out_of_scope: string[]; taken_out: Array<{ host: string; at: string }>; changes: ScopeChange[] };
   coverage: Array<{ list: string | null; area: string; name: string; status: string; reason: string | null }>;
@@ -41,6 +42,7 @@ export type ApiEngagementFinding = {
   severity: FindingSeverity;
   cvss: { version: "3.1" | "4.0"; score: number; vector: string } | null;
   area: { id: string; name: string } | null;
+  cves: string[];
   /** fixed only when a retest showed it and no scan has seen it since. */
   status: "open" | "fixed";
   /** The date both sides agreed, never one only offered. */
@@ -62,6 +64,7 @@ function summarise(e: Row, report: Published | undefined, all: readonly TestFind
     created_at: e.created_at,
     closed_at: e.closed_at,
     aborted_at: e.aborted_at,
+    paused: pausesOn(e).length > 0,
     report_published_at: report?.published_at ?? null,
     findings: { total: own.length, open: own.filter((f) => !isConfirmedFixed(f)).length, critical: count("critical"), high: count("high"), medium: count("medium"), low: count("low"), info: count("info") },
   };
@@ -132,7 +135,7 @@ export async function loadApiFindings(admin: SupabaseClient, owner: string, id: 
 
   const [listed, live, reported] = await Promise.all([
     loadFixDates(admin, { id, owner }),
-    readAllRows<Detail & { area: string | null }>(() => admin.from("engagement_findings").select(`${DETAIL}, area`).eq("engagement_id", id).eq("status", "confirmed")),
+    readAllRows<Detail & { area: string | null; cve_ids: string[] | null }>(() => admin.from("engagement_findings").select(`${DETAIL}, area, cve_ids`).eq("engagement_id", id).eq("status", "confirmed")),
     published
       ? readAllRows<Detail & { retest_status: RetestStatus; retested_at: string | null }>(() => admin.from("engagement_report_items").select(`${DETAIL}, retest_status, retested_at`).eq("report_id", published).eq("included", true).eq("outcome", "confirmed"))
       : null,
@@ -141,7 +144,7 @@ export async function loadApiFindings(admin: SupabaseClient, owner: string, id: 
   if (!live.ok) return live;
   if (reported && !reported.ok) return reported;
 
-  const areaOf = new Map(live.rows.map((f) => [`${f.host} ${f.check_id}`, f.area]));
+  const liveOf = new Map(live.rows.map((f) => [`${f.host} ${f.check_id}`, f]));
   const details = new Map<string, Detail & { retest_status?: RetestStatus; retested_at?: string | null }>((reported ? reported.rows : live.rows).map((f) => [f.id, f]));
   const out: ApiEngagementFinding[] = [];
   for (const f of listed.data) {
@@ -149,7 +152,8 @@ export async function loadApiFindings(admin: SupabaseClient, owner: string, id: 
     // Published, or taken back, between the two reads. Half an answer would look whole.
     if (!d) return { ok: false, error: { message: "the engagement's findings changed while they were being read" } };
     const cvss = d.cvss_vector ? scoreCvss(d.cvss_vector) : null;
-    const area = areaOf.get(`${d.host} ${d.check_id}`) ?? null;
+    const own = liveOf.get(`${d.host} ${d.check_id}`);
+    const area = own?.area ?? null;
     const name = areaName(area);
     out.push({
       host: f.host,
@@ -157,6 +161,7 @@ export async function loadApiFindings(admin: SupabaseClient, owner: string, id: 
       severity: f.severity,
       cvss: cvss ? { version: cvss.version, score: cvss.score, vector: cvss.vector } : null,
       area: area && name ? { id: area, name } : null,
+      cves: own?.cve_ids ?? [],
       status: f.fixed ? "fixed" : "open",
       fix_by: f.agreed?.dueOn ?? null,
       found_at: d.found_at,

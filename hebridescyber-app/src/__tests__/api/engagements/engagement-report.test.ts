@@ -36,14 +36,18 @@ function respond(c: Call): { data: unknown; error: unknown } {
     return { data: reportRow, error: reportError };
   }
   if (c.table === "engagement_report_items") return { data: [{ id: "i1", host: "a.example", priority: 1, ...itemOver }], error: null };
-  if (c.table === "engagement_findings") return { data: [{ host: "a.example", check_id: "manual:1", area: "ATHZ" }], error: findingsError };
+  if (c.table === "engagement_findings") return { data: [{ id: "f1", host: "a.example", check_id: "manual:1", area: "ATHZ", cve_ids: ["CVE-2026-12345"] }], error: findingsError };
   return { data: null, error: null };
 }
 
 function builder(table: string) {
   const call: Call = { table, op: "select", filters: [] };
   calls.push(call);
+  let after = false;
   const b: Record<string, unknown> = {
+    // The next page of a list read in full (pagedRead.ts): nothing more.
+    gt: () => ((after = true), b),
+    in: () => b,
     select: (cols: string) => ((call.columns ??= cols), b),
     order: () => b,
     limit: () => b,
@@ -51,7 +55,7 @@ function builder(table: string) {
     is: (col: string, val: unknown) => (call.filters.push(["is", col, val]), b),
     update: (p: unknown) => ((call.op = "update"), (call.payload = p), b),
     maybeSingle: async () => respond(call),
-    then: (r: (v: unknown) => void) => r(respond(call)),
+    then: (r: (v: unknown) => void) => r(after ? { data: [], error: null } : respond(call)),
   };
   return b;
 }
@@ -233,6 +237,16 @@ describe("GET /api/engagements/<id>/report-json", () => {
     expect(res.getHeader("Content-Disposition")).toBe('attachment; filename="security-testing-report-eng-1.json"');
     expect(res.getHeader("Cache-Control")).toBe("private, no-store");
     expect(json(res)).toMatchObject({ format: "security-testing-report", version: 1, engagement: { reference: "ENG-1" }, findings: [] });
+  });
+
+  it("puts the customer's downloads on record, and not one that failed", async () => {
+    const taken = () => m.audit.mock.calls.map((c) => c[1]).filter((a) => a.action === "engagement_report.downloaded");
+    await call(jsonHandler, "GET");
+    await call(pdfHandler, "GET", undefined, { version: "board" });
+    expect(taken().map((a) => a.metadata)).toEqual([{ format: "json", version: "full" }, { format: "pdf", version: "board" }]);
+    m.loadPdf.mockRejectedValue(new Error("down"));
+    await call(pdfHandler, "GET");
+    expect(taken()).toHaveLength(2);
   });
 
   it("says in each download which kept copy it is, and makes none when that can't be read", async () => {
