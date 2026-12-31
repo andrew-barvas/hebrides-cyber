@@ -37,6 +37,7 @@ entry).
 | ...see architecture / workflow / data-model **diagrams** (Mermaid, renderable to SVG/PNG) | [`diagrams/`](diagrams/README.md) |
 | ...see the data model, ER diagram and RLS/tenant-isolation tiers | [`DATA-MODEL.md`](DATA-MODEL.md) |
 | ...hand a funder/buyer a one-page, claim-verified overview | `ONE-PAGE-OVERVIEW.md` ([private](PRIVATE-DOCS.md)) |
+| ...see the scanner audit of 2026-12-31: versions, coverage gaps, tools considered, what changed | [`security/SCANNER-UPGRADE-REPORT.md`](security/SCANNER-UPGRADE-REPORT.md), then the [roadmap](roadmap/SCANNER-TOOLCHAIN-ROADMAP.md) |
 | ...see how we compare with Burp Suite and why Burp MCP is not used | [`BURP-PARITY.md`](BURP-PARITY.md) |
 | ...understand the AI triage layer, its limits and data handling | [`AI-TRIAGE-DESIGN.md`](AI-TRIAGE-DESIGN.md) |
 | ...read the independent critical product/security/UX review (dated) | `PRODUCT-REVIEW-2026-10.md` ([private](PRIVATE-DOCS.md)) |

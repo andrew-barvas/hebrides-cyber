@@ -16,21 +16,29 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
+  DETECTION_DATA,
   NOT_AUTOMATED,
   SCANNER_TOOLS,
+  applyDataPin,
   applyUpdate,
   checkLicence,
   compareVersions,
+  dataPrBody,
+  pickDataUpdate,
   pickUpdate,
   pinnedValue,
   prBody,
   releaseAssetUrl,
+  readDataPin,
   readPins,
+  refreshSubset,
+  type DetectionData,
   type PinUpdate,
   type Release,
   type ScannerTool,
 } from "../lib/scannerToolUpdates";
 
+const APP = resolve(__dirname, "../..");
 const WORKFLOWS = resolve(__dirname, "../../../.github/workflows");
 /** What the scan workers install. Checked and moved with the workflows, or an update would test one version and run another. */
 const SCAN_TOOLS = resolve(__dirname, "../../docker/scan-tools.sh");
@@ -162,14 +170,53 @@ async function checkTool(tool: ScannerTool, files: { path: string; text: string 
   };
 }
 
+type GhCommit = { sha: string; commit: { committer: { date: string } } };
+
+/** Detection data pinned to a commit in our own source (DETECTION_DATA). */
+async function checkData(d: DetectionData, now: Date, write: boolean): Promise<Report> {
+  const file = join(APP, d.file);
+  const text = readFileSync(file, "utf8");
+  const sha = readDataPin(d, text);
+  if (!sha) return { id: d.id, status: "error", reason: `no ${d.constant} pin found in ${d.file}` };
+  const toCommit = (c: GhCommit) => ({ sha: c.sha, date: c.commit.committer.date });
+  const pinned = toCommit(await json<GhCommit>(gh(`repos/${d.repo}/commits/${sha}`), `${d.repo} pinned commit`));
+  const commits = (await json<GhCommit[]>(gh(`repos/${d.repo}/commits?path=${d.path}&per_page=100`), `${d.repo} commits`)).map(toCommit);
+  const base: Report = { id: d.id, status: "current", from: sha.slice(0, 12) };
+  const next = pickDataUpdate(commits, pinned, now);
+  if (!next) return base;
+
+  const to = next.sha.slice(0, 12);
+  const held = checkLicence(d, await upstreamLicence(d.repo));
+  if (held) return { ...base, status: "held", to, reason: held };
+  const data = await json<Record<string, unknown>>(
+    fetch(`https://raw.githubusercontent.com/${d.repo}/${next.sha}/${d.path}`, { signal: AbortSignal.timeout(60_000) }),
+    `${d.repo} data`,
+  );
+  const subsetFile = join(APP, d.subset);
+  const subset = refreshSubset(readFileSync(subsetFile, "utf8"), data);
+  if (write) {
+    writeFileSync(file, applyDataPin(d, text, next.sha));
+    writeFileSync(subsetFile, subset);
+  }
+  return {
+    ...base,
+    status: "update",
+    to,
+    branch: `tool-update/${d.id}-${to}`,
+    title: `deps(scanner): update ${d.id} from ${pinned.date.slice(0, 10)} to ${next.date.slice(0, 10)}`,
+    body: dataPrBody(d, pinned, next),
+  };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const write = args.includes("--write");
   const jsonOut = args.includes("--json") ? args[args.indexOf("--json") + 1] : undefined;
   const only = args.flatMap((a, i) => (args[i - 1] === "--tool" ? a.split(",") : []));
-  const unknown = only.filter((id) => !SCANNER_TOOLS.some((t) => t.id === id));
+  const known = [...SCANNER_TOOLS, ...DETECTION_DATA].map((t) => t.id);
+  const unknown = only.filter((id) => !known.includes(id));
   if (unknown.length) {
-    console.error(`Unknown tool(s): ${unknown.join(", ")}. Known: ${SCANNER_TOOLS.map((t) => t.id).join(", ")}`);
+    console.error(`Unknown tool(s): ${unknown.join(", ")}. Known: ${known.join(", ")}`);
     process.exit(1);
   }
 
@@ -191,6 +238,14 @@ async function main() {
       }
     } catch (err) {
       reports.push({ id: tool.id, status: "error", reason: (err as Error).message });
+    }
+  }
+
+  for (const d of DETECTION_DATA.filter((x) => only.length === 0 || only.includes(x.id))) {
+    try {
+      reports.push(await checkData(d, now, write));
+    } catch (err) {
+      reports.push({ id: d.id, status: "error", reason: (err as Error).message });
     }
   }
 

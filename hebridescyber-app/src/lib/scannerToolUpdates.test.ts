@@ -3,7 +3,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parse } from "yaml";
 import {
+  NOT_AUTOMATED,
+  DETECTION_DATA,
   SCANNER_TOOLS,
+  applyDataPin,
+  pickDataUpdate,
+  readDataPin,
   applyUpdate,
   checkLicence,
   compareVersions,
@@ -12,6 +17,7 @@ import {
   prBody,
   readPins,
   releaseAssetUrl,
+  shellVar,
   type ReleaseAssetTool,
   type ScannerTool,
 } from "./scannerToolUpdates";
@@ -189,6 +195,58 @@ describe("pip pins", () => {
     expect(out).toContain('"https://files.pythonhosted.org/packages/9a/bc/def/prowler-${PROWLER_VERSION}-py3-none-any.whl"');
     expect(out).toContain("PROWLER_VERSION: 5.48.0");
     expect(() => applyUpdate(tool("prowler"), yml, { version: "5.48.0", sha256: SHA })).toThrow(/wheel URL/);
+  });
+});
+
+describe("every tool the workers install", () => {
+  const sh = readFileSync(resolve(__dirname, "../../docker/scan-tools.sh"), "utf8");
+  const pinned = [...sh.matchAll(/^([A-Z0-9_]+_(?:VERSION|TAG|COMMIT))=/gm)].map((m) => m[1]);
+  const automated = SCANNER_TOOLS.map(shellVar);
+  const manual = NOT_AUTOMATED.flatMap((n) => n.pins ?? []);
+
+  // A pin in neither list goes stale without anyone being told.
+  it("is either checked every week or listed with the reason it isn't", () => {
+    expect(pinned.length).toBeGreaterThan(25);
+    expect(pinned.filter((name) => !automated.includes(name) && !manual.includes(name))).toEqual([]);
+  });
+
+  it("is in one list only, and no list names a pin that has gone", () => {
+    expect(manual.filter((name) => automated.includes(name))).toEqual([]);
+    expect(manual.filter((name) => !pinned.includes(name))).toEqual([]);
+  });
+});
+
+describe("pinned detection data", () => {
+  const now = new Date("2026-12-31T12:00:00Z");
+  const [oldSha, midSha, newSha] = ["a", "b", "c"].map((c) => c.repeat(40));
+  const pinned = { sha: oldSha, date: "2026-10-15T07:45:18Z" };
+
+  it("moves to the newest commit of the file that is old enough", () => {
+    const commits = [{ sha: newSha, date: "2026-12-30T00:00:00Z" }, { sha: midSha, date: "2026-12-11T00:00:00Z" }, { sha: oldSha, date: "2026-10-15T00:00:00Z" }];
+    expect(pickDataUpdate(commits, pinned, now)).toEqual(commits[1]);
+  });
+
+  it("never moves back, and refuses anything that isn't a full commit id", () => {
+    expect(pickDataUpdate([{ sha: midSha, date: "2026-10-01T00:00:00Z" }], pinned, now)).toBeNull();
+    expect(pickDataUpdate([{ sha: "main", date: "2026-12-01T00:00:00Z" }], pinned, now)).toBeNull();
+    expect(pickDataUpdate([{ sha: oldSha, date: "2026-12-01T00:00:00Z" }], pinned, now)).toBeNull();
+  });
+
+  it.each(DETECTION_DATA.map((d) => [d.id, d] as const))("%s: its pin is found and moved, and nothing else changes", (_id, d) => {
+    const text = readFileSync(resolve(__dirname, "../..", d.file), "utf8");
+    const current = readDataPin(d, text);
+    expect(current).toMatch(/^[0-9a-f]{40}$/);
+    const moved = applyDataPin(d, text, midSha);
+    expect(readDataPin(d, moved)).toBe(midSha);
+    expect(moved.replace(midSha, current!)).toBe(text);
+  });
+
+  it("is committed by the weekly job", () => {
+    const workflow = readFileSync(resolve(__dirname, "../../../.github/workflows/scanner-tool-updates.yml"), "utf8");
+    for (const d of DETECTION_DATA) for (const file of [d.file, d.subset]) {
+      expect(workflow.match(/git add .*/)?.[0]).toContain(file);
+      expect(workflow.match(/git diff --quiet -- .*/)?.[0]).toContain(file);
+    }
   });
 });
 

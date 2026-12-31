@@ -52,6 +52,8 @@ vi.mock("./siemIntegration", () => ({ forwardToSiem: record("forwardToSiem") }))
 vi.mock("./audit", () => ({ logAuditEvent: vi.fn(async (_db: unknown, e: { action: string }) => calls.push(`audit:${e.action}`)) }));
 vi.mock("../worker/tools/whatwaf", () => ({ runWhatWaf: whatwafMock }));
 vi.mock("../worker/tools/zap", () => ({ runZap: vi.fn(async () => ({ status: "completed", alerts: [], findings: [] })) }));
+const { toolchainMock } = vi.hoisted(() => ({ toolchainMock: vi.fn(async (_o: { zapRan: boolean }): Promise<Record<string, string> | null> => null) }));
+vi.mock("./toolchain", () => ({ readToolchain: toolchainMock }));
 vi.mock("./customChecks", () => ({ runCustomChecksForOwner: customChecksMock, pausedCustomChecks: pausedChecksMock }));
 vi.mock("../worker/tools/nuclei", () => ({ runNuclei: nucleiMock }));
 vi.mock("./scanners/cloudPosture", () => ({ runCloudPostureChecks: posture.cloud }));
@@ -487,6 +489,37 @@ describe("executeScan: a target that only redirects", () => {
     await executeScan(client, "scan-redirect", "owner-1", "https://www.shop.example", { profile: "full", toolOverrides, confirmExploits: false });
     const stored = resultInserts[0].results.findings as Array<{ checkId?: string }>;
     expect(stored.filter((f) => f.checkId === "zap.redirect-only-target")).toHaveLength(expected);
+  });
+});
+
+describe("executeScan: what the scan was run with", () => {
+  const toolOverrides = Object.fromEntries(EXTENDED_TOOL_NAMES.map((n) => [n, n === "nuclei"]));
+  const stored = async (profile: "full" | "safe") => {
+    const { client, resultInserts } = fakeSupabase();
+    expect((await executeScan(client, `chain-${profile}`, "owner-1", "https://shop.example", { profile, toolOverrides, confirmExploits: false })).ok).toBe(true);
+    return resultInserts[0].results;
+  };
+
+  it("keeps the versions of the installed tools with the result", async () => {
+    toolchainMock.mockResolvedValueOnce({ nuclei: "v3.11.1", "nuclei templates": "v10.5.4" });
+    expect((await stored("full")).toolchain).toEqual({ nuclei: "v3.11.1", "nuclei templates": "v10.5.4" });
+    expect(toolchainMock).toHaveBeenLastCalledWith({ zapRan: false });
+  });
+
+  it("stores nothing when none were recorded, and never asks on a scan that runs no tools", async () => {
+    expect(await stored("full")).not.toHaveProperty("toolchain");
+    toolchainMock.mockClear();
+    expect(await stored("safe")).not.toHaveProperty("toolchain");
+    expect(toolchainMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps where a nuclei template matched with its finding", async () => {
+    nucleiMock.mockResolvedValueOnce({
+      status: "completed",
+      findings: [{ severity: "high", title: "Env file", detail: "d", templateId: "generic-env", matchedAt: ["https://shop.example/.env"], matchers: ["env"] }],
+    } as never);
+    const findings = (await stored("full")).findings as Array<{ checkId?: string; metadata?: unknown }>;
+    expect(findings.find((f) => f.checkId === "nuclei.finding:generic-env")?.metadata).toEqual({ matchedAt: ["https://shop.example/.env"], matchers: ["env"] });
   });
 });
 

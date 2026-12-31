@@ -7,6 +7,7 @@
 #   /static/app.js  names API paths, an S3 bucket and a third-party script,
 #                   for gospider's JavaScript endpoint discovery
 #   /  carries a <title>, for httpx's live-host title/tech probing
+#   /.env  is an exposed settings file with made-up values, for nuclei
 import sqlite3, http.server, urllib.parse
 db=sqlite3.connect(":memory:",check_same_thread=False)
 db.execute("create table items(id integer, name text)")
@@ -21,6 +22,8 @@ class H(http.server.BaseHTTPRequestHandler):
             body='{"status":"ok"}'  # an API route kiterunner's wordlist can discover (200)
         elif u.path=="/api/admin":
             self.send_response(401); self.send_header("content-type","application/json"); self.end_headers(); self.wfile.write(b'{"error":"unauthorized"}'); return
+        elif u.path=="/.env":
+            self.send_response(200); self.send_header("content-type","text/plain"); self.end_headers(); self.wfile.write(b"APP_ENV=test\nDB_HOST=127.0.0.1\nDB_PASSWORD=not-a-real-password\n"); return
         elif u.path=="/static/app.js":
             js="fetch('/api/v1/users');\nvar admin='/api/internal/admin/export';\nvar img='https://acme-uploads.s3.amazonaws.com/a.png';\nvar lib='https://cdn.example.org/lib.js';\n"
             self.send_response(200); self.send_header("content-type","application/javascript"); self.end_headers(); self.wfile.write(js.encode()); return

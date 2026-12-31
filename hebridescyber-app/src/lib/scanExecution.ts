@@ -83,6 +83,7 @@ import { hostOf, syncFindingLifecycle } from "./findingLifecycle";
 import { assessFindings, attachExploitability, type ExploitabilityAssessment } from "./exploitability";
 import { persistAssessments, supersedeAssessments } from "./exploitability/persist";
 import { consolidateFindings } from "./findingConsolidation";
+import { readToolchain } from "./toolchain";
 import { redirectOnlyFindings } from "./scanners/redirectOnlyTarget";
 import { enrichWithProofOfExploit } from "./scanners/proofOfExploit";
 import { applyExploitability } from "./scanners/exploitabilityVerdict";
@@ -535,6 +536,7 @@ export async function runExtendedTools(
         detail: f.detail,
         remediation: nucleiRemediation(f.templateId),
         cveIds: f.cveIds,
+        ...(f.matchedAt || f.matchers ? { metadata: { ...(f.matchedAt ? { matchedAt: f.matchedAt } : {}), ...(f.matchers ? { matchers: f.matchers } : {}) } } : {}),
       });
     }
   }
@@ -1405,6 +1407,9 @@ export async function executeScan(
       results: { fingerprint: results.fingerprint, webapp: results.webapp, extended } as StoredScanResults,
     });
 
+    // Which tool and template versions this scan ran with. Absent when unknown.
+    const toolchain = extended ? await readToolchain({ zapRan: (extended.zap as { status?: string } | undefined)?.status === "completed" }) : null;
+
     // A run held to an agreed speed limit leaves out what can't keep to it. Said
     // here and in the test's report, so it never passes for a clean result.
     const pace = currentHalt()?.pace;
@@ -1419,7 +1424,7 @@ export async function executeScan(
 
     const { error: resultsError } = await supabaseAdmin.from("scan_results").insert({
       scan_id: scanId,
-      results: { ...results, ...(extended ? { extended } : {}), findings, threat_watch: threatWatch, ...(written.aiWritten ? { summary_by_ai: true } : {}) },
+      results: { ...results, ...(extended ? { extended } : {}), findings, threat_watch: threatWatch, ...(written.aiWritten ? { summary_by_ai: true } : {}), ...(toolchain ? { toolchain } : {}) },
       summary,
       score,
     });

@@ -13,7 +13,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { validateCustomTemplate, withDefaultAuthor } from "../../lib/customNucleiTemplates";
-import { parseNucleiOutput } from "./nuclei";
+import { nucleiTarget, parseNucleiOutput } from "./nuclei";
 
 const TIMEOUT_MS = 90_000;
 
@@ -34,7 +34,7 @@ export type CustomNucleiResult =
 
 export function buildCustomNucleiArgs(targetUrl: string, templateDir: string, outFile: string, traceFile: string): string[] {
   return [
-    "-target", targetUrl,
+    "-target", nucleiTarget(targetUrl),
     "-t", templateDir,
     "-json-export", outFile,
     // One line per request with its template and error. nuclei exits 0 without a
