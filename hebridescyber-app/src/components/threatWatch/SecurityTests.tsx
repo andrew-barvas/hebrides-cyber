@@ -7,7 +7,7 @@ import type { TestResult } from "@/lib/engagementThreats";
 
 const dayFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const on = (iso: string | null) => (iso ? ` on ${dayFormat.format(new Date(iso))}` : "");
-const RETEST: Record<TestResult["retest"]["status"], string> = { not_retested: "Not tested again yet.", fixed: "Fixed when tested again", still_present: "Still there when tested again" };
+const RETEST: Record<TestResult["retest"]["status"], string> = { not_retested: "Not tested again yet.", fixed: "Fixed when tested again", partly_fixed: "Only partly fixed when tested again", still_present: "Still there when tested again", could_not_retest: "It couldn't be tested again" };
 
 /** `tests` is missing on an answer from a server older than this section, and null when it couldn't be read. */
 export function SecurityTests({ tests }: { tests: TestResult[] | null | undefined }) {

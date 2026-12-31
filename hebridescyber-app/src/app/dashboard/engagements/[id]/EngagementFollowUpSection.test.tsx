@@ -58,6 +58,16 @@ describe("retests", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(refuse);
   });
 
+  it("says when we plan to test again, or that no date is set yet", async () => {
+    retests = { ...retests, retests: [RETEST] };
+    const { unmount } = show();
+    expect(await screen.findByText("We'll set a date and tell you.")).toBeInTheDocument();
+    unmount();
+    retests = { ...retests, retests: [{ ...RETEST, planned_for: "2027-01-10T09:30:00Z" }] };
+    show();
+    expect(await screen.findByText("We plan to test on 2027-01-10.")).toBeInTheDocument();
+  });
+
   it("shows each result with what was seen", async () => {
     retests = { ...retests, items: [], retests: [{ ...RETEST, status: "done", tested_at: "2026-12-22T00:00:00Z", answer: "All good.", items: [{ ...RETEST.items[0], result: "fixed", note: "Locked after five tries" }] }] };
     show();

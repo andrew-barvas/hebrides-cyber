@@ -151,6 +151,7 @@ describe("disagreementText", () => {
     const said = (s: ExposureStatus | null, r: Parameters<typeof disagreementText>[1]) => disagreementText(s, r) !== null;
     expect([said("open", "fixed"), said("in_progress", "fixed"), said("patched_unverified", "fixed"), said("verified_fixed", "fixed")]).toEqual([true, true, false, false]);
     expect([said("open", "not_retested"), said("verified_fixed", "not_retested"), said("verified_fixed", "still_present"), said("no_longer_seen", "still_present"), said("not_affected", "not_retested")]).toEqual([false, true, true, true, true]);
+    expect([said("open", "partly_fixed"), said("open", "could_not_retest"), said("verified_fixed", "partly_fixed")]).toEqual([false, false, true]);
   });
 });
 
