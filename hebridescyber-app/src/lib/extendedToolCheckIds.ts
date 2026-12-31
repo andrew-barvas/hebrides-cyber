@@ -33,6 +33,7 @@ export const EXTENDED_TOOL_PREFIXES = [
   "sast",
   "workflow-security",
   "auth-check",
+  "api-signed-in",
   "whatwaf",
   "wpscan",
   "cmsmap",

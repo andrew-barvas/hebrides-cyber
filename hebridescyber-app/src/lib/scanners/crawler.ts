@@ -462,9 +462,22 @@ type Fetched =
   /** Redirected to a page the crawl already has. */
   | { kind: "duplicate" };
 
+/**
+ * The same address over https, when the site itself is https. A page can link or
+ * redirect to its own http address, and a sign-in sent there could be read on the way.
+ */
+export function keptEncrypted(url: URL, start: URL): URL {
+  if (start.protocol !== "https:" || url.protocol !== "http:") return url;
+  const safe = new URL(url);
+  safe.protocol = "https:";
+  return safe;
+}
+
 async function fetchPage(start: URL, first: URL, depth: number, seenKeys: Set<string>, extraHeaders: Record<string, string> = {}): Promise<Fetched> {
   let url = first;
+  const signedIn = Object.keys(extraHeaders).length > 0;
   for (let hop = 0; hop <= CRAWL_LIMITS.maxRedirects; hop++) {
+    if (signedIn) url = keptEncrypted(url, start);
     let res: Response;
     try {
       res = await fetch(url.href, {
@@ -512,7 +525,7 @@ async function fetchPage(start: URL, first: URL, depth: number, seenKeys: Set<st
     }
     const page: CrawledPage = { url: url.href, status: res.status, contentType, title: extractTitle(html), depth };
     page.checks = analysePage({ url, status: res.status, res, html });
-    if (Object.keys(extraHeaders).length > 0) page.signIn = signInSigns(html);
+    if (signedIn) page.signIn = signInSigns(html);
     return { kind: "page", page, html, finalUrl: url };
   }
   return { kind: "failed" }; // redirect loop

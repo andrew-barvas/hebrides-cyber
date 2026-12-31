@@ -155,6 +155,19 @@ describe.skipIf(!DB_TESTS_ENABLED)("migrations (real Postgres)", () => {
     expect(rows.map((r) => r.proname)).toEqual([]);
   });
 
+  it("takes the four ways a scan can sign in to a site, and no others (migration 188)", async () => {
+    const owner = "eeeeeeee-0000-0000-0000-000000000188";
+    await db.pool.query("insert into auth.users (id, email) values ($1, 'm188@x.test')", [owner]);
+    const { rows } = await db.pool.query<{ id: string }>("insert into monitored_targets (owner, target_url) values ($1, 'https://m188.test') returning id", [owner]);
+    const save = (columns: string, values: string) => db.pool.query(`insert into target_auth_credentials (owner, monitored_target_id, ${columns}) values ($1, $2, ${values}) on conflict (monitored_target_id) do update set auth_type = excluded.auth_type`, [owner, rows[0].id]);
+    await save("auth_type, cookie_value", "'cookie', 'x'");
+    await save("auth_type, basic_username, basic_password", "'basic', 'x', 'x'");
+    await save("auth_type, token_value, header_name, token_expires_at", "'bearer', 'x', 'X-API-Key', now()");
+    await save("auth_type, oauth_token_url, oauth_client_id, oauth_client_secret, oauth_scope, oauth_audience, oauth_client_auth", "'oauth2', 'https://l.test', 'c', 'x', null, null, 'body'");
+    await expect(save("auth_type", "'saml'")).rejects.toThrow(/auth_type_check/);
+    await expect(save("auth_type, oauth_client_auth", "'oauth2', 'jwt'")).rejects.toThrow(/oauth_client_auth_check/);
+  });
+
   // Migration 059: a new auth.users row must get a matching public.users
   // row automatically — before this, nothing but the seed script ever
   // inserted one, so a real customer's first sign-in left company_name/

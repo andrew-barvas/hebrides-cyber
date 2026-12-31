@@ -42,7 +42,9 @@ import { scanTrivyImage, scanTrivyConfig } from "./scanners/trivyScan";
 import { runSast } from "../worker/tools/sast";
 import { runWorkflowSecurity } from "../worker/tools/workflowSecurity";
 import { runScorecard } from "../worker/tools/scorecard";
-import { checkAuthenticated, buildAuthenticatedFindings, resolveAuthCredential, type AuthCredential } from "./scanners/authenticatedCheck";
+import { checkAuthenticated, buildAuthenticatedFindings } from "./scanners/authenticatedCheck";
+import { checkApiSignedIn } from "./scanners/apiSignedIn";
+import { readSavedLogin, signInToSite, type SavedLogin, type SavedLoginRow, type SiteLogin } from "./scanners/siteLogin";
 import { runWhatWaf } from "../worker/tools/whatwaf";
 import { runWpScanCli } from "../worker/tools/wpscan";
 import { runCmsMap } from "../worker/tools/cmsmap";
@@ -198,7 +200,7 @@ const DANGEROUS_TOOL_PORTS = new Set([2375, 2376, 6379, 9200, 27017, 2379]);
 export async function runExtendedTools(
   targetUrl: string,
   githubRepo: string | null,
-  authCredential: AuthCredential | null,
+  savedLogin: SavedLogin | null,
   detectedTechnologies: string[],
   requestedTools: Record<ExtendedToolName, boolean>,
   supabaseAdmin: SupabaseClient,
@@ -229,6 +231,9 @@ export async function runExtendedTools(
   // Promise.allSettled needs no changes: a profile-disabled tool is
   // indistinguishable from "not available in this environment," which
   // that code already handles correctly by pushing nothing.
+  // Signed in once, at the last moment: some tokens only last a few minutes.
+  const login: Promise<SiteLogin> = toolConfig.authCheck || toolConfig.apiSignedIn ? signInToSite(savedLogin) : Promise.resolve({ state: "none" });
+
   const detectedCmsType = getCmsType(
     detectedTechnologies.map((name) => ({ name, category: "", version: null, confidence: "medium" as const, source: "html" as const }))
   );
@@ -252,6 +257,7 @@ export async function runExtendedTools(
     workflowSecurityResult,
     scorecardResult,
     authCheckResult,
+    apiSignedInResult,
     whatwafResult,
     wpscanResult,
     cmsmapResult,
@@ -389,8 +395,11 @@ export async function runExtendedTools(
     // shape as the GitHub-backed checks above, so this call site is the only
     // place that needs to know where the credential comes from.
     toolConfig.authCheck
-      ? checkAuthenticated(targetUrl, authCredential)
+      ? login.then((l) => (l.state === "failed" ? { status: "error" as const, note: l.note } : checkAuthenticated(targetUrl, l.state === "ready" ? l.credential : null)))
       : Promise.resolve({ status: "not_applicable" as const, note: "Disabled by scan profile." }),
+    toolConfig.apiSignedIn
+      ? login.then((l) => (l.state === "failed" ? { status: "error" as const, note: l.note, findings: [] as Finding[] } : l.state === "ready" ? checkApiSignedIn(targetUrl, l.credential, supabaseAdmin, ownerId) : { status: "not_applicable" as const, findings: [] as Finding[] }))
+      : Promise.resolve({ status: "not_applicable" as const, findings: [] as Finding[] }),
     toolConfig.whatwaf
       ? runWhatWaf(targetUrl)
       : Promise.resolve({ status: "not_configured" as const }),
@@ -496,6 +505,7 @@ export async function runExtendedTools(
     workflowSecurity: workflowSecurityResult.status === "fulfilled" ? workflowSecurityResult.value : { status: "error", repo: githubRepo ?? "", findings: [], note: String(workflowSecurityResult.reason) },
     scorecard: scorecardResult.status === "fulfilled" ? scorecardResult.value : { status: "error" as const, repo: githubRepo ?? "", findings: [], note: String(scorecardResult.reason) },
     authCheck: authCheckResult.status === "fulfilled" ? authCheckResult.value : { status: "error" as const, note: String(authCheckResult.reason) },
+    apiSignedIn: apiSignedInResult.status === "fulfilled" ? apiSignedInResult.value : { status: "error" as const, note: String(apiSignedInResult.reason), findings: [] as Finding[] },
     whatwaf: whatwafResult.status === "fulfilled" ? whatwafResult.value : { status: "error" as const, note: String(whatwafResult.reason) },
     wpscan: wpscanResult.status === "fulfilled" ? wpscanResult.value : { status: "error" as const, findings: [], note: String(wpscanResult.reason) },
     cmsmap: cmsmapResult.status === "fulfilled" ? cmsmapResult.value : { status: "error" as const, findings: [], note: String(cmsmapResult.reason) },
@@ -681,6 +691,8 @@ export async function runExtendedTools(
     findings.push(...extended.katana.findings);
   }
   findings.push(...buildAuthenticatedFindings(extended.authCheck));
+  // Kept whatever its status: each was seen. Lifecycle decides what its silence means.
+  findings.push(...extended.apiSignedIn.findings);
 
   // WAF detection findings. Only "completed" carries evidence either way:
   // runWhatWaf() returns "error" for output it can't read, and lifecycle
@@ -1026,7 +1038,7 @@ async function loadSiteSettings(
   scanId: string,
   ownerId: string,
   targetUrl: string
-): Promise<{ githubRepo: string | null; authCredential: AuthCredential | null }> {
+): Promise<{ githubRepo: string | null; savedLogin: SavedLogin | null }> {
   // Only the repository linked to THIS site (migration 077, repoTargets.ts).
   // Using the newest connection whatever the site put one repo's findings on
   // every site the owner monitors.
@@ -1048,20 +1060,21 @@ async function loadSiteSettings(
     .eq("target_url", targetUrl)
     .maybeSingle();
   if (targetError) throw new Error(`Could not read the site's settings: ${targetError.message}`);
-  if (!monitoredTarget) return { githubRepo, authCredential: null };
+  if (!monitoredTarget) return { githubRepo, savedLogin: null };
 
   const { data: credRow, error: credError } = await supabaseAdmin
     .from("target_auth_credentials")
-    .select("auth_type, cookie_value, basic_username, basic_password")
+    // Everything, so a scan that starts just before migration 188 reaches the database still reads the row.
+    .select("*")
     .eq("monitored_target_id", monitoredTarget.id)
     .maybeSingle();
   if (credError) throw new Error(`Could not read the site's sign-in details: ${credError.message}`);
-  // Cookie and password are stored encrypted (legacy plaintext passes
-  // through). One that can't be decrypted — key missing or rotated — skips the
-  // authenticated checks for this scan; ciphertext is never used as the credential.
-  const resolved = resolveAuthCredential(credRow);
-  if (!resolved.decrypted) console.error(`[scanExecution] Could not decrypt the authenticated-scan credential for scan ${scanId}; skipping authenticated checks.`);
-  return { githubRepo, authCredential: resolved.credential };
+  // Secrets are stored encrypted (legacy plaintext passes through). A sign-in
+  // that can't be decrypted, because the key is missing or rotated, makes the
+  // signed-in checks an error; ciphertext is never used as the credential.
+  const savedLogin = readSavedLogin(credRow as SavedLoginRow | null);
+  if (savedLogin?.type === "unreadable") console.error(`[scanExecution] Could not decrypt the saved sign-in for scan ${scanId}; the signed-in checks can't run.`);
+  return { githubRepo, savedLogin };
 }
 
 export async function executeScan(
@@ -1143,7 +1156,7 @@ export async function executeScan(
     });
 
     if (siteSettings) {
-      const { githubRepo, authCredential } = siteSettings;
+      const { githubRepo, savedLogin } = siteSettings;
 
       // Feeds nuclei's technology-scoped -tags filter (Sprint 5) — see
       // src/worker/tools/nuclei.ts's header for why this replaced firing
@@ -1167,7 +1180,7 @@ export async function executeScan(
         crawl && crawl.status !== "error" && (crawl.status === "checked" || (crawl.documentUrls?.length ?? 0) > 0)
           ? (crawl.documentUrls ?? [])
           : null;
-      const toolOutcome = await runExtendedTools(targetUrl, githubRepo, authCredential, detectedTechnologies, toolConfig, supabaseAdmin, ownerId, crawl && crawl.status !== "error" ? crawl.pages.map((p) => p.url) : [], isNonIntrusiveProfile(profile), crawlDocumentUrls, review);
+      const toolOutcome = await runExtendedTools(targetUrl, githubRepo, savedLogin, detectedTechnologies, toolConfig, supabaseAdmin, ownerId, crawl && crawl.status !== "error" ? crawl.pages.map((p) => p.url) : [], isNonIntrusiveProfile(profile), crawlDocumentUrls, review);
       extended = toolOutcome.extended;
       assertNotHalted();
       // Said in the report (checkGaps.ts), so their silence doesn't read as a clean result.

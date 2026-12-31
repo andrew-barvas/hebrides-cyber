@@ -49,6 +49,7 @@ export type ExtendedToolName =
   | "strix"
   | "cairn"
   | "apiSpecInjection"
+  | "apiSignedIn"
   | "badsecrets"
   | "katana"
   | "networkExposure"
@@ -98,6 +99,7 @@ export const EXTENDED_TOOL_NAMES: readonly ExtendedToolName[] = [
   "strix",
   "cairn",
   "apiSpecInjection",
+  "apiSignedIn",
   "badsecrets",
   "katana",
   "networkExposure",
@@ -197,6 +199,7 @@ export const PASSIVE_TOOLS: ReadonlySet<ExtendedToolName> = new Set<ExtendedTool
   "workflowSecurity",
   "scorecard",
   "authCheck",
+  "apiSignedIn",
   "photon",
   "gospider",
   "katana",
@@ -237,7 +240,7 @@ const SCAN_PROFILES: Record<ScanProfile, Partial<Record<ExtendedToolName, boolea
   safe: {},
   full: Object.fromEntries(EXTENDED_TOOL_NAMES.filter((n) => !OFFENSIVE_ONLY_TOOLS.has(n) && !EXCLUDED_FROM_FULL.has(n)).map((n) => [n, true])) as Record<ExtendedToolName, boolean>,
   // Request/response attack surface: injection + active scanning + authenticated headers.
-  api: { nuclei: true, zap: true, sqlmap: true, commix: true, dalfox: true, authCheck: true, whatwaf: true, zapAjaxSpider: true, kiterunner: true, arjun: true, sessionCheck: true, jwtAnalysis: true, apiSpecInjection: true, badsecrets: true, katana: true },
+  api: { nuclei: true, zap: true, sqlmap: true, commix: true, dalfox: true, authCheck: true, whatwaf: true, zapAjaxSpider: true, kiterunner: true, arjun: true, sessionCheck: true, jwtAnalysis: true, apiSpecInjection: true, apiSignedIn: true, badsecrets: true, katana: true },
   // CMS-specific attack surface: nuclei's tech-scoped tags cover WP/Drupal/Joomla;
   // active scan + XSS are the classic CMS admin/comment-form vectors.
   cms: { nuclei: true, zap: true, authCheck: true, whatwaf: true, wpscan: true, cmsmap: true, zapAjaxSpider: true, badsecrets: true },

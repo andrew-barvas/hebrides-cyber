@@ -2,7 +2,8 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { buildAuthenticatedCrawlFindings, checkAuthenticatedCrawl, credentialHeaders, landedOnLoginWall } from "./authenticatedCrawl";
+import { buildAuthenticatedCrawlFindings, checkAuthenticatedCrawl, landedOnLoginWall } from "./authenticatedCrawl";
+import { credentialHeaders } from "./siteLogin";
 import { checkAuthenticated, buildAuthenticatedFindings } from "./authenticatedCheck";
 import { skipReason } from "./crawler";
 import { getComplianceRefs } from "./compliance";
