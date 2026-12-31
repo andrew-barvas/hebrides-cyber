@@ -33,6 +33,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   org_members: { parent: { table: "organizations", column: "org_id" } },
   ip_allowlist: { parent: { table: "organizations", column: "org_id" } },
   sso_providers: { parent: { table: "organizations", column: "org_id" }, omit: ["certificate"] },
+  notices: { owner: "person" },
   push_devices: { omit: ["endpoint", "p256dh", "auth"] },
   usage_monthly: { order: ["owner", "month", "kind"] },
   deletion_requests: {},

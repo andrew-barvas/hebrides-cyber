@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-const m = vi.hoisted(() => ({ slack: vi.fn(), teams: vi.fn(), email: vi.fn(), push: vi.fn() }));
+const m = vi.hoisted(() => ({ slack: vi.fn(), teams: vi.fn(), email: vi.fn(), push: vi.fn(), notice: vi.fn() }));
+vi.mock("./notices", () => ({ recordNotice: m.notice }));
 vi.mock("./pushAlerts", () => ({ sendPushAlert: m.push }));
 vi.mock("./slack", () => ({ sendSlackNotice: m.slack }));
 vi.mock("./msTeams", () => ({ sendTeamsNotice: m.teams }));
@@ -22,6 +23,7 @@ function db(sub: Record<string, unknown> | null, user: Record<string, unknown> |
 }
 
 beforeEach(() => {
+  m.notice.mockReset();
   m.slack.mockReset().mockResolvedValue(undefined);
   m.teams.mockReset().mockResolvedValue(undefined);
   m.email.mockReset().mockResolvedValue({ ok: true });
@@ -38,6 +40,14 @@ describe("buildUptimeMessage", () => {
 });
 
 describe("sendUptimeAlert", () => {
+  it("lists it in Notices once it goes, not on a try that will be repeated", async () => {
+    m.email.mockResolvedValueOnce({ ok: false });
+    expect(await sendUptimeAlert(db({}, { email: "me@example.co.uk" }), "o1", "down", "https://shop.example.co.uk")).toBe(false);
+    expect(m.notice).not.toHaveBeenCalled();
+    expect(await sendUptimeAlert(db({}, { email: "me@example.co.uk" }), "o1", "down", "https://shop.example.co.uk")).toBe(true);
+    expect(m.notice).toHaveBeenCalledExactlyOnceWith(expect.anything(), { owner: "o1", kind: "site-down", title: "shop.example.co.uk is down", path: "/dashboard/integrations" });
+  });
+
   it("alerts their devices when a site goes down, not when it's back", async () => {
     m.push.mockReset();
     await sendUptimeAlert(db({}, { email: "me@example.co.uk" }), "o1", "recovered", "https://shop.example.co.uk");

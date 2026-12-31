@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { Bell, Building2, CircleUser, ClipboardList, Crosshair, LayoutDashboard, LifeBuoy, ListChecks, ListTodo, Plug, Plus, Radar, ScanSearch, Server, ShieldCheck, Telescope, Timer, TrendingUp, type LucideIcon } from "lucide-react";
+import { Bell, Building2, CircleUser, ClipboardList, Crosshair, Inbox, LayoutDashboard, LifeBuoy, ListChecks, ListTodo, Plug, Plus, Radar, ScanSearch, Server, ShieldCheck, Telescope, Timer, TrendingUp, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -15,6 +15,7 @@ type NavItem = { href: string; label: string; icon: LucideIcon; group?: string }
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/dashboard/notices", label: "Notices", icon: Inbox },
   { href: "/dashboard/work", label: "Work list", icon: ListTodo },
   { href: "/dashboard/scans", label: "Scans", icon: ScanSearch, group: "Scanner" },
   { href: "/dashboard/scans/history", label: "Trends", icon: TrendingUp, group: "Scanner" },
@@ -74,6 +75,21 @@ export function activeNavHref(pathname: string, items: readonly NavItem[] = NAV_
   return best;
 }
 
+/** How many notices are unread, beside the link to them. */
+function Unread({ href, unread }: { href: string; unread: number }) {
+  if (href !== "/dashboard/notices" || unread < 1) return null;
+  const shown = unread > 99 ? "99+" : unread;
+  return (
+    <>
+      {" "}
+      <span className="ml-auto rounded-full bg-neon px-1.5 text-xs font-semibold text-cyberbg" aria-hidden="true">
+        {shown}
+      </span>
+      <span className="sr-only">{`${shown} unread`}</span>
+    </>
+  );
+}
+
 const PLAN_NAMES: Record<Plan, string> = { none: "Free", ...PLAN_LABELS };
 
 type PlanSummary = { plan: Plan; billingPlan: Plan; planStatus: string | null } | null;
@@ -110,7 +126,7 @@ const groupId = (group: string) => `app-nav-${group.toLowerCase().replace(/\s+/g
 const hasClients = (summary: PlanSummary) => Boolean(summary && (planIncludes(summary.plan, "agency") || planIncludes(summary.billingPlan, "agency")));
 const hasLookout = (summary: PlanSummary) => Boolean(summary && isLookoutPlan(summary.billingPlan));
 
-export function AppSidebar({ summary, className, threatWatch = false, testing = false, teamClients = false }: { summary: PlanSummary; className?: string; threatWatch?: boolean; testing?: boolean; teamClients?: boolean }) {
+export function AppSidebar({ summary, className, threatWatch = false, testing = false, teamClients = false, unread = 0 }: { summary: PlanSummary; unread?: number; className?: string; threatWatch?: boolean; testing?: boolean; teamClients?: boolean }) {
   const items = navItems({ threatWatch, testing, lookout: hasLookout(summary), clients: teamClients || hasClients(summary) });
   const active = activeNavHref(usePathname() ?? "", items);
   return (
@@ -139,6 +155,7 @@ export function AppSidebar({ summary, className, threatWatch = false, testing = 
                     >
                       <Icon className="size-4 shrink-0" aria-hidden="true" />
                       {label}
+                      <Unread href={href} unread={unread} />
                     </Link>
                   </li>
                 ))}
@@ -154,7 +171,7 @@ export function AppSidebar({ summary, className, threatWatch = false, testing = 
 
 /** Below lg: a horizontally scrolling row instead of a second hamburger — the
  *  global Header already owns one, and two stacked menus is a known trap. */
-export function AppMobileNav({ summary = null, className, threatWatch = false, testing = false, teamClients = false }: { summary?: PlanSummary; className?: string; threatWatch?: boolean; testing?: boolean; teamClients?: boolean }) {
+export function AppMobileNav({ summary = null, className, threatWatch = false, testing = false, teamClients = false, unread = 0 }: { summary?: PlanSummary; unread?: number; className?: string; threatWatch?: boolean; testing?: boolean; teamClients?: boolean }) {
   const items = navItems({ threatWatch, testing, lookout: hasLookout(summary), clients: teamClients || hasClients(summary) });
   const active = activeNavHref(usePathname() ?? "", items);
   const row = useRef<HTMLElement>(null);
@@ -186,6 +203,7 @@ export function AppMobileNav({ summary = null, className, threatWatch = false, t
             >
               <Icon className="size-4 shrink-0" aria-hidden="true" />
               {label}
+              <Unread href={href} unread={unread} />
             </Link>
           </li>
         ))}

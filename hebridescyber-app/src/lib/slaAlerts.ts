@@ -18,6 +18,7 @@ import { hasAgencyAccess } from "./planAccess";
 import { buildTriageIndex, loadTriageForHost } from "./findingTriage";
 import { policyFromRow, selectSlaAlerts, type LifecycleRow, type SlaItem, type SlaPolicyRow } from "./slaMonitoring";
 import { forPublicLog } from "./publicLog";
+import { recordNotice } from "./notices";
 
 /** Remediation SLAs are an Agency feature (planAccess.ts decides what that means). */
 export function hasSlaAccess(supabaseAdmin: SupabaseClient, ownerId: string): Promise<boolean> {
@@ -143,6 +144,7 @@ export async function sendSlaAlerts(supabaseAdmin: SupabaseClient, ownerId: stri
       return fail(`email failed: ${sent.error}`);
     }
 
+    await recordNotice(supabaseAdmin, { owner: ownerId, kind: "fix-deadline", title: subject, path: "/dashboard/sla" });
     const stamp = now.toISOString();
     // In parts, or a long list of ids makes a URL the server refuses, and an
     // unmarked finding is emailed about again after the next scan.

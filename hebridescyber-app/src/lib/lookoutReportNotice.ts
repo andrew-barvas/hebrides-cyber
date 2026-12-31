@@ -6,6 +6,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ReportNotice } from "./lookoutReportNoticeText";
 import { sendPlainEmail } from "./plainEmail";
+import { recordNotice } from "./notices";
 
 const SUBJECT = "Your Lookout report is ready";
 /** Sent one at a time, to stay under the email service's rate limit. After this long the rest count as failed, so the page gets its answer. */
@@ -35,6 +36,7 @@ export async function sendReportNotices(admin: SupabaseClient, report: { id: str
 
     const ownerEmail = (user.data as { email: string | null } | null)?.email ?? null;
     const owner = ownerEmail ? await send(ownerEmail, ownerNotice(report.id)) : false;
+    await recordNotice(admin, { owner: report.customer, kind: "lookout-report", title: "A new Lookout report is ready", path: `/dashboard/lookout/${report.id}` });
     if (listed.error) return { owner, contacts: null };
 
     // Nobody is emailed twice, however the address was typed.
