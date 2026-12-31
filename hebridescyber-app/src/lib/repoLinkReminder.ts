@@ -42,7 +42,8 @@ export async function sendRepoLinkReminders(supabaseAdmin: SupabaseClient, opts:
   const result: ReminderResult = { sent: 0, skipped: 0, errors: [] };
   for (const [owner, rows] of groupByOwner((data ?? []) as Row[])) {
     try {
-      const { data: user } = await supabaseAdmin.from("users").select("email").eq("id", owner).maybeSingle();
+      const { data: user, error: userError } = await supabaseAdmin.from("users").select("email").eq("id", owner).maybeSingle();
+      if (userError) throw new Error(userError.message);
       const to = (user as { email?: string } | null)?.email;
       if (!to) {
         result.skipped++;

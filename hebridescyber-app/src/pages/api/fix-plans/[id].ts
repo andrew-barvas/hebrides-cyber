@@ -25,7 +25,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .select("id");
   if (error) return respondInternalError(res, "fix-plans/id", error);
   if (!data || data.length === 0) {
-    const { data: existing } = await supabaseAdmin.from("fix_plans").select("id").eq("id", id).eq("owner", caller.ownerId).maybeSingle();
+    const { data: existing, error: readError } = await supabaseAdmin.from("fix_plans").select("id").eq("id", id).eq("owner", caller.ownerId).maybeSingle();
+    if (readError) return respondInternalError(res, "fix-plans/id", readError);
     if (!existing) return res.status(404).json({ error: "Plan not found" });
     return res.status(200).json({ revoked: true });
   }

@@ -26,7 +26,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === "DELETE") {
-    const { data } = await supabaseAdmin.from("workspace_connections").select("refresh_token").eq("owner", caller.ownerId).maybeSingle();
+    const { data, error: readError } = await supabaseAdmin.from("workspace_connections").select("refresh_token").eq("owner", caller.ownerId).maybeSingle();
+    if (readError) return respondInternalError(res, "account/workspace-connect", readError, { publicMessage: "Could not disconnect Google Workspace. Try again." });
     if (data) {
       // Best-effort revoke at Google, so the token stops working there too.
       try {

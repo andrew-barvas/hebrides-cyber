@@ -76,12 +76,20 @@ const JOIN_WORDING = "I own new.example.com, or its owner has authorised me to c
 async function open(page: Page, initial: string, published = false) {
   let state = initial;
   let report = { ...REPORT };
+  let perSecond = 5;
   let hostAuthorised = initial !== "scoped";
   const secrets: object[] = [];
   let joining = "asked";
   await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
   const api = await mockApi(page, {
-    [`GET /api/engagements/${ID}`]: () => ({ json: view(state, hostAuthorised) }),
+    [`GET /api/engagements/${ID}`]: () => {
+      const seen = view(state, hostAuthorised);
+      return { json: { ...seen, engagement: { ...seen.engagement, max_requests_per_second: perSecond } } };
+    },
+    [`PUT /api/engagements/${ID}/speed-limit`]: () => {
+      perSecond = 2;
+      return { json: { perSecond } };
+    },
     [`GET /api/engagements/${ID}/report`]: () => (published ? { json: { report, items: REPORT_ITEMS } } : { status: 404, json: { error: "Report not found" } }),
     [`POST /api/engagements/${ID}/report`]: () => {
       report = { ...report, status: "acknowledged", acknowledged_at: "2026-12-11T09:00:00Z" };
@@ -256,6 +264,21 @@ test("the customer reads and signs before a system can join a running test, on a
   await expect(asked.getByText(/Waiting for us to approve it/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Take new.example.com out of the test" })).toHaveCount(0);
   expect(api.to("POST", `/api/engagements/${ID}/scope-requests`).map((c) => c.body)).toEqual([{ action: "sign", requestId: "r1", agree: true, wording: JOIN_WORDING }]);
+});
+
+test("the customer lowers the speed limit while testing runs, on a phone too", async ({ page }) => {
+  const api = await open(page, "in_window");
+  const section = page.locator("section", { has: page.getByRole("heading", { name: "How fast testing may go" }) });
+  if (process.env.SHOT_DIR) await section.screenshot({ path: `${process.env.SHOT_DIR}/speed-desk.png` });
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOT_DIR) await section.screenshot({ path: `${process.env.SHOT_DIR}/speed-phone.png` });
+  await section.getByLabel("Requests a second, 1 to 50").fill("9");
+  await expect(section.getByRole("button", { name: "Save speed limit" })).toBeDisabled();
+  await section.getByLabel("Requests a second, 1 to 50").fill("2");
+  await section.getByRole("button", { name: "Save speed limit" }).click();
+  await expect(section.getByText("No more than 2 requests a second to each system.")).toBeVisible();
+  expect(api.to("PUT", `/api/engagements/${ID}/speed-limit`).map((c) => c.body)).toEqual([{ perSecond: 2 }]);
 });
 
 test("no report shows until one is published", async ({ page }) => {

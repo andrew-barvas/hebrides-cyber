@@ -202,6 +202,40 @@ describe("executeScan wiring", () => {
     ]);
   });
 
+  describe("in a test with a speed limit", () => {
+    const limited = () => new HaltController({ speed: { perSecond: 5, engagementId: "e1", hosts: ["shop.example"] } });
+    const run = (rpc: ReturnType<typeof vi.fn>, controller = limited()) => {
+      const db = fakeSupabase();
+      vi.mocked(runAllChecks).mockImplementationOnce(async () => {
+        controller.pace?.refuse("playwright", "nmap");
+        return { fingerprint: { status: "error", note: "stub" } } as never;
+      });
+      return runWithHalt(controller, () => executeScan(Object.assign(db.client, { rpc }) as never, "scan-s", "owner-1", "https://shop.example", { leaveFailureToCaller: true })).then((result) => ({ result, ...db }));
+    };
+
+    it("stores the limit and what was left out, with the scan and with the test", async () => {
+      const rpc = vi.fn(async () => ({ data: null, error: null }));
+      const { result, resultInserts } = await run(rpc);
+      expect(result.ok).toBe(true);
+      expect(resultInserts[0].results.extended).toMatchObject({ speedLimit: { perSecond: 5, engagementId: "e1", notRun: ["nmap", "playwright"] } });
+      expect(rpc).toHaveBeenCalledWith("note_speed_checks_not_run", { p_engagement_id: "e1", p_checks: ["nmap", "playwright"] });
+    });
+
+    it("fails the scan when what was left out can't be saved for the report", async () => {
+      vi.useFakeTimers();
+      const done = run(vi.fn(async () => ({ data: null, error: { message: "down" } })));
+      await vi.runAllTimersAsync();
+      const { result, resultInserts } = await done;
+      vi.useRealTimers();
+      expect([result.ok, resultInserts]).toEqual([false, []]);
+    });
+
+    it("stores nothing about speed in any other scan", async () => {
+      const { resultInserts } = await run(vi.fn(async () => ({ data: null, error: null })), new HaltController());
+      expect(JSON.stringify(resultInserts)).not.toContain("speedLimit");
+    });
+  });
+
   it("keeps the scan completed even if the attack-surface alerts throw", async () => {
     attackSurfaceMock.mockRejectedValue(new Error("boom"));
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
