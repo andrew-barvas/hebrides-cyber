@@ -109,7 +109,7 @@ function AdvisoryRow({ a }: { a: AdvisoryItem }) {
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <SeverityBadge severity={a.severity} />
         {a.exploited && <span className={DANGER_PILL}>Known exploited</span>}
-        <span className="font-mono text-xs text-slatedark/60 dark:text-cybermuted">{advisoryDate(a.date)}</span>
+        <span className="font-mono text-xs text-slatedark/70 dark:text-cybermuted">{advisoryDate(a.date)}</span>
       </div>
       <Link href={a.href} className="mt-1 block text-lg font-semibold text-slatedark hover:text-atlantic dark:text-cybertext dark:hover:text-neon">
         {a.name}

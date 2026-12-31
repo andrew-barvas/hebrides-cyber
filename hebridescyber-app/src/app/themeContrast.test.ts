@@ -31,6 +31,8 @@ const SHADES: Record<string, Rgb> = { red: [248, 113, 113], orange: [251, 146, 6
 const TOKENS = { cybertext: "text", neon: "neon", cybermuted: "muted" } as const;
 const inUse = (pattern: string) =>
   [...new Set(execFileSync("git", ["grep", "-ohE", pattern, "--", "src/app/*.tsx", "src/components/*.tsx"], { encoding: "utf8" }).trim().split(/\r?\n/))].sort();
+/** The public pages' light-theme ink. In the dark theme it gives way to a dark: colour. */
+const slateUsed = inUse("\\btext-slatedark(/[0-9]+)?");
 const used = inUse("\\btext-(cybertext|neon|cybermuted)(/[0-9]+)?");
 const shadesUsed = inUse("\\btext-[a-z]+-400(/[0-9]+)?");
 
@@ -46,6 +48,15 @@ function strength(theme: "light" | "dark", cls: string): number {
   const own = rule(theme, cls);
   return own ? Number(/\/ ([\d.]+)\)/.exec(own)?.[1] ?? 1) : faded(cls);
 }
+
+it.each(slateUsed)("%s can be read on the public pages' light background", (cls) => {
+  const [ink, page] = ["slatedark", "slatelight"].map((name) => {
+    const hex = new RegExp(`--color-${name}: #([0-9a-f]{6});`).exec(css);
+    if (!hex) throw new Error(`--color-${name} not found`);
+    return [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16));
+  });
+  expect(contrast(mix(ink, page, faded(cls)), page)).toBeGreaterThanOrEqual(REQUIRED);
+});
 
 describe.each([["light", blockOf(":root")], ["dark", blockOf(".dark")]] as const)("text in the %s theme", (theme, tokens) => {
   const page = colour(tokens, "bg");
