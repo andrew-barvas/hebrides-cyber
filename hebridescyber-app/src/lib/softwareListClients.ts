@@ -1,4 +1,4 @@
-// Which of an agency's clients a software parts list is for (migration 189),
+// Which of an agency's clients a software parts list is for (migration 190),
 // and what that client's lists say. Server only: every read and write names
 // the account. A client is a label, so this gives nobody access to a list.
 import type { SupabaseClient } from "@supabase/supabase-js";

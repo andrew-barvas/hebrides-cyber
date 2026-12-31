@@ -32,7 +32,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("clients (real Postgres)", () => {
     await expect(q("insert into client_sites (owner, host, client_id) values ($1, 'b.test', $2)", [ANN, theirs])).rejects.toMatchObject({ code: "23503" });
   });
 
-  it("keeps a software parts list when its client goes, and never lets one point at another account's (189)", async () => {
+  it("keeps a software parts list when its client goes, and never lets one point at another account's (190)", async () => {
     const [mine, theirs] = [await add(ANN, "Cafe"), await add(BOB, "Cafe")];
     const put = (client: string) => q("insert into software_lists (owner, name, format, client_id) values ($1, 'till', 'spdx', $2)", [ANN, client]);
     await expect(put(theirs)).rejects.toMatchObject({ code: "23503" });

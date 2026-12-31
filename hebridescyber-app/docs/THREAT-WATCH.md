@@ -2352,7 +2352,7 @@ the version that fixes them.
   admins and developers change them, under their own name in the activity log.
   The owner still gets the alert when a teammate uploads or checks a list,
   because the owner isn't the one looking at it (`tellOwnerNow`).
-- **For a client** (`softwareListClients.ts`, migration 189, Agency plan): a list
+- **For a client** (`softwareListClients.ts`, migration 190, Agency plan): a list
   can be kept for one of the account's clients. It is a label, like a site's: the
   client gets no access. Auditors and members never get such a list, or a
   client's name, because a client may hold one of those roles. Deleting the

@@ -1,4 +1,4 @@
--- Migration 189: which of an agency's clients a software parts list is for
+-- Migration 190: which of an agency's clients a software parts list is for
 -- (src/lib/softwareListClients.ts). Null, as every list starts, is nobody's.
 --
 -- Deleting a client keeps the list and only clears this column, never owner.
