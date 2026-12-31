@@ -16,7 +16,8 @@ const colour = (theme: string, name: string): Rgb => {
   if (!value) throw new Error(`--c-${name} not found`);
   return value.slice(1).map(Number);
 };
-const mix = (top: Rgb, under: Rgb, alpha: number): Rgb => top.map((v, i) => v * alpha + under[i] * (1 - alpha));
+/** Rounded, as a screen shows whole values: 4.502 on paper was 4.49 in the browser. */
+const mix = (top: Rgb, under: Rgb, alpha: number): Rgb => top.map((v, i) => Math.round(v * alpha + under[i] * (1 - alpha)));
 const luminance = (c: Rgb) => {
   const [r, g, b] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;

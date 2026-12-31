@@ -55,7 +55,7 @@ export default function MfaChallengePage() {
     router.replace("/dashboard");
   }
 
-  if (loading) return <div className="px-6 py-24 text-center text-sm text-slatedark/70 dark:text-cybermuted">Checking…</div>;
+  if (loading) return <div className="px-6 py-24 text-center text-sm text-slatedark/80 dark:text-cybermuted">Checking…</div>;
 
   return (
     <div className="mx-auto max-w-sm px-6 py-24">

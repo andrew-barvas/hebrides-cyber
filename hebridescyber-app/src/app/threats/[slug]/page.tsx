@@ -128,7 +128,7 @@ export default async function ThreatAdvisoryPage({ params }: Props) {
     <div className="bg-slatelight dark:bg-cyberbg min-h-screen">
       <script type="application/ld+json" nonce={nonce} dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       <article className="mx-auto max-w-3xl px-6 pt-14 pb-16">
-        <Link href="/threats" className="mb-6 inline-flex font-mono text-xs text-slatedark/70 hover:text-atlantic dark:text-cybertext/60 dark:hover:text-neon">
+        <Link href="/threats" className="mb-6 inline-flex font-mono text-xs text-slatedark/80 hover:text-atlantic dark:text-cybertext/60 dark:hover:text-neon">
           ← all threat advisories
         </Link>
 
@@ -144,7 +144,7 @@ export default async function ThreatAdvisoryPage({ params }: Props) {
           {ransomware && <span className="rounded-full border border-danger/40 px-2 py-0.5 text-danger">Used in ransomware</span>}
         </div>
         <h1 className="mt-3 text-3xl font-bold leading-tight text-slatedark dark:text-cybertext sm:text-4xl">{a.name}</h1>
-        <p className="mt-3 flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-slatedark/70 dark:text-cybermuted">
+        <p className="mt-3 flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-slatedark/80 dark:text-cybermuted">
           {a.cves.map((c) => (
             <a key={c.cveId} href={`https://nvd.nist.gov/vuln/detail/${c.cveId}`} rel={EXTERNAL} target="_blank" className={LINK}>
               {c.cveId}
@@ -195,7 +195,7 @@ export default async function ThreatAdvisoryPage({ params }: Props) {
             <ol className="space-y-3">
               {a.changeLog.map((e) => (
                 <li key={e.date} className="sm:flex sm:gap-4">
-                  <time dateTime={e.date} className="block shrink-0 font-mono text-xs leading-6 text-slatedark/70 dark:text-cybermuted sm:w-28">
+                  <time dateTime={e.date} className="block shrink-0 font-mono text-xs leading-6 text-slatedark/80 dark:text-cybermuted sm:w-28">
                     {advisoryDate(e.date)}
                   </time>
                   <ul className="min-w-0 space-y-1">

@@ -122,7 +122,7 @@ export default async function BlogPostPage({ params }: Props) {
         <div className="relative mx-auto max-w-3xl">
           <Link
             href="/blog"
-            className="mb-6 inline-flex items-center gap-1.5 font-mono text-xs text-slatedark/70 hover:text-atlantic dark:text-cybertext/60 dark:hover:text-neon transition-colors"
+            className="mb-6 inline-flex items-center gap-1.5 font-mono text-xs text-slatedark/80 hover:text-atlantic dark:text-cybertext/60 dark:hover:text-neon transition-colors"
           >
             ← back to Security Weekly
           </Link>
@@ -134,7 +134,7 @@ export default async function BlogPostPage({ params }: Props) {
                 <Link
                   key={tag}
                   href={`/blog?tag=${encodeURIComponent(tag)}`}
-                  className="inline-flex min-h-8 items-center rounded-full border border-slate-200 dark:border-cyberborder px-3 py-1 font-mono text-xs text-slatedark/70 hover:border-atlantic hover:text-atlantic dark:text-neon/70 dark:hover:border-neon dark:hover:text-neon transition-colors"
+                  className="inline-flex min-h-8 items-center rounded-full border border-slate-200 dark:border-cyberborder px-3 py-1 font-mono text-xs text-slatedark/80 hover:border-atlantic hover:text-atlantic dark:text-neon/70 dark:hover:border-neon dark:hover:text-neon transition-colors"
                 >
                   {tag}
                 </Link>
@@ -146,16 +146,16 @@ export default async function BlogPostPage({ params }: Props) {
             {post.title}
           </h1>
 
-          <div className="mt-4 flex flex-wrap items-center gap-3 font-mono text-xs text-slatedark/70 dark:text-cybertext/60">
+          <div className="mt-4 flex flex-wrap items-center gap-3 font-mono text-xs text-slatedark/80 dark:text-cybertext/60">
             <span>
               {longDate(post.published_at)}
             </span>
-            <span className="text-slatedark/70 dark:text-cybermuted">·</span>
+            <span className="text-slatedark/80 dark:text-cybermuted">·</span>
             <span>{mins} min read</span>
           </div>
 
           {origin && (
-            <p className="mt-3 text-xs text-slatedark/70 dark:text-cybertext/60">
+            <p className="mt-3 text-xs text-slatedark/80 dark:text-cybertext/60">
               {origin}{" "}
               <Link href="/how-we-write" className="text-atlantic underline hover:no-underline dark:text-neon">
                 How we write our posts
@@ -171,7 +171,7 @@ export default async function BlogPostPage({ params }: Props) {
           )}
 
           {post.excerpt && (
-            <p className="mt-5 text-base leading-relaxed text-slatedark/70 dark:text-cybertext/60">
+            <p className="mt-5 text-base leading-relaxed text-slatedark/80 dark:text-cybertext/60">
               {post.excerpt}
             </p>
           )}
@@ -207,7 +207,7 @@ export default async function BlogPostPage({ params }: Props) {
             "prose-pre:bg-slate-100 prose-pre:border prose-pre:border-slate-200",
             "dark:prose-pre:bg-cyberpanel dark:prose-pre:border-cyberborder",
             "prose-blockquote:border-l-atlantic dark:prose-blockquote:border-l-neon",
-            "prose-blockquote:text-slatedark/70 dark:prose-blockquote:text-cybertext/60",
+            "prose-blockquote:text-slatedark/80 dark:prose-blockquote:text-cybertext/60",
             "prose-hr:border-slate-200 dark:prose-hr:border-cyberborder",
             "prose-th:text-slatedark dark:prose-th:text-cybertext",
             "prose-td:text-slatedark/80 dark:prose-td:text-cybertext/70",
@@ -222,7 +222,7 @@ export default async function BlogPostPage({ params }: Props) {
               <Link
                 key={tag}
                 href={`/blog?tag=${encodeURIComponent(tag)}`}
-                className="rounded-full border border-slate-200 dark:border-cyberborder px-3 py-1 font-mono text-xs text-slatedark/70 hover:border-atlantic hover:text-atlantic dark:text-cybertext/50 dark:hover:border-neon dark:hover:text-neon transition-colors"
+                className="rounded-full border border-slate-200 dark:border-cyberborder px-3 py-1 font-mono text-xs text-slatedark/80 hover:border-atlantic hover:text-atlantic dark:text-cybertext/50 dark:hover:border-neon dark:hover:text-neon transition-colors"
               >
                 {tag}
               </Link>
@@ -232,13 +232,13 @@ export default async function BlogPostPage({ params }: Props) {
 
         {/* CTA */}
         <div className="mt-10 rounded-xl border border-slate-200 dark:border-cyberborder bg-white dark:bg-cyberpanel p-6">
-          <p className="font-mono text-xs text-slatedark/70 dark:text-cybermuted mb-1">
-            <span className="text-slatedark/70 dark:text-cybermuted">$</span> ./get-your-score
+          <p className="font-mono text-xs text-slatedark/80 dark:text-cybermuted mb-1">
+            <span className="text-slatedark/80 dark:text-cybermuted">$</span> ./get-your-score
           </p>
           <p className="text-sm font-semibold text-slatedark dark:text-cybertext">
             Get a free Security Score for your site
           </p>
-          <p className="mt-1 text-xs text-slatedark/70 dark:text-cybertext/50">
+          <p className="mt-1 text-xs text-slatedark/80 dark:text-cybertext/50">
             Automated TLS, headers, DNS, and exposure checks — results in under a minute.
           </p>
           <Link

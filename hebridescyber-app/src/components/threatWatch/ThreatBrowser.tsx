@@ -40,7 +40,7 @@ export type AdvisoryItem = ListItem & { severity: ThreatSeverity; summary: strin
 /** Entries shown before "Show more". */
 const PAGE = 60;
 const LINK = "text-atlantic underline-offset-2 hover:underline dark:text-neon";
-const MUTED = "text-slatedark/70 dark:text-cybermuted";
+const MUTED = "text-slatedark/80 dark:text-cybermuted";
 const HEADING = "scroll-mt-24 text-2xl font-semibold text-slatedark dark:text-cybertext";
 const FIELD =
   "h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slatedark focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-atlantic/50 dark:border-cyberborder dark:bg-cyberbg dark:text-cybertext dark:focus-visible:ring-neon/50";
@@ -109,7 +109,7 @@ function AdvisoryRow({ a }: { a: AdvisoryItem }) {
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <SeverityBadge severity={a.severity} />
         {a.exploited && <span className={DANGER_PILL}>Known exploited</span>}
-        <span className="font-mono text-xs text-slatedark/70 dark:text-cybermuted">{advisoryDate(a.date)}</span>
+        <span className="font-mono text-xs text-slatedark/80 dark:text-cybermuted">{advisoryDate(a.date)}</span>
       </div>
       <Link href={a.href} className="mt-1 block text-lg font-semibold text-slatedark hover:text-atlantic dark:text-cybertext dark:hover:text-neon">
         {a.name}
