@@ -8,10 +8,10 @@
 import { signedInCrawlStatus } from "./signedInCrawlStatus";
 import type { ExtendedToolName } from "./scanProfiles";
 
-export type CheckGapStatus = "error" | "partial" | "not_configured" | "paused";
+export type CheckGapStatus = "error" | "partial" | "not_configured" | "paused" | "speed_limit";
 export type CheckGap = { key: string; name: string; status: CheckGapStatus };
 
-export const GAP_WORDS: Record<CheckGapStatus, string> = { error: "could not complete", partial: "completed only in part", not_configured: "was not available", paused: "paused while active testing is switched off" };
+export const GAP_WORDS: Record<CheckGapStatus, string> = { error: "could not complete", partial: "completed only in part", not_configured: "was not available", paused: "paused while active testing is switched off", speed_limit: "was not run, to keep to the agreed speed limit" };
 
 const BASE_NAMES: Record<string, string> = {
   tls: "Certificate and encryption",
@@ -102,10 +102,23 @@ const incomplete = (v: unknown): boolean => {
   return Array.isArray(ids) && ids.length > 0;
 };
 
+/** What a run held to an agreed speed limit (pace.ts) stores in its results: which checks it left out because they can't keep to it. */
+export type SpeedLimitResult = { perSecond: number; engagementId: string; notRun: string[] };
+
+export function speedLimitOf(results: Record<string, unknown> | null | undefined): SpeedLimitResult | null {
+  const v = (results?.extended as { speedLimit?: SpeedLimitResult } | null | undefined)?.speedLimit;
+  return v && Array.isArray(v.notRun) ? v : null;
+}
+
+/** A check's name in plain words, from its key in the results. */
+export const checkName = (key: string): string => DEEP_NAMES[key as ExtendedToolName] ?? BASE_NAMES[key] ?? UNNAMED;
+
 export function checkGaps(results: Record<string, unknown> | null | undefined): CheckGap[] {
-  const out: CheckGap[] = [];
+  // Listed from what the run says it left out, not from what each check stored in its place.
+  const slow = new Set(speedLimitOf(results)?.notRun);
+  const out: CheckGap[] = [...slow].map((key) => ({ key: `speed.${key}`, name: checkName(key), status: "speed_limit" }));
   for (const [key, value] of Object.entries(results ?? {})) {
-    if (key === "extended") continue;
+    if (key === "extended" || slow.has(key)) continue;
     const status = statusOf(value);
     if (status === "not_configured" && OPTIONAL.has(key)) continue;
     if (status === "error" || status === "partial" || status === "not_configured") out.push({ key, name: BASE_NAMES[key] ?? UNNAMED, status });
@@ -114,12 +127,12 @@ export function checkGaps(results: Record<string, unknown> | null | undefined): 
   const deep = results?.extended;
   for (const [key, value] of Object.entries(deep && typeof deep === "object" ? deep : {})) {
     // The signed-in crawl's own failure is one level down, and is added below.
-    if (key === "authCheck") continue;
+    if (key === "authCheck" || slow.has(key)) continue;
     const status = statusOf(value);
     const gap = status === "error" || status === "partial" || status === "paused" ? status : incomplete(value) ? "partial" : null;
     if (gap) out.push({ key: `extended.${key}`, name: DEEP_NAMES[key as ExtendedToolName] ?? UNNAMED, status: gap });
   }
-  const signedIn = signedInCrawlStatus(results);
+  const signedIn = slow.has("authCheck") ? null : signedInCrawlStatus(results);
   if (signedIn?.state === "failed") out.push({ key: "signed-in", name: "Signed-in pages", status: "error" });
   else if (signedIn?.state === "partial") out.push({ key: "signed-in", name: "Signed-in pages", status: "partial" });
   return out;

@@ -8,6 +8,8 @@
 // The report prints only what the analyst kept: what was found, the evidence,
 // why it matters and how to fix it. It never carries a payload or the steps to
 // exploit anything.
+import { checkName } from "./checkGaps";
+import { speedText } from "./speedLimit";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EngagementRow } from "./engagements";
 import { escapeHtml, REPORT_MUTED, REPORT_TEXT, safeLogoUrl, type ReportBranding } from "./executiveReport";
@@ -58,7 +60,12 @@ export type EngagementPdfItem = {
 export type KeptVersion = { version: number; sha256: string; matches: boolean | null };
 
 export type EngagementPdfInput = {
-  engagement: Pick<EngagementRow, "reference" | "customer_name" | "window_start" | "window_end" | "roe_document_ref" | "roe_signed_at"> & { evidence_deleted_at?: string | null };
+  engagement: Pick<EngagementRow, "reference" | "customer_name" | "window_start" | "window_end" | "roe_document_ref" | "roe_signed_at"> & {
+    evidence_deleted_at?: string | null;
+    max_requests_per_second?: number | null;
+    /** Checks left out of automated runs because they can't keep to that speed (migration 194). */
+    speed_checks_not_run?: string[] | null;
+  };
   report: { status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
   items: EngagementPdfItem[];
   inScope: string[];
@@ -124,6 +131,19 @@ function coverageSection(entries: readonly CoverageEntry[]): string {
     )
     .join("")}`;
 }
+
+/** The agreed speed limit, and what was left out to keep to it. Nothing when there was no limit. */
+function speedSection(engagement: EngagementPdfInput["engagement"]): string {
+  const limit = engagement.max_requests_per_second;
+  if (limit == null) return "";
+  const e = escapeHtml;
+  const left = notRunNames(engagement.speed_checks_not_run);
+  return `<p><b>Speed limit:</b> ${e(speedText(limit))}. Automated tests are held to it. What a tester sends by hand is not measured.</p>
+  ${left.length ? `<p><b>${e("Not run, because they can't be held to that speed")}</b> ${e("(this doesn't mean they found nothing)")}</p><ul>${left.map((n) => `<li>${e(n)}</li>`).join("")}</ul>` : ""}`;
+}
+
+/** What was left out of automated runs to keep to the speed limit, by name. */
+export const notRunNames = (checks: readonly string[] | null | undefined): string[] => [...new Set((checks ?? []).map(checkName))].sort();
 
 /** "Did your defences notice?": the customer's own answers, and what to record and alert on next. */
 function defenceSection(activity: readonly ActivityEntry[]): string {
@@ -316,6 +336,7 @@ ${STYLE}</head>
   ${input.takenOut?.length ? `<p><b>Taken out part-way</b> (tested only until the date shown)</p>${hostList(input.takenOut.map((t) => `${t.host}, ${day(t.at)}`), "")}` : ""}
   ${input.scopeChanges?.some((c) => c.change !== "taken_out") ? `<p><b>Changed part-way</b> (each system was tested only while it was in scope)</p>${hostList(input.scopeChanges.map((c) => `${c.host}, ${SCOPE_CHANGE_LABEL[c.change]} ${day(c.at)}`), "")}` : ""}
   <p>${engagement.roe_document_ref ? `Testing followed the signed rules of engagement (${e(engagement.roe_document_ref)}, signed ${e(day(engagement.roe_signed_at))}). ` : ""}Testing was limited to the systems in scope and the agreed testing window.</p>
+  ${speedSection(engagement)}
 
   ${coverageSection(input.coverage ?? [])}
 
@@ -359,7 +380,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   if (!report) return null;
   const r = report as { engagement_id: string; owner: string; status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
   const [engagement, scope, items, coverage, activity, retests, shots, scopeChanges] = await Promise.all([
-    admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at, evidence_deleted_at").eq("id", r.engagement_id).maybeSingle(),
+    admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at, evidence_deleted_at, max_requests_per_second, speed_checks_not_run").eq("id", r.engagement_id).maybeSingle(),
     admin.from("engagement_scope_hosts").select("host, included, taken_out_at").eq("engagement_id", r.engagement_id).is("removed_at", null),
     admin.from("engagement_report_items").select(ITEM_COLUMNS).eq("report_id", reportId).eq("included", true).order("priority", { ascending: true }),
     loadCoverageWithTests(admin, r.engagement_id),

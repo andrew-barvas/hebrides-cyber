@@ -7,7 +7,7 @@ import { scoreCvss } from "./cvss";
 import { listOf } from "./engagementCoverage";
 import { summariseDefence } from "./engagementDefence";
 import { RELATED_CONTROLS_NOTE } from "./engagementReportRules";
-import { engagementPdfFileName, type EngagementPdfInput } from "./engagementReportPdf";
+import { engagementPdfFileName, notRunNames, type EngagementPdfInput } from "./engagementReportPdf";
 
 /** Goes up when a field is removed or changes meaning, not when one is added. */
 export const REPORT_JSON_VERSION = 1;
@@ -39,6 +39,7 @@ export function engagementReportJson(input: EngagementPdfInput) {
       taken_out: (input.takenOut ?? []).map((t) => ({ host: t.host, at: t.at })),
       // Left out when there are none, so a copy kept before this field existed still matches.
       ...(input.scopeChanges?.length ? { changes: input.scopeChanges.map((c) => ({ host: c.host, change: c.change, at: c.at })) } : {}),
+      ...(e.max_requests_per_second != null ? { speed_limit: { requests_per_second: e.max_requests_per_second, checks_not_run: notRunNames(e.speed_checks_not_run) } } : {}),
     },
     coverage: (input.coverage ?? []).map((c) => ({
       list: listOf(c.area),

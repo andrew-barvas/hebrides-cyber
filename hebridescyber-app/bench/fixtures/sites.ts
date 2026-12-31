@@ -329,7 +329,7 @@ export const legacyJs: SiteHandler = (req, res) => {
   }
   if (p === "/js/jquery-1.8.3.min.js") return send(req, res, 200, js, "/*! jQuery v1.8.3 jquery.com | jquery.org/license */\n(function(){})();");
   if (p === "/vendor/ui.js") return send(req, res, 200, js, "/*! jQuery UI - v1.12.1 - 2016-09-14\n* http://jqueryui.com */\n(function(){})();");
-  if (p === "/vendor/utils.js") return send(req, res, 200, js, "/**\n * @license\n * Lodash v4.18.0 <https://lodash.com/>\n */\n(function(){})();");
+  if (p === "/vendor/utils.js") return send(req, res, 200, js, "/**\n * @license\n * Lodash v4.18.1 <https://lodash.com/>\n */\n(function(){})();");
   if (p === "/.well-known/security.txt") {
     return send(req, res, 200, { ...TEXT, ...SECURE_HEADERS }, "Contact: mailto:security@example.com\nExpires: 2030-01-01T00:00:00Z\n");
   }

@@ -6,13 +6,14 @@ function risky(overrides: Partial<RiskyTech>): RiskyTech {
   return { name: "PHP", version: "7.4.0", reason: "test", ...overrides };
 }
 
-function nvdResponse(cves: Array<{ id: string; score: number; description?: string }>) {
+function nvdResponse(cves: Array<{ id: string; score: number; description?: string; kev?: boolean }>) {
   return {
     ok: true,
     json: async () => ({
       vulnerabilities: cves.map((c) => ({
         cve: {
           id: c.id,
+          ...(c.kev ? { cisaExploitAdd: "2024-06-12" } : {}),
           descriptions: [{ lang: "en", value: c.description ?? "test description" }],
           metrics: {
             cvssMetricV31: [{ cvssData: { baseScore: c.score } }],
@@ -116,6 +117,51 @@ describe("softwareCveDb", () => {
       const result = await checkSoftwareCveDb([risky({ name: "PHP", version: "" })]);
       // version === "" is falsy, so no task is scheduled for it.
       expect(result.status).toBe("not_applicable");
+    });
+  });
+
+  // Measured against NVD on 2026-12-31 for Apache 2.4.52: 94 results without
+  // isVulnerable, 12 of them flaws in other products that merely run on Apache;
+  // and a page of 50 left out 44 of the 82 real ones.
+  describe("what it asks NVD for", () => {
+    it("asks only for flaws in this product, and for all of them", async () => {
+      const mockFetch = vi.fn().mockResolvedValue(nvdResponse([]));
+      vi.stubGlobal("fetch", mockFetch);
+      await checkNvdCpeVulnerabilities("apache", "http_server", "2.2.15", "Apache");
+      const url = new URL(mockFetch.mock.calls[0][0]);
+      expect(url.searchParams.get("cpeName")).toBe("cpe:2.3:a:apache:http_server:2.2.15:*:*:*:*:*:*:*");
+      expect(url.searchParams.has("isVulnerable")).toBe(true);
+      expect(Number(url.searchParams.get("resultsPerPage"))).toBe(2000);
+    });
+
+    it("counts every flaw but lists the worst, known-exploited ones first", async () => {
+      const many = Array.from({ length: 60 }, (_, i) => ({ id: `CVE-2020-${1000 + i}`, score: 8 }));
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(nvdResponse([...many, { id: "CVE-2024-4577", score: 7.1, kev: true }, { id: "CVE-2023-9999", score: 9.8 }])));
+      const [finding] = (await checkNvdCpeVulnerabilities("php", "php", "7.4.0", "PHP"))!;
+      expect(finding.title).toBe("62 known CVE(s) for PHP 7.4.0");
+      expect(finding.cveIds?.slice(0, 2)).toEqual(["CVE-2024-4577", "CVE-2023-9999"]);
+      expect(finding.severity).toBe("critical");
+      expect(finding.detail).toContain("Highest CVSS score: 9.8");
+    });
+  });
+
+  // Ubuntu, Debian and others fix flaws without changing the version number, so
+  // the version alone isn't proof. serviceCve.ts and endOfLife.ts already say so.
+  describe("a version packaged by a Linux distribution", () => {
+    it("is reported as something to confirm, not as a critical flaw", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(nvdResponse([{ id: "CVE-2024-4577", score: 9.8 }])));
+      const result = await checkSoftwareCveDb([risky({ version: "7.4.3", packagedBy: "Ubuntu" })]);
+      if (result.status !== "checked") throw new Error(result.status);
+      expect(result.findings[0]).toMatchObject({ severity: "low", checkId: "softwareCveDb.nvdCpe:php-php:7.4.3", metadata: { packagedBy: "Ubuntu" } });
+      expect(result.findings[0].detail).toMatch(/Ubuntu.*without changing the version number.*may already be fixed/);
+    });
+
+    it("keeps its full severity when no distribution is named", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(nvdResponse([{ id: "CVE-2024-4577", score: 9.8 }])));
+      const result = await checkSoftwareCveDb([risky({ version: "7.4.3" })]);
+      if (result.status !== "checked") throw new Error(result.status);
+      expect(result.findings[0].severity).toBe("critical");
+      expect(result.findings[0].metadata).toBeUndefined();
     });
   });
 
@@ -265,6 +311,11 @@ describe("softwareCveCandidates (audit 2026-11 M4)", () => {
       { name: "PHP", version: "8.1.2", reason: "PHP 8.1 reached its end of life on 2025-12-31 and no longer gets security fixes." },
       { name: "Apache", version: "2.2.34", reason: "Apache HTTP Server 2.2 reached its end of life and no longer gets security fixes." },
     ]);
+  });
+
+  it("carries over the distribution that packaged the version", () => {
+    const out = softwareCveCandidates([], { status: "checked", evaluated: ["PHP"], items: [{ ...eolItem("PHP", "PHP", "8.1.2", "unsupported"), packagedBy: "Ubuntu" }] });
+    expect(out[0]).toMatchObject({ name: "PHP", packagedBy: "Ubuntu" });
   });
 
   it("ignores versions still in support, families it can't look up, and ones already listed", () => {
