@@ -90,6 +90,7 @@ const KEY_TABLES: TableSpec[] = [
   { table: "asset_tags", ownerCol: "owner", insert: "with a as (insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'new-tag.test', 'new-tag.test') returning id), t as (insert into account_tags (owner, name) values ($1, 'Newer tag') returning id) insert into asset_tags (asset_id, tag_id, owner) select a.id, t.id, $1 from a, t" },
   { table: "saved_views", ownerCol: "owner", insert: "insert into saved_views (owner, created_by, scope, name, sort) values ($1, $1, 'threat_exposures', 'New view', 'priority')" },
   { table: "threat_exposure_mitigations", ownerCol: "owner", insert: `insert into threat_exposure_mitigations (owner, exposure_id, description) values ($1, '${EXP_A}', 'Blocked at the firewall')` },
+  { table: "threat_exposure_notes", ownerCol: "owner", insert: `insert into threat_exposure_notes (owner, exposure_id, author, body) values ($1, '${EXP_A}', $1, 'Checked with the host')` },
   { table: "exposure_rechecks", ownerCol: "owner", insert: "insert into exposure_rechecks (owner, target_url, target_host, reason) values ($1, 'https://new.test', 'new.test', 'kev')" },
   { table: "kev_alerts", ownerCol: "owner", insert: "insert into kev_alerts (owner, cve_id) values ($1, 'CVE-2099-77')" },
   { table: "engagement_contacts", ownerCol: "owner", insert: `insert into engagement_contacts (engagement_id, owner, kind, name, email, added_by) values ('${ENG_A}', $1, 'emergency', 'n', 'n@x.test', $1)` },
@@ -109,7 +110,7 @@ const SERVICE_WRITE_ONLY = [
   "threat_alert_routes", "webhook_deliveries",
   "threat_risk_acceptances", "threat_checklist_progress", "threat_rechecks", "software_lists", "software_flaw_statements",
   "assets", "asset_sources", "asset_events",
-  "account_tags", "asset_tags", "saved_views", "threat_exposure_mitigations",
+  "account_tags", "asset_tags", "saved_views", "threat_exposure_mitigations", "threat_exposure_notes",
   "exposure_rechecks", "kev_alerts",
   "engagement_contacts", "engagement_testing_windows", "lookout_contacts",
 ];
@@ -235,6 +236,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await q("insert into threat_risk_acceptances (owner, exposure_id, reason, requested_until, decision, decided_at) values ($1, $2, 'Waiting on the vendor', now(), 'rejected', now())", [o, exposure]);
       await q("insert into threat_checklist_progress (owner, exposure_id, item_position, item_text) values ($1, $2, 0, 'Rotate the keys')", [o, exposure]);
       await q("insert into threat_exposure_mitigations (owner, exposure_id, description) values ($1, $2, 'Blocked at the firewall')", [o, exposure]);
+      await q("insert into threat_exposure_notes (owner, exposure_id, author, body) values ($1, $2, $1, 'Checked with the host')", [o, exposure]);
       await q("insert into saved_views (owner, created_by, scope, name, sort) values ($1, $1, 'threat_exposures', 'Mine', 'priority')", [o]);
       await q("insert into threat_rechecks (owner, exposure_id, asset_id, checks, scan_job_id, status, outcome, settled_at) values ($1, $2, $3, '{http.banner}', gen_random_uuid(), 'settled', 'fixed', now())", [o, exposure, asset]);
     }

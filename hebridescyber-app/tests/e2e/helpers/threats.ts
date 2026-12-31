@@ -84,6 +84,8 @@ export function trackerView(status: ExposureStatus = "open", over: Partial<Track
     checklist: null,
     // As the server: only someone who can act records a mitigation (tracker.ts).
     mitigations: { available: true, active: [], canEdit: over.canAct ?? true },
+    notes: { available: true, items: [] },
+    tests: [],
     recheck: { kind: "scan", available: true, description: "Reads the version your web server reports.", nextReportAt: null, latest: null },
     // No tracker connected, as on most accounts (phase 7b).
     ticket: { available: false, link: null, canCreate: false },

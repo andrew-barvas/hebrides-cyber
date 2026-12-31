@@ -12,7 +12,7 @@ const list = (over: Record<string, unknown> = {}) => ({
 });
 const said = { id: "s", owner: "o", list_id: "l1", ecosystem: "npm", part: "a", version: "1", flaw_id: "2", justification: "component_not_present", detail: "Only in the test build", review_on: "2027-01-31", exploited_when_set: false };
 const gather = (lists: unknown[], statements: unknown[] = [], role = "owner") => gatherSoftwareSection(memoryDb({ software_lists: lists as never, software_flaw_statements: statements as never }).client, "o", role, NOW);
-const html = (software: SoftwareSection | null) => threatReportHtml({ generatedAt: NOW.toISOString(), view: null, sections: ["software"], rows: [], total: 0, truncated: false, people: {}, software } as ThreatReportData, { accountLabel: "Me" });
+const html = (software: SoftwareSection | null) => threatReportHtml({ generatedAt: NOW.toISOString(), view: null, sections: ["software"], rows: [], total: 0, truncated: false, people: {}, facts: {}, software } as ThreatReportData, { accountLabel: "Me" });
 
 describe("the software parts lists section", () => {
   it("is only there when asked for", () => {

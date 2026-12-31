@@ -25,6 +25,7 @@ vi.mock("@/lib/threatWatch/threatTickets", async (orig) => {
 import { memoryDb } from "@/lib/threatWatch/testDb";
 import ceHandler from "@/pages/api/threats/ce-evidence";
 import trackerHandler from "@/pages/api/threats/exposures/[id]";
+import notesHandler from "@/pages/api/threats/exposures/[id]/notes";
 import checklistHandler from "@/pages/api/threats/exposures/[id]/checklist";
 import recheckHandler from "@/pages/api/threats/exposures/[id]/recheck";
 import riskHandler from "@/pages/api/threats/exposures/[id]/risk";
@@ -152,6 +153,65 @@ describe("GET and PATCH /api/threats/exposures/[id]", () => {
     expect((await call(trackerHandler, "PATCH", { body: { assignee: STRANGER } })).status).toBe(400);
     row().status = "verified_fixed";
     expect((await call(trackerHandler, "PATCH", { body: { status: "in_progress" } })).status).toBe(409);
+  });
+});
+
+describe("notes", () => {
+  const notes = async (as = OWNER) => (await call(trackerHandler, "GET", { as })).body.tracker.notes.items;
+
+  it("are read by everyone on the account, written by who can act, and deleted only by their author", async () => {
+    const made = await call(notesHandler, "POST", { as: DEV, body: { body: "  Asked the host.\r\nThey patch on Tuesday <b>  " } });
+    expect(made.status).toBe(201);
+    db.rows("threat_exposure_notes")[0].id = id(8);
+    expect(await notes(DEV)).toMatchObject([{ body: "Asked the host.\nThey patch on Tuesday <b>", by: DEV, mine: true }]);
+    expect(await notes(AUDITOR)).toMatchObject([{ by: DEV, mine: false }]);
+    expect((await call(notesHandler, "POST", { as: AUDITOR, body: { body: "Mine" } })).status).toBe(403);
+    expect((await call(notesHandler, "POST", { as: STRANGER, body: { body: "Mine" } })).status).toBe(404);
+    for (const as of [OWNER, ADMIN]) expect((await call(notesHandler, "DELETE", { as, body: { id: id(8) } })).status).toBe(404);
+    expect((await call(notesHandler, "DELETE", { as: DEV, body: { id: id(8) } })).status).toBe(200);
+    expect(await notes()).toEqual([]);
+    // That there was one, not what it said.
+    const log = db.rows("audit_logs").filter((a) => String(a.action).startsWith("threat_exposure.note_"));
+    expect(log.map((a) => a.action)).toEqual(["threat_exposure.note_added", "threat_exposure.note_deleted"]);
+    expect(JSON.stringify(log)).not.toContain("Tuesday");
+  });
+
+  it("don't move anything, and an empty or endless one is refused", async () => {
+    const before = { ...row() };
+    await call(notesHandler, "POST", { body: { body: "Looked into it" } });
+    expect(row()).toEqual(before);
+    for (const body of ["", "   ", "x".repeat(2001)]) expect((await call(notesHandler, "POST", { body: { body } })).status).toBe(400);
+    for (let i = 0; i < 200; i++) db.rows("threat_exposure_notes").push({ id: `n${i}`, exposure_id: EXPOSURE, owner: OWNER, author: OWNER, body: "x", created_at: "2026-12-12T00:00:00Z" });
+    expect((await call(notesHandler, "POST", { body: { body: "One more" } })).status).toBe(409);
+  });
+
+  it("aren't offered before the migration, and the tracker still opens", async () => {
+    db.fail({ table: "threat_exposure_notes", op: "select", message: "gone", code: "42P01" });
+    expect((await call(trackerHandler, "GET")).body.tracker.notes).toEqual({ available: false, items: [] });
+    expect((await call(notesHandler, "POST", { body: { body: "Hello" } })).status).toBe(503);
+  });
+});
+
+describe("what a security test found", () => {
+  beforeEach(() => {
+    (db.rows("threat_versions")[0].snapshot as { cves: string[] }).cves = ["CVE-2026-1111"];
+    db.rows("engagements").push({ id: "e1", owner: OWNER, reference: "REF-1" });
+    db.rows("engagement_findings").push({ id: "f1", engagement_id: "e1", owner: OWNER, host: "www.example.test", check_id: "manual:1", title: "Old Widget", status: "confirmed", confirmed_at: "2026-12-12T00:00:00Z", cve_ids: ["CVE-2026-1111"] });
+  });
+
+  it("is for the account owner, never their team, who can't open the test either", async () => {
+    expect((await call(trackerHandler, "GET")).body.tracker.tests).toMatchObject([{ reference: "REF-1", title: "Old Widget" }]);
+    for (const as of [ADMIN, DEV, AUDITOR]) {
+      const got = await call(trackerHandler, "GET", { as });
+      expect(got.status).toBe(200);
+      expect(got.body.tracker.tests).toEqual([]);
+      expect(JSON.stringify(got.body)).not.toMatch(/REF-1|Old Widget/);
+    }
+  });
+
+  it("never moves the status", async () => {
+    await call(trackerHandler, "GET");
+    expect(row()).toMatchObject({ status: "open", verdict: "exposed" });
   });
 });
 

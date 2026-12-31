@@ -149,6 +149,8 @@ const CASES: Case[] = [
   c("engagements/[id]/speed-limit", "PUT", "booked", () => ({ perSecond: 5 })),
   c("engagements/[id]/scope-requests", "GET", "engagement"),
   { ...c("engagements/[id]/scope-requests", "POST", "booked", () => ({ action: "ask", host: HOST, reason: "Forgot it" })), owner: 409 },
+  { ...c("engagements/[id]/pause", "POST", "booked", () => ({ reason: "Not yet" })), owner: 409 },
+  { ...c("engagements/[id]/pause", "DELETE", "booked"), owner: 409 },
   c("engagements/[id]/abort", "POST", "booked", () => ({ reason: "Changed our mind" })),
   { ...c("testing/[id]", "GET", "engagement"), staff: true, refusals: [401] }, // only a tester assigned to it
   c("exploitability/assessments/[id]", "GET", "assessment"),
@@ -186,6 +188,8 @@ const CASES: Case[] = [
   c("threats/exposures/[id]/checklist", "PUT", "exposure", () => ({ position: 0, done: true })),
   c("threats/exposures/[id]/mitigations", "POST", "exposure", () => ({ description: "Blocked at the firewall" })),
   c("threats/exposures/[id]/mitigations", "DELETE", "exposure", (i) => ({ id: i.mitigation })),
+  c("threats/exposures/[id]/notes", "POST", "exposure", () => ({ body: "Checked with the host" })),
+  c("threats/exposures/[id]/notes", "DELETE", "exposure", (i) => ({ id: i.note })),
   c("threats/exposures/[id]/recheck", "POST", "exposure"),
   c("threats/exposures/[id]/risk", "POST", "exposure", () => ({ action: "request", reason: "Being replaced next month", until: at(20) })),
   c("threats/exposures/[id]/ticket", "POST", "exposure", () => ({})),
@@ -432,6 +436,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     await seed("threat_guidance", { threat_id, kind: "fix", text: "Update it" });
     ids.exposure = await seed("threat_exposures", { owner, threat_id, asset_id: ids.threatAsset, verdict: "exposed", confidence: "high", reason: "version_in_range", status: "open" });
     ids.mitigation = await seed("threat_exposure_mitigations", { owner, exposure_id: ids.exposure, description: "Old rule" });
+    ids.note = await seed("threat_exposure_notes", { owner, exposure_id: ids.exposure, author: ANN, body: "Ann's note" });
     ids.client = await seed("clients", { owner, name: "Ann's client" });
     await seed("client_sites", { owner, host: HOST, client_id: ids.client });
     ids.pushDevice = await seed("push_devices", { owner, session_id: owner, endpoint: "https://fcm.googleapis.com/ann", p256dh: "k", auth: "a" });

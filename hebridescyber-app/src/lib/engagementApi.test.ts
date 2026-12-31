@@ -32,7 +32,7 @@ beforeEach(() => {
       { id: E2, owner: "bob", reference: "HIDDEN-other", state: "reported", created_at: "2026-11-02T00:00:00Z" },
     ],
     engagement_findings: [
-      finding("one", { severity: "medium" }), finding("two", { severity: "critical", cvss_vector: null }),
+      finding("one", { severity: "medium", cve_ids: ["CVE-2026-12345"] }), finding("two", { severity: "critical", cvss_vector: null }),
       finding("draft", { status: "draft", title: "HIDDEN draft" }), finding("gone", { status: "withdrawn", title: "HIDDEN withdrawn", withdrawn_reason: "HIDDEN why" }),
       finding("bob", { engagement_id: E2, owner: "bob", title: "HIDDEN other account" }),
     ],
@@ -97,9 +97,9 @@ describe("what a key is shown", () => {
 
   it("names each field, so a new column can't add itself", async () => {
     const { list, one, findings } = await everything();
-    expect(Object.keys(list[0]).sort()).toEqual(["aborted_at", "closed_at", "created_at", "findings", "id", "reference", "report_published_at", "state", "window_end", "window_start"]);
+    expect(Object.keys(list[0]).sort()).toEqual(["aborted_at", "closed_at", "created_at", "findings", "id", "paused", "reference", "report_published_at", "state", "window_end", "window_start"]);
     expect(Object.keys(one!).sort()).toEqual([...Object.keys(list[0]), "coverage", "retests", "scope"].sort());
-    expect(Object.keys(findings![0]).sort()).toEqual(["area", "cvss", "fix_by", "found_at", "host", "remediation", "retest", "severity", "status", "title"]);
+    expect(Object.keys(findings![0]).sort()).toEqual(["area", "cves", "cvss", "fix_by", "found_at", "host", "remediation", "retest", "severity", "status", "title"]);
   });
 });
 
@@ -108,7 +108,7 @@ describe("the list", () => {
     const { list } = await everything();
     expect(list).toEqual([
       {
-        id: E1, reference: "HC-1", state: "in_window", window_start: "2026-12-01T00:00:00Z", window_end: "2026-12-05T00:00:00Z", created_at: "2026-11-01T00:00:00Z", closed_at: null, aborted_at: null, report_published_at: null,
+        id: E1, reference: "HC-1", state: "in_window", window_start: "2026-12-01T00:00:00Z", window_end: "2026-12-05T00:00:00Z", created_at: "2026-11-01T00:00:00Z", closed_at: null, aborted_at: null, paused: false, report_published_at: null,
         findings: { total: 2, open: 2, critical: 1, high: 0, medium: 1, low: 0, info: 0 },
       },
     ]);
@@ -148,8 +148,9 @@ describe("the findings", () => {
   it("come worst first, with area, score and the agreed date only", async () => {
     const { findings } = await everything();
     expect(findings).toEqual([
-      { host: "a.example", title: "Title two", severity: "critical", cvss: null, area: { id: "ATHZ", name: "Access control" }, status: "open", fix_by: null, found_at: "2026-12-02T09:00:00Z", remediation: "Fix two", retest: { status: "not_retested", tested_at: null } },
-      { host: "a.example", title: "Title one", severity: "medium", cvss: { version: "3.1", score: 9.8, vector: CVSS }, area: { id: "ATHZ", name: "Access control" }, status: "open", fix_by: "2099-01-10", found_at: "2026-12-02T09:00:00Z", remediation: "Fix one", retest: { status: "not_retested", tested_at: null } },
+      { host: "a.example", title: "Title two", severity: "critical", cvss: null, area: { id: "ATHZ", name: "Access control" }, cves: [], status: "open", fix_by: null, found_at: "2026-12-02T09:00:00Z", remediation: "Fix two", retest: { status: "not_retested", tested_at: null } },
+      // Named even when it is the only one with any, in the shape the API promises.
+      { host: "a.example", title: "Title one", severity: "medium", cvss: { version: "3.1", score: 9.8, vector: CVSS }, area: { id: "ATHZ", name: "Access control" }, cves: ["CVE-2026-12345"], status: "open", fix_by: "2099-01-10", found_at: "2026-12-02T09:00:00Z", remediation: "Fix one", retest: { status: "not_retested", tested_at: null } },
     ]);
   });
 
