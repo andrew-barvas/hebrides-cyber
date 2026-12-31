@@ -108,6 +108,26 @@ control characters removed) and always rendered as React text with
 - Audited as `finding.comment_added` and `finding.comment_deleted`. Status
   changes are `finding.status_changed` with `from` and `to`.
 
+### Files
+
+`finding_files` (192, `src/lib/findingFiles.ts`): evidence such as a change request,
+a log or a screenshot, on the same `(owner, target_host, check_id)`.
+
+- **What is taken** goes by the content, not the name: pictures, PDFs and UTF-8
+  text. Nothing that can run, and no HTML or SVG. The browser redraws a picture as
+  a JPEG, which drops where it was taken; the server refuses one that still says.
+- **How it is kept:** each file is sealed with its own random key in a private
+  bucket, and that key is sealed with `CREDENTIALS_ENC_KEY`. A change of that key
+  covers it (`secretMigration.ts`).
+- **How it is given back:** only as a download, never shown in the page. We don't
+  check files for viruses, and the page says so.
+- **Limits:** 2 MB a file, 10 a finding, 50 MB an account. Two uploads at the same
+  moment can go slightly over.
+- **Who:** as for comments, but adding needs Pro or above, and the account's owner
+  can delete anyone's file as well as the person who added it.
+- **Leaving:** erasing an account deletes its files first. The account's data export
+  lists them but doesn't hold them; they can be downloaded one by one.
+
 ### History
 
 "Show history" under the comments (`findingHistory.ts`) puts one finding's
