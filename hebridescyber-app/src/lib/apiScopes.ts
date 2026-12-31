@@ -2,7 +2,7 @@
 //
 // Keys made before migration 094 have LEGACY_SCOPES plus threats:read, which
 // keeps what they could already do. A new key chooses its scopes;
-// threats:write, software:write, summary:read, the sites scopes, devices:read,
+// threats:write, software:write, activity:read, summary:read, the sites scopes, devices:read,
 // assistant:read and engagements:read are opt-in. Routes outside /api/v1 that accept a key ("legacy"
 // routes) need every legacy scope, so a narrowed key can only do what its
 // scopes say.
@@ -11,7 +11,7 @@
 // engagement is offered it, and nothing public names it (exploitLaunch.ts).
 import { exploitLaunched } from "./exploitLaunch";
 
-export const API_SCOPES = ["summary:read", "scans:read", "scans:write", "findings:read", "sites:read", "sites:write", "devices:read", "threats:read", "threats:write", "software:write", "assistant:read", "engagements:read"] as const;
+export const API_SCOPES = ["summary:read", "scans:read", "scans:write", "findings:read", "sites:read", "sites:write", "devices:read", "threats:read", "threats:write", "software:write", "activity:read", "assistant:read", "engagements:read"] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 
 /** Real and working, but not to be advertised yet. */
@@ -39,6 +39,7 @@ export const SCOPE_LABELS: Record<ApiScope, { label: string; help: string }> = {
   "threats:read": { label: "Read Threat Watch", help: "List threats, your exposures to them and your software parts lists." },
   "threats:write": { label: "Update Threat Watch", help: "Change an exposure's status, assignee or patched date." },
   "software:write": { label: "Send software parts lists", help: "Add a software parts list, or replace one of the same name. For a build that sends the list of what it ships." },
+  "activity:read": { label: "Read the activity log", help: "Collect who changed what on your account, for your own log or security monitoring tools. It names people and their email addresses, so give it only to a key that needs it." },
   "assistant:read": {
     label: "Connect an AI assistant",
     help: "Let an AI assistant you choose ask questions about your account. It sees only what this key's other Read scopes allow, and can't start a scan or change anything. What it reads goes to the company that runs the assistant.",
