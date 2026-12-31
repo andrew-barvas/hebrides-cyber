@@ -260,6 +260,7 @@ const engagementFields = {
   created_at: time,
   closed_at: time.nullable(),
   aborted_at: time.nullable(),
+  paused: z.boolean().describe("Testing is held until whoever paused it restarts it. Always false once testing is over."),
   report_published_at: time.nullable().describe("null until the report is published."),
   findings: z.object({ total: count, open: count.describe("Not yet shown fixed by a retest, or seen again since."), critical: count, high: count, medium: count, low: count, info: count }).describe("Confirmed findings only."),
 };
@@ -290,7 +291,7 @@ export const engagementFindingsSchema = z.object({
       fix_by: z.string().nullable().describe("The date agreed for fixing it. A date only suggested isn't given."),
       found_at: time,
       remediation: z.string(),
-      retest: z.object({ status: z.enum(["not_retested", "fixed", "still_present"]), tested_at: time.nullable() }),
+      retest: z.object({ status: z.enum(["not_retested", "fixed", "partly_fixed", "still_present", "could_not_retest"]).describe("Only fixed means fixed. could_not_retest says nothing about the flaw."), tested_at: time.nullable() }),
     }),
   ),
   next_cursor: z.string().nullable(),

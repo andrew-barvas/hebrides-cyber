@@ -146,6 +146,8 @@ const CASES: Case[] = [
   { ...c("engagements/[id]/take-out", "POST", "booked", () => ({ host: HOST })), owner: 409 },
   c("engagements/[id]/scope-requests", "GET", "engagement"),
   { ...c("engagements/[id]/scope-requests", "POST", "booked", () => ({ action: "ask", host: HOST, reason: "Forgot it" })), owner: 409 },
+  { ...c("engagements/[id]/pause", "POST", "booked", () => ({ reason: "Not yet" })), owner: 409 },
+  { ...c("engagements/[id]/pause", "DELETE", "booked"), owner: 409 },
   c("engagements/[id]/abort", "POST", "booked", () => ({ reason: "Changed our mind" })),
   { ...c("testing/[id]", "GET", "engagement"), staff: true, refusals: [401] }, // only a tester assigned to it
   c("exploitability/assessments/[id]", "GET", "assessment"),

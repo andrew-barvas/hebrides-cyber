@@ -8,12 +8,14 @@ import Link from "next/link";
 import { ApiError, apiFetch } from "@/app/admin/_shared";
 import EngagementProgressPanel from "@/app/admin/_tabs/EngagementProgressPanel";
 import TesterSecretsPanel from "@/components/engagements/TesterSecretsPanel";
+import { PauseTesting } from "@/components/engagements/PauseTesting";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Label } from "@/components/ui/input";
 import { CONTACT_LABEL, STATE_LABEL, formatWhen } from "@/lib/engagementStatus";
+import { isTestable } from "@/lib/engagementPauseRules";
 import type { TesterEngagement, TesterView } from "@/lib/testerView";
 import { useSessionToken } from "@/lib/useSessionToken";
 
@@ -95,6 +97,8 @@ function Work({ id, token, onStopped }: { id: string; token: string; onStopped: 
   const [view, setView] = useState<TesterView | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
+  const [notice, setNotice] = useState<string | null>(null);
+
   useEffect(() => {
     let current = true;
     apiFetch<TesterView>(`/api/testing/${id}`, token)
@@ -103,10 +107,10 @@ function Work({ id, token, onStopped }: { id: string; token: string; onStopped: 
     return () => {
       current = false;
     };
-  }, [id, token]);
+  }, [id, token, notice]);
 
   if (!view) return problem ? <Alert variant="danger">{problem}</Alert> : null;
-  const { engagement: e, scope, contacts, testingWindows, notNow } = view;
+  const { engagement: e, scope, contacts, testingWindows, pauses, notNow } = view;
   const hosts = scope.filter((h) => h.included).map((h) => h.host);
   const out = scope.filter((h) => !h.included).map((h) => (h.takenOutAt ? `${h.host} (taken out ${formatWhen(h.takenOutAt)})` : h.host));
   // What was found on one before it was taken out can still be written up.
@@ -150,6 +154,13 @@ function Work({ id, token, onStopped }: { id: string; token: string; onStopped: 
         ))}
       </dl>
 
+      {isTestable(e.state) && (
+        <section className="space-y-3 border-t border-cyberborder pt-4">
+          <CardTitle as="h3">If it needs to wait</CardTitle>
+          {notice && <Alert variant="success">{notice} Stop anything you are running by hand.</Alert>}
+          <PauseTesting engagementId={id} accessToken={token} pauses={pauses} as="tester" onDone={setNotice} />
+        </section>
+      )}
       <Stop id={id} token={token} onStopped={() => onStopped(e.reference)} />
       <TesterSecretsPanel engagementId={id} hosts={wasTested} token={token} />
       <EngagementProgressPanel engagementId={id} state={e.state} hosts={wasTested} token={token} tester />

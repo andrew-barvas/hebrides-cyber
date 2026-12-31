@@ -18,6 +18,7 @@ import { loadEngagementReportForPdf } from "./engagementReportPdf";
 import type { RetestStatus } from "./engagementReportRules";
 import { loadRetests } from "./engagementRetests";
 import type { EngagementRow } from "./engagements";
+import { pausesOn } from "./engagementPauseRules";
 import { loadScopeChanges, type ScopeChange } from "./engagementScopeChanges";
 import type { FindingSeverity } from "./findingsView";
 import { readAllRows } from "./pagedRead";
@@ -25,11 +26,11 @@ import { isConfirmedFixed, loadTestFindings, type TestFinding } from "./workList
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const satisfies readonly FindingSeverity[];
 
-type Row = Pick<EngagementRow, "id" | "reference" | "state" | "window_start" | "window_end" | "created_at" | "closed_at" | "aborted_at">;
-const COLUMNS = "id, reference, state, window_start, window_end, created_at, closed_at, aborted_at";
+type Row = Pick<EngagementRow, "id" | "reference" | "state" | "window_start" | "window_end" | "created_at" | "closed_at" | "aborted_at" | "customer_paused_at" | "team_paused_at">;
+const COLUMNS = "id, reference, state, window_start, window_end, created_at, closed_at, aborted_at, customer_paused_at, team_paused_at";
 type Published = { id: string; engagement_id: string; status: string; published_at: string | null };
 
-export type ApiEngagementSummary = Row & { report_published_at: string | null; findings: { total: number; open: number } & Record<FindingSeverity, number> };
+export type ApiEngagementSummary = Omit<Row, "customer_paused_at" | "team_paused_at"> & { paused: boolean; report_published_at: string | null; findings: { total: number; open: number } & Record<FindingSeverity, number> };
 export type ApiEngagement = ApiEngagementSummary & {
   scope: { in_scope: string[]; out_of_scope: string[]; taken_out: Array<{ host: string; at: string }>; changes: ScopeChange[] };
   coverage: Array<{ list: string | null; area: string; name: string; status: string; reason: string | null }>;
@@ -63,6 +64,7 @@ function summarise(e: Row, report: Published | undefined, all: readonly TestFind
     created_at: e.created_at,
     closed_at: e.closed_at,
     aborted_at: e.aborted_at,
+    paused: pausesOn(e).length > 0,
     report_published_at: report?.published_at ?? null,
     findings: { total: own.length, open: own.filter((f) => !isConfirmedFixed(f)).length, critical: count("critical"), high: count("high"), medium: count("medium"), low: count("low"), info: count("info") },
   };

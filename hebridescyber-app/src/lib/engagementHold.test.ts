@@ -3,11 +3,11 @@ import { activeToolsHold, unlinkedAuthorizationHold } from "./engagementHold";
 import { memoryDb } from "./threatWatch/testDb";
 
 const HOST = "shop.example.com";
-type Eng = { id: string; state: string; included?: boolean; owner?: string; host?: string; aborted_at?: string | null; created_at?: string; removed_at?: string | null };
+type Eng = { id: string; state: string; included?: boolean; owner?: string; host?: string; aborted_at?: string | null; created_at?: string; removed_at?: string | null; customer_paused_at?: string; team_paused_at?: string };
 
 function db(...list: Eng[]) {
   return memoryDb({
-    engagements: list.map((e) => ({ id: e.id, owner: e.owner ?? "o1", state: e.state, aborted_at: e.aborted_at ?? null, created_at: e.created_at ?? "2026-11-01T00:00:00Z" })),
+    engagements: list.map((e) => ({ id: e.id, owner: e.owner ?? "o1", state: e.state, aborted_at: e.aborted_at ?? null, created_at: e.created_at ?? "2026-11-01T00:00:00Z", customer_paused_at: e.customer_paused_at ?? null, team_paused_at: e.team_paused_at ?? null })),
     engagement_scope_hosts: list.map((e) => ({ id: `s-${e.id}`, engagement_id: e.id, owner: e.owner ?? "o1", host: e.host ?? HOST, included: e.included ?? true, removed_at: e.removed_at ?? null })),
   });
 }
@@ -44,6 +44,22 @@ describe("unlinkedAuthorizationHold", () => {
     d.tables.engagements = [];
     expect(await unlinkedAuthorizationHold(d.client, "o1", HOST)).toMatchObject({ reason: "unreadable" });
     expect(await unlinkedAuthorizationHold({} as never, "o1", HOST)).toMatchObject({ reason: "unreadable" });
+  });
+});
+
+describe("a paused engagement", () => {
+  const AT = "2026-11-06T00:00:00Z";
+  it.each([["the customer", { customer_paused_at: AT }], ["us", { team_paused_at: AT }]])("holds every tool that sends test input, when paused by %s", async (_who, pause) => {
+    for (const state of ["authorised", "in_window"]) {
+      const d = db({ id: "e1", state, ...pause }).client;
+      expect(await activeToolsHold(d, "o1", HOST)).toEqual({ reason: "paused", engagementId: "e1", state });
+      expect(await unlinkedAuthorizationHold(d, "o1", HOST)).toMatchObject({ reason: "paused" });
+    }
+  });
+
+  it("holds nothing once the test is over, or on a host it doesn't name", async () => {
+    expect(await activeToolsHold(db({ id: "e1", state: "closed", team_paused_at: AT }).client, "o1", HOST)).toBeNull();
+    expect(await activeToolsHold(db({ id: "e1", state: "in_window", team_paused_at: AT, host: "api.example.com" }).client, "o1", HOST)).toBeNull();
   });
 });
 

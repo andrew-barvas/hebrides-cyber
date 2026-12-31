@@ -1,7 +1,7 @@
 // Re-checks the offensive gate while an offensive scan runs, and halts the
 // scan's tools the moment it no longer passes (src/lib/toolHalt.ts). The gate
 // at claim time decides whether a run may start; this decides whether it may
-// carry on. So stopping an engagement, revoking an authorisation, the window or
+// carry on. So stopping or pausing an engagement, revoking an authorisation, the window or
 // a testing window closing, the engagement expiring or the plan lapsing all stop
 // a run already under way, within one interval. A run belongs to the engagement
 // it started under: passing under another one stops it too, and so does any host

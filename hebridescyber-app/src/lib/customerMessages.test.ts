@@ -63,6 +63,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/pages/api/contact.ts": { why: "to us" },
   "src/pages/api/engagement-requests.ts": { why: "to us" },
   "src/pages/api/engagements/[id]/abort.ts": { why: "to us" },
+  "src/pages/api/engagements/[id]/pause.ts": { why: "to us and the testers; the customer's comes from engagementAlerts.ts" },
   "src/pages/api/engagements/[id]/retests.ts": { why: "to us" },
   "src/scripts/check-deletion-requests.ts": { why: "to us" },
   "src/scripts/db-size-guard.ts": { why: "to us" },

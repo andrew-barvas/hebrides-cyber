@@ -10,15 +10,15 @@
 // WATCHDOG_INTERVAL_MS during an offensive run and kills its tools on a refusal
 // (§13 Q5).
 import type { NextApiRequest, NextApiResponse } from "next";
-import { requireAdmin } from "@/lib/adminAuth";
-import { requireTester } from "@/lib/engagementStaff";
+
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { logAuditEvent } from "@/lib/audit";
-import { abortEngagement, loadEngagement, sendEngagementFailure, type EngagementResult, type AbortOutcome } from "@/lib/engagements";
+import { abortEngagement, loadEngagement, sendEngagementFailure, type AbortOutcome } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { alertCustomer } from "@/lib/engagementAlerts";
 import { eraseSecretsAtEnd } from "@/lib/engagementHandling";
 import { notifyTeam } from "@/lib/engagementNotify";
+import { twice, whoMayStop } from "@/lib/engagementStop";
 import { readStopReason } from "@/lib/stopReason";
 
 const ROUTE = "engagements/[id]/abort";
@@ -26,13 +26,6 @@ const ROUTE = "engagements/[id]/abort";
 /** The body is read by readStopReason, so one that can't be read never refuses the stop. */
 export const config = { api: { bodyParser: false } };
 
-/** One more try when a read or write fails: a passing fault mustn't leave testing running. */
-async function twice<T>(go: (previous: EngagementResult<T> | null) => Promise<EngagementResult<T>>): Promise<EngagementResult<T> & { retried: boolean }> {
-  const attempt = (previous: EngagementResult<T> | null) => go(previous).catch((e: Error): EngagementResult<T> => ({ status: "error", error: { message: e.message } }));
-  const first = await attempt(null);
-  if (first.status === "ok" || first.status === "not_found") return { ...first, retried: false };
-  return { ...(await attempt(first)), retried: true };
-}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -51,12 +44,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (loaded.status !== "ok") return sendEngagementFailure(res, ROUTE, loaded);
 
   // Someone else's engagement looks exactly like one that doesn't exist.
-  let actorId: string | null = loaded.data.owner === caller.ownerId ? caller.ownerId : null;
-  if (!actorId) actorId = await requireAdmin(req);
-  // Anyone testing it can stop it too: safety comes first.
-  const tester = actorId ? null : await requireTester(req, id);
-  if (tester?.assignments.length) actorId = tester.id;
-  if (!actorId) return sendEngagementFailure(res, ROUTE, { status: "not_found" });
+  const who = await whoMayStop(req, caller, loaded.data);
+  if (!who) return sendEngagementFailure(res, ROUTE, { status: "not_found" });
+  const actorId = who.id;
 
   const reason = await readStopReason(req);
   // An error code means the database itself said no. In case the reason is why, the second try goes without it.
@@ -83,7 +73,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     });
   }
   await eraseSecretsAtEnd(supabaseAdmin, loaded.data, actorId);
-  const stoppedBy = actorId === loaded.data.owner ? "The customer" : tester ? "A tester" : null;
+  const stoppedBy = who.as === "customer" ? "The customer" : who.as === "tester" ? "A tester" : null;
   // The stop is already done, so neither of these can hold it up or undo it.
   if (stoppedNow) {
     await Promise.all([alertCustomer(supabaseAdmin, loaded.data, "stopped"), stoppedBy && notifyTeam(loaded.data.reference, `${stoppedBy} stopped testing. Stop anything you are doing by hand`)]);

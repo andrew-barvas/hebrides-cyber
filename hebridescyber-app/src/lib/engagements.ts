@@ -21,7 +21,8 @@ import { readAllRows } from "./pagedRead";
 
 export const ENGAGEMENT_COLUMNS =
   "id, owner, reference, state, scan_profile, window_start, window_end, contract_signed_at, contract_signed_by_name, contract_signed_by_role, created_at, closed_at, aborted_at, abort_reason, " +
-  "customer_name, contract_document_ref, roe_document_ref, roe_document_sha256, roe_signed_at, roe_signed_by_name, roe_signed_by_role, expires_at";
+  "customer_name, contract_document_ref, roe_document_ref, roe_document_sha256, roe_signed_at, roe_signed_by_name, roe_signed_by_role, expires_at, " +
+  "customer_paused_at, customer_pause_reason, team_paused_at, team_pause_reason";
 
 export type EngagementRow = {
   id: string;
@@ -47,6 +48,11 @@ export type EngagementRow = {
   roe_signed_by_name: string | null;
   roe_signed_by_role: string | null;
   expires_at: string | null;
+  /** Migration 193. While either date is set, nothing may be tested (engagementPause.ts). */
+  customer_paused_at: string | null;
+  customer_pause_reason: string | null;
+  team_paused_at: string | null;
+  team_pause_reason: string | null;
 };
 
 export const CONTACT_KINDS = ["authoriser", "technical", "emergency"] as const;

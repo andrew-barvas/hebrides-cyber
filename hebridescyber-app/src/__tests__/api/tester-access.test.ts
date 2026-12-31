@@ -99,7 +99,7 @@ const reads = (engagementId = MINE) => call(TESTER, "GET", PROGRESS, undefined, 
 describe("everything not listed is refused", () => {
   const names = Object.keys(routes).map((f) => f.replace("../../pages/api/", "").replace(/\.ts$/, ""));
   const shut = names.filter((n) => n.startsWith("admin/") || n.startsWith("engagements/"));
-  const OPEN = new Set([...Object.keys(TESTER_MAY).map((r) => `admin/${r}`), "admin/finding-library", "engagements/[id]/abort"]);
+  const OPEN = new Set([...Object.keys(TESTER_MAY).map((r) => `admin/${r}`), "admin/finding-library", "engagements/[id]/abort", "engagements/[id]/pause"]);
 
   it("finds the routes", () => {
     expect(shut.length).toBeGreaterThan(55);
@@ -366,6 +366,18 @@ it("can stop the test they are on, and we are told", async () => {
   expect((await call(TESTER, "POST", "engagements/[id]/abort", { reason: "The site went down" }, { id: MINE })).status).toBe(200);
   expect(h.notifyTeam).toHaveBeenCalledWith("ENG-1", expect.stringContaining("A tester stopped testing"));
   expect(db.tables.audit_logs.find((a) => a.action === "engagement.aborted")).toMatchObject({ actor: TESTER });
+});
+
+it("can pause the test they are on, which tells us, but not restart it", async () => {
+  expect((await call(TESTER, "POST", "engagements/[id]/pause", {}, { id: OTHER })).status).toBe(404);
+  expect((await call(TESTER, "POST", "engagements/[id]/pause", { reason: "The site is slow" }, { id: MINE })).status).toBe(200);
+  expect(db.tables.engagements[0]).toMatchObject({ team_pause_reason: "The site is slow", state: "in_window" });
+  expect(db.tables.engagements[0].customer_paused_at ?? null).toBeNull();
+  expect(h.notifyTeam).toHaveBeenCalledWith("ENG-1", expect.stringContaining("A tester paused testing"));
+  const view = await call(TESTER, "GET", "testing/[id]", undefined, { id: MINE });
+  expect(view.json).toMatchObject({ notNow: "Testing is paused", pauses: [{ by: "team", reason: "The site is slow" }] });
+  expect((await call(TESTER, "DELETE", "engagements/[id]/pause", undefined, { id: MINE })).status).toBe(403);
+  expect(db.tables.engagements[0].team_paused_at).toBeTruthy();
 });
 
 describe("assigning", () => {

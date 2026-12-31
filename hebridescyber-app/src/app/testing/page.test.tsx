@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   answers = {
     "GET /api/testing": { engagements: [E] },
-    "GET /api/testing/e1": { engagement: E, scope: [{ host: "a.example", included: true }, { host: "mail.example", included: false }], contacts: [{ kind: "emergency", name: "Night Desk", role: null, email: null, phone: "01851 000000" }], testingWindows: [], notNow: null },
+    "GET /api/testing/e1": { engagement: E, scope: [{ host: "a.example", included: true }, { host: "mail.example", included: false }], contacts: [{ kind: "emergency", name: "Night Desk", role: null, email: null, phone: "01851 000000" }], testingWindows: [], pauses: [], notNow: null },
     "GET /api/admin/engagement-handling": { secrets: [{ id: "s1", kind: "for_testing", host: "a.example", label: "Standard user", created_at: "2026-12-20T09:00:00Z", erased_at: null }], ended: false, mayOpen: false },
     "GET /api/admin/engagement-progress": { coverage: [], lists: ["web"], findings: [F, { ...F, id: "f2", title: "Confirmed one", status: "confirmed" }], activity: [A, { ...A, id: "l2", description: "Someone else's", mine: false }], defence: { shared: 0, answered: 0, noticedPercent: null } },
     "GET /api/admin/finding-library": { entries: [{ id: "w1", title: "Old TLS", severity: "low", area: null, cvss_vector: null, business_impact: "", remediation: "" }] },

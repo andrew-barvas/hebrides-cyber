@@ -11,7 +11,7 @@ vi.mock("./exploitability/load", async (original) => {
   const real = await original<typeof import("./exploitability/load")>();
   const fine = {
     lookupFailed: false,
-    engagement: { id: "eng-1", owner: "owner-1", state: "in_window", windowStart: "2020-01-01T00:00:00Z", windowEnd: "2099-01-01T00:00:00Z", expiresAt: "2099-01-01T00:00:00Z", testingWindows: [], scanProfile: "offensive" },
+    engagement: { id: "eng-1", owner: "owner-1", state: "in_window", windowStart: "2020-01-01T00:00:00Z", windowEnd: "2099-01-01T00:00:00Z", expiresAt: "2099-01-01T00:00:00Z", testingWindows: [], paused: false, scanProfile: "offensive" },
     scopeHosts: [{ host: "shop.example.com", included: true }],
     domainVerified: true,
     authorization: { revoked_at: null, expires_at: null, engagement_id: "eng-1" },

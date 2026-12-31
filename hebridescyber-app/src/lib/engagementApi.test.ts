@@ -97,7 +97,7 @@ describe("what a key is shown", () => {
 
   it("names each field, so a new column can't add itself", async () => {
     const { list, one, findings } = await everything();
-    expect(Object.keys(list[0]).sort()).toEqual(["aborted_at", "closed_at", "created_at", "findings", "id", "reference", "report_published_at", "state", "window_end", "window_start"]);
+    expect(Object.keys(list[0]).sort()).toEqual(["aborted_at", "closed_at", "created_at", "findings", "id", "paused", "reference", "report_published_at", "state", "window_end", "window_start"]);
     expect(Object.keys(one!).sort()).toEqual([...Object.keys(list[0]), "coverage", "retests", "scope"].sort());
     expect(Object.keys(findings![0]).sort()).toEqual(["area", "cves", "cvss", "fix_by", "found_at", "host", "remediation", "retest", "severity", "status", "title"]);
   });
@@ -108,7 +108,7 @@ describe("the list", () => {
     const { list } = await everything();
     expect(list).toEqual([
       {
-        id: E1, reference: "HC-1", state: "in_window", window_start: "2026-12-01T00:00:00Z", window_end: "2026-12-05T00:00:00Z", created_at: "2026-11-01T00:00:00Z", closed_at: null, aborted_at: null, report_published_at: null,
+        id: E1, reference: "HC-1", state: "in_window", window_start: "2026-12-01T00:00:00Z", window_end: "2026-12-05T00:00:00Z", created_at: "2026-11-01T00:00:00Z", closed_at: null, aborted_at: null, paused: false, report_published_at: null,
         findings: { total: 2, open: 2, critical: 1, high: 0, medium: 1, low: 0, info: 0 },
       },
     ]);
