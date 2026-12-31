@@ -52,17 +52,49 @@ describe("consolidateFindings", () => {
 
   it("folds a path-specific nuclei template into the matching exposure finding only", () => {
     const { findings } = consolidateFindings([
-      f("exposure.exposed-file:/.env", { severity: "critical" }),
-      nuclei("dotenv-file", { severity: "high" }),
-      nuclei("dotenv-file-2"),
+      f("exposure.exposed-file:/.git/config", { severity: "critical" }),
+      nuclei("git-config", { severity: "high" }),
+      nuclei("git-config-2"),
     ]);
-    expect(findings.map((x) => x.checkId)).toEqual(["exposure.exposed-file:/.env", "nuclei.finding:dotenv-file-2"]);
+    expect(findings.map((x) => x.checkId)).toEqual(["exposure.exposed-file:/.git/config", "nuclei.finding:git-config-2"]);
     expect(findings[0].corroboratedBy?.map((c) => c.tool)).toEqual(["nuclei"]);
   });
 
   it("does not fold it into a different exposed path", () => {
-    const { findings } = consolidateFindings([f("exposure.exposed-file:/.env.local"), nuclei("dotenv-file")]);
+    const { findings } = consolidateFindings([f("exposure.exposed-file:/.git/HEAD"), nuclei("git-config")]);
     expect(findings).toHaveLength(2);
+  });
+
+  describe("nuclei templates that try many paths", () => {
+    const at = (id: string, ...urls: string[]) => nuclei(id, { metadata: { matchedAt: urls } });
+
+    it.each(["generic-env", "laravel-env", "codeigniter-env"])("folds %s into our own finding for the same file", (id) => {
+      const { findings } = consolidateFindings([f("exposure.exposed-file:/.env"), at(id, "https://x.example/.env")]);
+      expect(findings.map((x) => x.checkId)).toEqual(["exposure.exposed-file:/.env"]);
+      expect(findings[0].corroboratedBy?.map((c) => c.tool)).toEqual(["nuclei"]);
+    });
+
+    it("folds into whichever file it matched, not only /.env", () => {
+      const { findings } = consolidateFindings([f("exposure.exposed-file:/.env"), f("exposure.exposed-file:/.env.local"), at("generic-env", "https://x.example/.env.local")]);
+      expect(findings.map((x) => x.checkId)).toEqual(["exposure.exposed-file:/.env", "exposure.exposed-file:/.env.local"]);
+      expect(findings[1].corroboratedBy).toHaveLength(1);
+    });
+
+    it("keeps it when it also matched a file we did not report", () => {
+      const { findings } = consolidateFindings([f("exposure.exposed-file:/.env"), at("generic-env", "https://x.example/.env", "https://x.example/.env.bak")]);
+      expect(findings).toHaveLength(2);
+    });
+
+    it("keeps it when nothing says which path matched", () => {
+      expect(consolidateFindings([f("exposure.exposed-file:/.env"), nuclei("generic-env")]).findings).toHaveLength(2);
+      expect(consolidateFindings([f("exposure.exposed-file:/.env"), at("generic-env", "not a url")]).findings).toHaveLength(2);
+    });
+
+    it("tells apart /server-status and /server-info, which share a template", () => {
+      const own = f("exposure.exposed-file:/server-status");
+      expect(consolidateFindings([own, at("apache-server-status", "https://x.example/server-status")]).findings).toHaveLength(1);
+      expect(consolidateFindings([own, at("apache-server-status", "https://x.example/server-info")]).findings).toHaveLength(2);
+    });
   });
 
   it("matches nuclei template ids case-insensitively", () => {

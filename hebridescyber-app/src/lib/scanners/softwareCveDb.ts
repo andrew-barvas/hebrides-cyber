@@ -122,11 +122,15 @@ type NvdCveEntry = {
   id?: string;
   descriptions?: Array<{ lang?: string; value?: string }>;
   metrics?: NvdCvssMetrics;
+  /** The date CISA listed it as exploited; absent when it isn't listed. */
+  cisaExploitAdd?: string;
 };
 
-type NvdParsedCve = { cveId: string; description: string; cvssScore: number | null };
+type NvdParsedCve = { cveId: string; description: string; cvssScore: number | null; knownExploited: boolean };
 
 const NVD_BUNDLE_CAP = 30;
+/** NVD's own maximum, so one request reads every CVE for a version. */
+const NVD_PAGE_SIZE = 2000;
 
 function severityFromCvss(maxScore: number | null): Finding["severity"] {
   if (maxScore === null) return "medium";
@@ -137,7 +141,9 @@ function severityFromCvss(maxScore: number | null): Finding["severity"] {
 
 async function fetchNvdCvesForCpe(cpeName: string): Promise<NvdParsedCve[] | null> {
   try {
-    const url = `${NVD_API_BASE}?cpeName=${encodeURIComponent(cpeName)}&resultsPerPage=50`;
+    // isVulnerable: without it NVD also returns flaws in other products that
+    // only list this one as what they run on (a mod_perl bug "with Apache").
+    const url = `${NVD_API_BASE}?cpeName=${encodeURIComponent(cpeName)}&isVulnerable&resultsPerPage=${NVD_PAGE_SIZE}`;
     const res = await fetch(url, {
       signal: AbortSignal.timeout(NVD_TIMEOUT_MS),
       headers: nvdHeaders(),
@@ -151,6 +157,7 @@ async function fetchNvdCvesForCpe(cpeName: string): Promise<NvdParsedCve[] | nul
         cveId: cve?.id ?? "",
         description: (cve?.descriptions ?? []).find((d) => d.lang === "en")?.value ?? "",
         cvssScore: bestNvdCvss(cve?.metrics)?.score ?? null,
+        knownExploited: Boolean(cve?.cisaExploitAdd),
       };
     }).filter((c) => c.cveId);
   } catch {
@@ -166,35 +173,46 @@ async function fetchNvdCvesForCpe(cpeName: string): Promise<NvdParsedCve[] | nul
  * flood a scan report. Severity is derived from the highest CVSS score
  * across all matched CVEs (>= 9 critical, >= 7 high, else medium), and
  * cveIds is capped at NVD_BUNDLE_CAP so the finding stays a reasonable size
- * even when NVD returns far more. Returns null when the NVD request failed.
+ * even when NVD returns far more; known-exploited CVEs come first, so the
+ * cap never drops one for a merely higher-scored CVE. Returns null when the
+ * NVD request failed.
+ *
+ * `packagedBy` names the Linux distribution in the version banner. It fixes
+ * flaws without changing the version number, so the match is then only
+ * something to confirm ("low", as endOfLife.ts treats the same banner).
  */
 export async function checkNvdCpeVulnerabilities(
   vendor: string,
   product: string,
   version: string,
-  displayName: string
+  displayName: string,
+  packagedBy?: string
 ): Promise<Finding[] | null> {
   const cpeName = `cpe:2.3:a:${vendor}:${product}:${version}:*:*:*:*:*:*:*`;
   const cves = await fetchNvdCvesForCpe(cpeName);
   if (!cves) return null;
   if (cves.length === 0) return [];
 
-  const sorted = [...cves].sort((a, b) => (b.cvssScore ?? 0) - (a.cvssScore ?? 0));
-  const maxScore = sorted[0]?.cvssScore ?? null;
+  const sorted = [...cves].sort((a, b) => Number(b.knownExploited) - Number(a.knownExploited) || (b.cvssScore ?? 0) - (a.cvssScore ?? 0));
+  const maxScore = cves.reduce<number | null>((max, c) => (c.cvssScore === null ? max : Math.max(max ?? 0, c.cvssScore)), null);
   const cveIds = sorted.map((c) => c.cveId).slice(0, NVD_BUNDLE_CAP);
   const totalCount = sorted.length;
 
   return [
     {
       checkId: `softwareCveDb.nvdCpe:${vendor}-${product}:${version}`,
-      severity: severityFromCvss(maxScore),
+      severity: packagedBy ? "low" : severityFromCvss(maxScore),
       title: `${totalCount} known CVE(s) for ${displayName} ${version}`,
       detail:
         `NVD lists ${totalCount} CVE(s) matching ${displayName} ${version}` +
-        (totalCount > cveIds.length ? ` (top ${cveIds.length} by CVSS score shown)` : "") +
+        (totalCount > cveIds.length ? ` (the ${cveIds.length} most serious shown)` : "") +
         (maxScore !== null ? `. Highest CVSS score: ${maxScore}.` : ".") +
+        (packagedBy
+          ? ` The server names ${packagedBy}, which fixes flaws without changing the version number, so some or all of these may already be fixed: check ${packagedBy}'s security notices for the installed package.`
+          : "") +
         (sorted[0]?.description ? ` Example: ${sorted[0].description}` : ""),
       cveIds,
+      ...(packagedBy ? { metadata: { packagedBy } } : {}),
     } satisfies Finding,
   ];
 }
@@ -271,7 +289,7 @@ export function softwareCveCandidates(riskySoftware: RiskyTech[], endOfLife: End
     if (item.state !== "unsupported" || !LOOKUP_FAMILIES.has(item.tech)) continue;
     if (out.some((r) => r.name === item.tech)) continue;
     const when = item.eolDate ? ` on ${item.eolDate}` : "";
-    out.push({ name: item.tech, version: item.version, reason: `${item.label} ${item.cycle} reached its end of life${when} and no longer gets security fixes.` });
+    out.push({ name: item.tech, version: item.version, reason: `${item.label} ${item.cycle} reached its end of life${when} and no longer gets security fixes.`, ...(item.packagedBy ? { packagedBy: item.packagedBy } : {}) });
   }
   return out;
 }
@@ -303,11 +321,11 @@ export async function checkSoftwareCveDb(riskySoftware: RiskyTech[]): Promise<So
     if (wordpress?.version) tasks.push({ label: `WordPress ${wordpress.version}`, run: checkWordPressCoreCves(wordpress.version) });
     if (php?.version) {
       const cpe = NVD_CPE_BY_NAME.PHP;
-      tasks.push({ label: `PHP ${php.version}`, run: checkNvdCpeVulnerabilities(cpe.vendor, cpe.product, php.version, "PHP") });
+      tasks.push({ label: `PHP ${php.version}`, run: checkNvdCpeVulnerabilities(cpe.vendor, cpe.product, php.version, "PHP", php.packagedBy) });
     }
     if (apache?.version) {
       const cpe = NVD_CPE_BY_NAME.Apache;
-      tasks.push({ label: `Apache ${apache.version}`, run: checkNvdCpeVulnerabilities(cpe.vendor, cpe.product, apache.version, "Apache") });
+      tasks.push({ label: `Apache ${apache.version}`, run: checkNvdCpeVulnerabilities(cpe.vendor, cpe.product, apache.version, "Apache", apache.packagedBy) });
     }
 
     if (tasks.length === 0) {
