@@ -18,6 +18,7 @@ import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { loadProfileBySlug } from "@/lib/securityProfile";
 import { parseBody } from "@/lib/validate";
 import { MAX_PENDING_PER_DOCUMENT, NOT_AVAILABLE, loadProfileDocument } from "@/lib/trustDocuments";
+import { recordNotice } from "@/lib/notices";
 
 const REQUEST_RATE_LIMIT = { max: 5, windowSeconds: 60 * 60 };
 const SENT = { ok: true, message: "Request sent. If the owner approves it, you'll get an email with a download link." };
@@ -67,6 +68,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (error) return respondInternalError(res, "profile/documents/id/request", error);
   await logAuditEvent(supabaseAdmin, { actorId: null, ownerId: doc.owner, action: "trust_document_request.received", resourceType: "trust_document", resourceId: doc.id, metadata: {} });
 
+  await recordNotice(supabaseAdmin, { owner: doc.owner, kind: "document-request", title: `Someone asked for a document on the profile of ${doc.target_host}`, path: "/dashboard/scans" });
   try {
     const { data: owner } = await supabaseAdmin.from("users").select("email").eq("id", doc.owner).maybeSingle();
     const to = (owner as { email?: string } | null)?.email;

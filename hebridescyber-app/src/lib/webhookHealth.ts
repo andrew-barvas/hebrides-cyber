@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
 import { shownUrl } from "./webhookChat";
+import { recordNotice } from "./notices";
 
 export const DISABLE_AFTER_FAILURES = 20;
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
@@ -26,7 +27,10 @@ export async function recordWebhookFailure(db: SupabaseClient, hook: WebhookHeal
     console.error(`[webhooks] could not record a failed delivery to webhook ${hook.id}`);
     return { failureCount, disabledAt: null };
   }
-  if (off) await tellOwner(db, hook, reason);
+  if (off) {
+    await recordNotice(db, { owner: hook.owner, kind: "webhook-off", title: "A webhook stopped working, so we switched it off", path: "/dashboard/integrations" });
+    await tellOwner(db, hook, reason);
+  }
   return { failureCount, disabledAt: off ? at : null };
 }
 

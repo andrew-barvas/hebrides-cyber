@@ -15,6 +15,7 @@ import { TEST_WORK_STATUSES } from "@/lib/fixState";
 import { parseBody } from "@/lib/validate";
 import { workCaller } from "@/lib/workAccess";
 import { isConfirmedFixed, loadTestFindings, saveTestWork, type TestFinding } from "@/lib/workList";
+import { recordNotice } from "@/lib/notices";
 
 const ROUTE = "work/test-finding";
 const FAILED = { publicMessage: "Could not save that change." };
@@ -69,6 +70,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     metadata: { finding: body.id, ...(body.assignee !== undefined && { assignee: body.assignee }), ...(body.dueOn !== undefined && { due_on: body.dueOn }), ...(body.status !== undefined && { status: body.status }) },
   });
 
+  if (email && body.assignee) {
+    // No link: a team member can't open the engagement.
+    await recordNotice(supabaseAdmin, { owner: me, people: [body.assignee], kind: "test-finding-assigned", title: "A penetration-test finding was assigned to you", path: null });
+  }
   if (email) {
     const due = body.dueOn ?? (body.dueOn === undefined ? finding.work?.due_on : null);
     // The title only. A team member can't open the engagement, so the detail stays with the owner.

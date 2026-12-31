@@ -243,6 +243,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     await q("insert into trials (owner, site, ends_on) values ($1, 'b.test', current_date)", [B]);
     await q("insert into usage_monthly (owner, month, kind, uses) values ($1, '2026-01-01', 'api_call', 1)", [B]);
     await q("insert into trial_sites (site_hash) values (repeat('c', 64))");
+    await q("insert into notices (person, owner, kind, title) values ($1, $1, 'site-down', 'T')", [A]);
     await q("insert into api_idempotency_keys (owner, route, key_hash, request_hash) values ($1, '/api/v1/scans', repeat('a', 64), repeat('a', 64))", [A]);
     await q("with c as (insert into clients (owner, name) values ($1, 'Bakery') returning id) insert into client_sites (owner, host, client_id) select $1, 'b.test', id from c", [B]);
     await q("insert into audit_log_seals (day, entries, digest, seal) values ('2026-01-01', 0, repeat('a', 64), repeat('b', 64))");
@@ -332,6 +333,18 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       const anonR = await asActor(db, anon, (c) => attempt(c, ins, [param]));
       expect(anonR.ok).toBe(false);
       expect(await count(service, `select 1 from ${table}`)).toBeGreaterThan(0);
+    });
+  });
+
+  describe("notices", () => {
+    it("refuses the person it is for, and visitors, outright: only the server reads or writes them", async () => {
+      for (const actor of [asA, anon]) {
+        for (const sql of ["select 1 from notices", "insert into notices (person, owner, kind, title) values ($1, $1, 'site-down', 'T')", "update notices set read_at = now()", "delete from notices"]) {
+          const r = await asActor(db, actor, (c) => attempt(c, sql, sql.includes("$1") ? [A] : []));
+          expect(r.ok, sql).toBe(false);
+        }
+      }
+      expect(await count(service, "select 1 from notices")).toBe(1);
     });
   });
 

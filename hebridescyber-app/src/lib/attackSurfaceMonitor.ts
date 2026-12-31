@@ -57,6 +57,7 @@ import { isWithinDomain, ownerDomain } from "./scanners/registrableDomain";
 import { recordSiteAlert } from "./siteAlertHistory";
 import type { SiteAlertChannel } from "./siteAlertHistoryText";
 import { sendSlackNotice } from "./slack";
+import { recordNotice, sitePath } from "./notices";
 
 /** Hostnames listed in one alert; the rest are counted. */
 export const MAX_LISTED_HOSTNAMES = 20;
@@ -494,6 +495,8 @@ export async function deliverNotice(supabase: SupabaseClient, owner: OwnerContex
     }
   }
   await recordSiteAlert(supabase, owner.ownerId, { kind, title, channels: sentTo, failed, ...(notice.retried === false && { retried: false as const }) });
+  // Listed when it goes: one no channel took is sent, and listed, next time.
+  if (sentTo.length > 0 || notice.retried === false) await recordNotice(supabase, { owner: owner.ownerId, kind, title: subject, path: sitePath(dashboardUrl) });
   return { delivered: sentTo.length > 0, errors };
 }
 

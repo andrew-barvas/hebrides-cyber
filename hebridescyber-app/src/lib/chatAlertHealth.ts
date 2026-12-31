@@ -6,6 +6,7 @@
 // nothing more goes out until a message gets through or a new link is saved.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmail } from "./email";
+import { recordNotice } from "./notices";
 
 const TABLE = "chat_alert_failures";
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
@@ -53,7 +54,10 @@ async function emailOwner(db: SupabaseClient, ownerId: string, channel: ChatChan
   const { data, error } = await db.from("users").select("email").eq("id", ownerId).maybeSingle();
   const email = (data as { email: string | null } | null)?.email;
   if (error || !email) return false;
-  return (await sendEmail({ to: email, ...buildChatFailureEmail(channel) })).ok;
+  const message = buildChatFailureEmail(channel);
+  const { ok } = await sendEmail({ to: email, ...message });
+  if (ok) await recordNotice(db, { owner: ownerId, kind: "chat-broken", title: message.subject, path: "/dashboard/integrations" });
+  return ok;
 }
 
 export function buildChatFailureEmail(channel: ChatChannel): { subject: string; html: string } {

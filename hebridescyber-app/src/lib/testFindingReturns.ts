@@ -5,6 +5,7 @@ import { isMissingSchemaError } from "./dbErrors";
 import { notifyOwner } from "./engagementNotify";
 import { readAllRows } from "./pagedRead";
 import { loadTestFindings } from "./workList";
+import { recordNotice } from "./notices";
 
 type Told = { id: string; engagement_id: string; host: string; check_id: string; seen_at: string };
 /** One return of one finding. Going quiet for a few days and coming back keeps the date, so it isn't news again. */
@@ -48,6 +49,7 @@ export async function alertReturnedFindings(sb: SupabaseClient): Promise<{ accou
         "Open your work list",
       );
       if (sent) {
+        await recordNotice(sb, { owner, kind: "test-finding-back", title: many ? `${count} fixed weaknesses may be back` : "A fixed weakness may be back", path: "/dashboard/work" });
         out.sent++;
         continue;
       }

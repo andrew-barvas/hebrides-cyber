@@ -12,6 +12,7 @@ import { sitesAllowed } from "./entitlements";
 import { chunk, readAllRows } from "./pagedRead";
 import { sendPlainEmail } from "./plainEmail";
 import { isSubscriptionPlan } from "./planAccess";
+import { recordNotice } from "./notices";
 
 type Site = { id: string; owner: string; target_url: string; created_at: string; paused_at: string | null; pause_told_at: string | null };
 const COLUMNS = "id, owner, target_url, created_at, paused_at, pause_told_at";
@@ -103,7 +104,10 @@ async function tellPaused(db: SupabaseClient, owner: string, s: { places: number
   if (marked.error) throw new Error(marked.error.message);
   const ids = ((marked.data ?? []) as Array<{ id: string }>).map((r) => r.id);
   if (ids.length === 0) return true;
-  if (await sendPausedEmail(email, s)) return true;
+  if (await sendPausedEmail(email, s)) {
+    await recordNotice(db, { owner, kind: "billing", title: s.paused.length === 1 ? "One of your sites is paused" : `${s.paused.length} of your sites are paused`, path: "/dashboard/scans" });
+    return true;
+  }
   const undone = await mark(null, ids);
   if (undone.error) throw new Error(`a customer is marked as told about paused sites when they weren't: ${undone.error.message}`);
   return false;

@@ -37,6 +37,7 @@ import type { KevIndex } from "../scanners/threatIntel";
 import { sendSlackNotice } from "../slack";
 import { KIT_WATCH_TIER } from "./tier";
 import { countingStore, evaluateKitItem, kitItemName, kitProductName, type KitEolState, type KitEvaluation, type KitItem } from "./evaluate";
+import { recordNotice } from "../notices";
 
 export { KIT_WATCH_TIER };
 /** Items per account. */
@@ -246,6 +247,7 @@ async function deliverEolNotices(supabase: SupabaseClient, owner: OwnerContext, 
       errors.push(`Teams end-of-life notice for owner ${owner.ownerId} failed: ${(err as Error).message}`);
     }
   }
+  if (delivered) await recordNotice(supabase, { owner: owner.ownerId, kind: "kit-watch", title: buildEolEmail(notices, siteUrl).subject, path: KIT_WATCH_PATH });
   return { delivered, errors };
 }
 
