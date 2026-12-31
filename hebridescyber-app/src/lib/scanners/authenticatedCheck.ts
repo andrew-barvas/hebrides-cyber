@@ -3,8 +3,8 @@
 // unauthenticated by necessity (it's scanning a customer's public site, not
 // logged into anything); this module is the first one that re-runs part of
 // that same passive analysis (buildHeaderAnalysis, exported from headers.ts
-// specifically so this doesn't duplicate it) against a request carrying a
-// customer-supplied session cookie or Basic Auth credential instead.
+// specifically so this doesn't duplicate it) against a request carrying the
+// customer's saved sign-in (siteLogin.ts) instead.
 //
 // DELIBERATELY SCOPED NARROW. This is not a crawl-behind-login engine, does
 // not attempt IDOR/access-control testing, and does not handle multi-step
@@ -25,43 +25,11 @@
 // result, never an error finding. Never throws, matching every other
 // scanner module's contract.
 import { buildHeaderAnalysis, type HeaderAnalysisBundle } from "./headers";
-import { buildAuthenticatedCrawlFindings, checkAuthenticatedCrawl, refusedUs } from "./authenticatedCrawl";
+import { buildAuthenticatedCrawlFindings, checkAuthenticatedCrawl, openSignedIn, refusedUs } from "./authenticatedCrawl";
 import type { CrawlResult } from "./crawler";
 import type { Finding } from "./index";
 import * as FIX from "./remediationText";
-import { revealSecrets } from "../credentialEncryption";
-
-export type AuthCredential =
-  | { type: "cookie"; cookieValue: string }
-  | { type: "basic"; username: string; password: string };
-
-/** A target_auth_credentials row, as stored: the cookie and password are encrypted at rest. */
-export type StoredAuthCredential = {
-  auth_type: string | null;
-  cookie_value: string | null;
-  basic_username: string | null;
-  basic_password: string | null;
-};
-
-/**
- * Turns a stored credential row into the credential the checks use, or null
- * when there's nothing usable. `decrypted: false` means the row has a secret
- * that can't be decrypted right now (key missing or rotated): the caller skips
- * authenticated checks for the scan and logs it — ciphertext is never used as
- * the credential.
- */
-export function resolveAuthCredential(row: StoredAuthCredential | null): { credential: AuthCredential | null; decrypted: boolean } {
-  if (!row) return { credential: null, decrypted: true };
-  const revealed = revealSecrets(row, ["cookie_value", "basic_password"]);
-  if (!revealed) return { credential: null, decrypted: false };
-  if (revealed.auth_type === "cookie" && revealed.cookie_value) {
-    return { credential: { type: "cookie", cookieValue: revealed.cookie_value }, decrypted: true };
-  }
-  if (revealed.auth_type === "basic" && revealed.basic_username && revealed.basic_password) {
-    return { credential: { type: "basic", username: revealed.basic_username, password: revealed.basic_password }, decrypted: true };
-  }
-  return { credential: null, decrypted: true };
-}
+import { credentialHeaders, type AuthCredential } from "./siteLogin";
 
 export type AuthenticatedCheckResult =
   | ({ status: "checked"; /** Signed-in crawl of the site; its own status says whether it ran. */ crawl?: CrawlResult } & HeaderAnalysisBundle)
@@ -70,25 +38,21 @@ export type AuthenticatedCheckResult =
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
-function credentialHeaders(credential: AuthCredential): Record<string, string> {
-  if (credential.type === "cookie") return { Cookie: credential.cookieValue };
-  return { Authorization: `Basic ${Buffer.from(`${credential.username}:${credential.password}`).toString("base64")}` };
-}
-
 export async function checkAuthenticated(targetUrl: string, credential: AuthCredential | null): Promise<AuthenticatedCheckResult> {
   if (!credential) {
-    return { status: "not_applicable", note: "No authentication credential connected for this target — see Account settings." };
+    return { status: "not_applicable", note: "No authentication credential saved for this site." };
   }
 
   try {
-    const res = await fetch(targetUrl, {
-      headers: credentialHeaders(credential),
-      redirect: "follow",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    const res = await openSignedIn(targetUrl, credentialHeaders(credential), REQUEST_TIMEOUT_MS);
     // The headers of a login page say nothing about the page behind it.
     if (refusedUs(targetUrl, res)) {
-      return { status: "error", note: "The saved credential was not accepted, so the signed-in pages were not checked. Reconnect it in Account settings." };
+      return { status: "error", note: "The saved credential was not accepted, so the signed-in pages were not checked. Save it again on the Assets page." };
+    }
+    // A token is mostly for an API, whose address often isn't a page at all. Its endpoints are read by apiSignedIn.ts.
+    if (credential.type === "header" && !/html/i.test(res.headers.get("content-type") ?? "")) {
+      await res.body?.cancel();
+      return { status: "not_applicable", note: "This site's address isn't a web page, so there were no signed-in pages to look at." };
     }
     const analysis = buildHeaderAnalysis(res);
     // The crawl never throws (checkCrawl contract); its own status carries a failure.

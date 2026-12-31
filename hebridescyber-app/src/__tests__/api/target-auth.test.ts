@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createMocks, type RequestMethod } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
@@ -33,6 +33,11 @@ vi.mock("@/lib/apiAuth", () => ({
   authenticateApiRequest: authenticateApiRequestMock,
   supabaseAdmin: { from: (table: string) => makeBuilder(table) },
 }));
+
+const { verifiedMock, limitMock } = vi.hoisted(() => ({ verifiedMock: vi.fn(), limitMock: vi.fn() }));
+vi.mock("@/lib/ownership", () => ({ isDomainVerified: verifiedMock }));
+vi.mock("@/lib/assetRegister/ownershipStore", () => ({ refusalText: async (_db: unknown, _owner: string, _url: string, text: string) => text }));
+vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: limitMock }));
 
 import handler from "@/pages/api/account/target-auth";
 import { decryptSecret } from "@/lib/credentialEncryption";
@@ -139,5 +144,88 @@ describe("POST/DELETE /api/account/target-auth — E-02 plan gate", () => {
 
     expect(res._getStatusCode()).toBe(403);
     expect(JSON.parse(res._getData()).error).toBe("Forbidden");
+  });
+});
+
+describe("saving a token or OAuth2 details", () => {
+  const fetchMock = vi.fn();
+  const jwt = (exp: number) => `h.${Buffer.from(JSON.stringify({ exp })).toString("base64url")}.s`;
+  const OAUTH = { authType: "oauth2", tokenUrl: "https://login.example.com/token", clientId: "scanner", clientSecret: "TOPSECRET", scope: "read" };
+
+  beforeEach(() => {
+    process.env.CREDENTIALS_ENC_KEY = TEST_KEY;
+    upserts = [];
+    authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: OWNER_ID, via: "session" });
+    verifiedMock.mockReset().mockResolvedValue(true);
+    limitMock.mockReset().mockResolvedValue({ allowed: true });
+    fetchMock.mockReset().mockResolvedValue(new Response(JSON.stringify({ access_token: "THE-TOKEN" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function save(body: Record<string, unknown>, { site = "https://api.example.com", plan = "agency" } = {}) {
+    queues = {
+      monitored_targets: [{ data: { id: TARGET_ID, owner: OWNER_ID, target_url: site }, error: null }],
+      subscriptions: [{ data: { plan, status: "active" }, error: null }],
+    };
+    const { req, res } = mockReqRes("POST", { monitoredTargetId: TARGET_ID, ...body });
+    await handler(req, res);
+    return { status: res._getStatusCode(), body: res._getData() as string };
+  }
+
+  it("stores a token sealed, with the day it ends, and nothing of the sign-in before it", async () => {
+    const exp = Math.floor(Date.now() / 1000) + 86400;
+    expect((await save({ authType: "bearer", token: ` Bearer ${jwt(exp)} ` })).status).toBe(200);
+    expect(upserts[0]).toMatchObject({ auth_type: "bearer", header_name: null, token_expires_at: new Date(exp * 1000).toISOString(), cookie_value: null, basic_password: null, totp_secret: null, oauth_client_secret: null });
+    expect(decryptSecret(upserts[0].token_value as string)).toBe(jwt(exp));
+    expect(JSON.stringify(upserts)).not.toContain(jwt(exp));
+  });
+
+  it("keeps the header a key goes in, but treats Authorization as the usual one", async () => {
+    await save({ authType: "bearer", token: "k1", headerName: "X-API-Key" });
+    await save({ authType: "bearer", token: "k1", headerName: "authorization" });
+    expect(upserts.map((u) => u.header_name)).toEqual(["X-API-Key", null]);
+  });
+
+  it.each([
+    ["a header that steers the connection", { authType: "bearer", token: "k", headerName: "Host" }],
+    ["a token with a line break", { authType: "bearer", token: "a\r\nX: y" }],
+    ["a token that has run out", { authType: "bearer", token: jwt(1000) }],
+    ["an unencrypted token address", { ...OAUTH, tokenUrl: "http://login.example.com/token" }],
+    ["a password in the token address", { ...OAUTH, tokenUrl: "https://a:b@login.example.com/token" }],
+  ])("refuses %s", async (_what, body) => {
+    expect((await save(body)).status).toBe(400);
+    expect(upserts).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("saves OAuth2 details only once they have worked, and never the token they gave", async () => {
+    expect((await save(OAUTH)).status).toBe(200);
+    expect(upserts[0]).toMatchObject({ auth_type: "oauth2", oauth_token_url: OAUTH.tokenUrl, oauth_client_id: "scanner", oauth_scope: "read", oauth_audience: null, oauth_client_auth: "basic", token_value: null });
+    expect(decryptSecret(upserts[0].oauth_client_secret as string)).toBe("TOPSECRET");
+    expect(JSON.stringify(upserts)).not.toMatch(/TOPSECRET|THE-TOKEN/);
+
+    upserts = [];
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: "invalid_client", error_description: "TOPSECRET is wrong" }), { status: 401 }));
+    const refused = await save(OAUTH);
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatch(/Nothing was saved.*client ID or secret/);
+    expect(refused.body).not.toContain("TOPSECRET");
+    expect(upserts).toEqual([]);
+  });
+
+  it.each([["bearer", { authType: "bearer", token: "k" }], ["oauth2", OAUTH]])("needs a proved, https site and the Agency plan (%s)", async (_kind, body) => {
+    expect((await save(body, { site: "http://api.example.com" })).status).toBe(400);
+    expect((await save(body, { plan: "pro" })).status).toBe(403);
+    verifiedMock.mockResolvedValue(false);
+    expect((await save(body)).status).toBe(403);
+    expect(upserts).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("limits how often a token service is tried", async () => {
+    limitMock.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 });
+    expect((await save(OAUTH)).status).toBe(429);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

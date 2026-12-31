@@ -9,49 +9,16 @@ const { crawlMock, crawlFindingsMock } = vi.hoisted(() => ({
 vi.mock("./authenticatedCrawl", () => ({
   checkAuthenticatedCrawl: crawlMock,
   refusedUs: () => false,
+  openSignedIn: (url: string, headers: Record<string, string>) => fetch(url, { headers }),
   buildAuthenticatedCrawlFindings: crawlFindingsMock,
 }));
 
 import {
-  resolveAuthCredential,
   checkAuthenticated,
   buildAuthenticatedFindings,
   type AuthenticatedCheckResult,
-  type StoredAuthCredential,
 } from "./authenticatedCheck";
 import { buildHeaderAnalysis } from "./headers";
-
-function storedRow(overrides: Partial<StoredAuthCredential> = {}): StoredAuthCredential {
-  return { auth_type: null, cookie_value: null, basic_username: null, basic_password: null, ...overrides };
-}
-
-describe("resolveAuthCredential", () => {
-  it("returns no credential (but decrypted) for a null row", () => {
-    expect(resolveAuthCredential(null)).toEqual({ credential: null, decrypted: true });
-  });
-
-  it("reads a plaintext cookie credential", () => {
-    const r = resolveAuthCredential(storedRow({ auth_type: "cookie", cookie_value: "session=abc" }));
-    expect(r).toEqual({ credential: { type: "cookie", cookieValue: "session=abc" }, decrypted: true });
-  });
-
-  it("reads a plaintext basic credential", () => {
-    const r = resolveAuthCredential(storedRow({ auth_type: "basic", basic_username: "u", basic_password: "p" }));
-    expect(r).toEqual({ credential: { type: "basic", username: "u", password: "p" }, decrypted: true });
-  });
-
-  it("yields no credential when the row's type/fields don't line up", () => {
-    expect(resolveAuthCredential(storedRow({ auth_type: "cookie", cookie_value: null })).credential).toBeNull();
-    expect(resolveAuthCredential(storedRow({ auth_type: "basic", basic_username: "u", basic_password: null })).credential).toBeNull();
-    expect(resolveAuthCredential(storedRow({ auth_type: "unknown" })).credential).toBeNull();
-  });
-
-  it("reports decrypted:false (never ciphertext) when a sealed secret can't be decrypted", () => {
-    // A malformed enc:v1: value makes decryptSecret throw → revealSecrets null.
-    const r = resolveAuthCredential(storedRow({ auth_type: "cookie", cookie_value: "enc:v1:bad" }));
-    expect(r).toEqual({ credential: null, decrypted: false });
-  });
-});
 
 describe("checkAuthenticated", () => {
   const fetchMock = vi.fn();

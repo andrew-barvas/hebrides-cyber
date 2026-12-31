@@ -11,11 +11,21 @@
 // cookie/credential actually reached an authenticated state versus a login
 // page that also happens to return 200. Being honest about that limitation
 // is better than a validation check that would give false confidence.
+//
+// OAuth2 details are the exception: the token service does say yes or no, so
+// they are only saved once it has given us a token. That token is thrown away.
+//
+// Access tokens and OAuth2 details need a verified domain, like a recorded
+// login: they open more than a page, and we contact the token service.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { planGate } from "@/lib/planAccess";
 import { parseBody } from "@/lib/validate";
+import { refusalText } from "@/lib/assetRegister/ownershipStore";
+import { isDomainVerified } from "@/lib/ownership";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { headerNameProblem, isHeaderSafe, NO_SIGN_IN, requestToken, tokenExpiry } from "@/lib/scanners/siteLogin";
 import { ENCRYPTION_NOT_CONFIGURED_MESSAGE, isCredentialEncryptionConfigured, sealSecrets } from "@/lib/credentialEncryption";
 import { respondInternalError } from "@/lib/apiError";
 
@@ -35,6 +45,22 @@ const postBodySchema = z.discriminatedUnion("authType", [
     authType: z.literal("basic"),
     username: z.string().min(1, "username is required"),
     password: z.string().min(1, "password is required"),
+  }),
+  z.object({
+    monitoredTargetId: z.string().min(1, "monitoredTargetId is required"),
+    authType: z.literal("bearer"),
+    token: z.string().transform((t) => t.trim().replace(/^Bearer\s+/i, "")).pipe(z.string().min(1, "Enter the token or key.").max(8192, "That token is too long.").refine(isHeaderSafe, "A token can't have spaces or line breaks in it.")),
+    headerName: z.string().trim().max(64).optional(),
+  }),
+  z.object({
+    monitoredTargetId: z.string().min(1, "monitoredTargetId is required"),
+    authType: z.literal("oauth2"),
+    tokenUrl: z.string().trim().max(2048).refine((u) => URL.canParse(u) && new URL(u).protocol === "https:" && !new URL(u).username, "The token address has to start with https://."),
+    clientId: z.string().trim().min(1, "Enter the client ID.").max(1024),
+    clientSecret: z.string().min(1, "Enter the client secret.").max(4096),
+    scope: z.string().trim().max(1024).optional(),
+    audience: z.string().trim().max(1024).optional(),
+    clientAuth: z.enum(["basic", "body"]).default("basic"),
   }),
 ]);
 
@@ -76,7 +102,7 @@ async function handleTargetAuth(
   // per-target route in this app does before a write.
   const { data: target } = await supabaseAdmin
     .from("monitored_targets")
-    .select("id, owner")
+    .select("id, owner, target_url")
     .eq("id", monitoredTargetId)
     .maybeSingle();
   if (!target) return res.status(404).json({ error: "Monitored target not found" });
@@ -106,29 +132,39 @@ async function handleTargetAuth(
   // Cookies and passwords are stored encrypted; never fall back to plaintext.
   if (!isCredentialEncryptionConfigured()) return res.status(503).json({ error: ENCRYPTION_NOT_CONFIGURED_MESSAGE });
 
-  if (body.authType === "cookie") {
-    const { error } = await supabaseAdmin.from("target_auth_credentials").upsert(
-      sealSecrets(
-        { owner: caller.ownerId, monitored_target_id: monitoredTargetId, auth_type: "cookie", cookie_value: body.cookieValue, basic_username: null, basic_password: null, totp_secret: null },
-        ["cookie_value"]
-      ),
-      { onConflict: "monitored_target_id" }
-    );
-    if (error) return respondInternalError(res, "account/target-auth", error);
-    return res.status(200).json({ ok: true });
+  let columns: Partial<Record<keyof typeof NO_SIGN_IN, string | null>>;
+  if (body.authType === "cookie") columns = { cookie_value: body.cookieValue };
+  else if (body.authType === "basic") columns = { basic_username: body.username, basic_password: body.password };
+  else {
+    const site = target.target_url as string;
+    if (!site.toLowerCase().startsWith("https://")) return res.status(400).json({ error: "This site's address has to start with https:// before we can send it a token." });
+    if (!(await isDomainVerified(supabaseAdmin, caller.ownerId, site))) {
+      return res.status(403).json({ error: await refusalText(supabaseAdmin, caller.ownerId, site, "Verify ownership of this domain before saving a token for it.") });
+    }
+
+    if (body.authType === "bearer") {
+      // Naming the usual header means the usual thing: "Authorization: Bearer".
+      const header = body.headerName && body.headerName.toLowerCase() !== "authorization" ? body.headerName : null;
+      const problem = header && headerNameProblem(header);
+      if (problem) return res.status(400).json({ error: problem });
+      const ends = tokenExpiry(body.token);
+      if (ends && ends <= new Date()) return res.status(400).json({ error: "That token has already run out. Save a new one." });
+      columns = { token_value: body.token, header_name: header, token_expires_at: ends?.toISOString() ?? null };
+    } else {
+      const limit = await checkRateLimit(caller.ownerId, "site-sign-in", { max: 20, windowSeconds: 60 * 60 });
+      if (!limit.allowed) {
+        res.setHeader("Retry-After", String(limit.retryAfterSeconds));
+        return res.status(429).json({ error: "Too many tries. Wait a while and try again." });
+      }
+      const client = { type: "oauth2" as const, tokenUrl: body.tokenUrl, clientId: body.clientId, clientSecret: body.clientSecret, scope: body.scope || null, audience: body.audience || null, clientAuth: body.clientAuth };
+      const got = await requestToken(client);
+      if (!got.ok) return res.status(422).json({ error: `Nothing was saved. ${got.problem}` });
+      columns = { oauth_token_url: client.tokenUrl, oauth_client_id: client.clientId, oauth_client_secret: client.clientSecret, oauth_scope: client.scope, oauth_audience: client.audience, oauth_client_auth: client.clientAuth };
+    }
   }
 
-  if (body.authType === "basic") {
-    const { error } = await supabaseAdmin.from("target_auth_credentials").upsert(
-      sealSecrets(
-        { owner: caller.ownerId, monitored_target_id: monitoredTargetId, auth_type: "basic", basic_username: body.username, basic_password: body.password, cookie_value: null, totp_secret: null },
-        ["basic_password"]
-      ),
-      { onConflict: "monitored_target_id" }
-    );
-    if (error) return respondInternalError(res, "account/target-auth", error);
-    return res.status(200).json({ ok: true });
-  }
-
-  return res.status(400).json({ error: "authType must be 'cookie' or 'basic'" });
+  const row = { ...NO_SIGN_IN, ...columns, owner: caller.ownerId, monitored_target_id: monitoredTargetId, auth_type: body.authType };
+  const { error } = await supabaseAdmin.from("target_auth_credentials").upsert(sealSecrets(row, ["cookie_value", "basic_password", "token_value", "oauth_client_secret"]), { onConflict: "monitored_target_id" });
+  if (error) return respondInternalError(res, "account/target-auth", error);
+  return res.status(200).json({ ok: true });
 }

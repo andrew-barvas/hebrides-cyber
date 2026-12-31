@@ -6,13 +6,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // These cover what runs with active testing on; activeTesting.test.ts covers it off.
 vi.mock("@/lib/activeTesting", async (original) => ({ ...(await original<typeof import("@/lib/activeTesting")>()), activeTestingEnabled: () => activeTesting.on }));
 
-const { activeTesting, calls, attackSurfaceMock, lookalikeMock, whatwafMock, customChecksMock, pausedChecksMock, nucleiMock, record, engineFault, posture, resolveAuthMock, proofMock, reportMock, slackMock, teamsMock } = vi.hoisted(() => {
+const { activeTesting, calls, attackSurfaceMock, lookalikeMock, whatwafMock, customChecksMock, pausedChecksMock, nucleiMock, record, engineFault, posture, proofMock, reportMock, slackMock, teamsMock } = vi.hoisted(() => {
   const calls: string[] = [];
   return {
     activeTesting: { on: true },
     calls,
     posture: { cloud: vi.fn(), prowler: vi.fn(), m365: vi.fn(), workspace: vi.fn() },
-    resolveAuthMock: vi.fn(),
     proofMock: vi.fn(),
     reportMock: vi.fn(),
     slackMock: vi.fn(async () => {}),
@@ -59,11 +58,6 @@ vi.mock("./scanners/cloudPosture", () => ({ runCloudPostureChecks: posture.cloud
 vi.mock("../worker/tools/prowlerIam", () => ({ runProwlerIam: posture.prowler }));
 vi.mock("./scanners/m365Posture", () => ({ runM365PostureChecks: posture.m365 }));
 vi.mock("./scanners/workspacePosture", () => ({ runWorkspacePostureChecks: posture.workspace }));
-vi.mock("./scanners/authenticatedCheck", async (orig) => {
-  const actual = await orig<typeof import("./scanners/authenticatedCheck")>();
-  resolveAuthMock.mockImplementation(actual.resolveAuthCredential);
-  return { ...actual, resolveAuthCredential: resolveAuthMock };
-});
 vi.mock("./scanners/proofOfExploit", async (orig) => {
   const actual = await orig<typeof import("./scanners/proofOfExploit")>();
   proofMock.mockImplementation(actual.enrichWithProofOfExploit);
@@ -571,14 +565,14 @@ describe("executeScan: posture checks keyed on the owner's connections", () => {
 describe("executeScan: authenticated-scan credential and the tool kill switch", () => {
   const noTools = Object.fromEntries(EXTENDED_TOOL_NAMES.map((n) => [n, false]));
 
-  it("skips the authenticated checks, and says so, when the stored credential can't be decrypted", async () => {
-    resolveAuthMock.mockReturnValueOnce({ credential: null, decrypted: false });
+  it("makes the signed-in checks an error, not a pass, when the saved sign-in can't be decrypted", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { client } = fakeSupabase({ rows: { monitored_targets: { id: "t-1" }, target_auth_credentials: { auth_type: "cookie", cookie_value: "enc:v1:xxx" } } });
-    const result = await executeScan(client, "scan-auth", "owner-1", "https://shop.example", { profile: "full", toolOverrides: noTools, confirmExploits: false });
+    const { client, resultInserts } = fakeSupabase({ rows: { monitored_targets: { id: "t-1" }, target_auth_credentials: { auth_type: "cookie", cookie_value: "enc:v1:xxx" } } });
+    const result = await executeScan(client, "scan-auth", "owner-1", "https://shop.example", { profile: "full", toolOverrides: { ...noTools, authCheck: true, apiSignedIn: true }, confirmExploits: false });
     expect(result.ok).toBe(true);
-    expect(resolveAuthMock).toHaveBeenCalledWith({ auth_type: "cookie", cookie_value: "enc:v1:xxx" });
-    expect(errors).toHaveBeenCalledWith(expect.stringContaining("Could not decrypt the authenticated-scan credential"));
+    const failed = { status: "error", note: expect.stringContaining("couldn't open the saved sign-in") };
+    expect(resultInserts[0].results.extended).toMatchObject({ authCheck: failed, apiSignedIn: failed });
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining("Could not decrypt the saved sign-in"));
     errors.mockRestore();
   });
 

@@ -57,6 +57,7 @@ export function retestOutcome(checkId: string, results: { findings?: Finding[] }
  * Deep tools that give the same answer alone as in a full scan: each looks at
  * the site, or its linked repository, for itself. Left out on purpose: tools that
  * work from what other tools or the crawl found (httpx, metadataLeak, katana…),
+ * the ones that sign in (a recheck has no sign-in),
  * the ones that read a connected account and not the site (cloud, Microsoft 365,
  * Google Workspace), and everything that is only for authorised testing.
  */

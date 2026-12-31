@@ -89,6 +89,7 @@ const DEEP_NAMES: Record<ExtendedToolName | "customNuclei", string> = {
   strix: "Automated web testing",
   cairn: "Automated web testing",
   apiSpecInjection: "API input checks",
+  apiSignedIn: "Signed-in API checks",
   badsecrets: "Known default keys",
   katana: "Extra page checks",
   networkExposure: "Services open to the internet",

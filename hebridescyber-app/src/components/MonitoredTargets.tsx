@@ -15,12 +15,12 @@ import type { SiteClients } from "@/lib/clients";
 import { AddManySites } from "./AddManySites";
 import { ScanWindowConfig } from "./ScanWindowConfig";
 import { PausedSites } from "./PausedSites";
+import { SiteSignIn, type SignInStatus } from "./SiteSignIn";
 import { ScanFrequencyConfig } from "./ScanFrequencyConfig";
 import { loadSiteClients, saveSiteClient, SiteClient } from "./SiteClient";
 import { MONITORED_TARGETS_CHANGED } from "./TenantDomainSuggestions";
 
 type Target = { id: string; owner?: string; target_url: string; created_at: string; scan_profile: string; scan_window_start?: string | null; scan_window_end?: string | null; scan_window_tz?: string | null };
-type AuthStatus = { auth_type: "cookie" | "basic" };
 type Importance = { criticality: Criticality; environment: Environment | null };
 
 /**
@@ -78,7 +78,7 @@ export default function MonitoredTargets({ clients = false }: { clients?: boolea
   const choices = siteClients?.clients.filter((c) => !c.archived) ?? [];
 
   const [targets, setTargets] = useState<Target[]>([]);
-  const [authStatus, setAuthStatus] = useState<Record<string, AuthStatus | null>>({});
+  const [authStatus, setAuthStatus] = useState<Record<string, SignInStatus | null>>({});
   const [uptime, setUptime] = useState<Record<string, UptimeLabel>>({});
   // null = migration 067 not applied (or the read failed): the control is hidden
   // rather than offering a setting that can't be saved.
@@ -158,18 +158,16 @@ export default function MonitoredTargets({ clients = false }: { clients?: boolea
       if (!capError && typeof capValue === "number") setCap(capValue);
     }
 
-    // Only non-secret column — see target_auth_credentials' own SELECT
-    // policy comment (sql/migrations/014_target_auth_credentials.sql) for
-    // why cookie_value/basic_username/basic_password are never requested
-    // back once saved.
+    // Only what says how it signs in and when a token ends: the rest of the
+    // row is never asked for once saved (sql/migrations/014 and 189).
     if (list.length > 0) {
       const { data: creds } = await supabase
         .from("target_auth_credentials")
-        .select("monitored_target_id, auth_type")
+        .select("monitored_target_id, auth_type, token_expires_at")
         .in("monitored_target_id", list.map((t) => t.id));
-      const map: Record<string, AuthStatus | null> = {};
-      for (const c of (creds ?? []) as Array<{ monitored_target_id: string; auth_type: "cookie" | "basic" }>) {
-        map[c.monitored_target_id] = { auth_type: c.auth_type };
+      const map: Record<string, SignInStatus | null> = {};
+      for (const c of (creds ?? []) as Array<{ monitored_target_id: string } & SignInStatus>) {
+        map[c.monitored_target_id] = { auth_type: c.auth_type, token_expires_at: c.token_expires_at };
       }
       setAuthStatus(map);
     }
@@ -310,7 +308,7 @@ export default function MonitoredTargets({ clients = false }: { clients?: boolea
                 ) : (
                   <>
                     {siteClients && siteClients.clients.length > 0 && <SiteClient targetUrl={t.target_url} known={siteClients} onChange={loadClients} />}
-                    <AuthenticatedScanConfig
+                    <SiteSignIn
                       monitoredTargetId={t.id}
                       status={authStatus[t.id] ?? null}
                       onChange={load}
@@ -345,247 +343,6 @@ export default function MonitoredTargets({ clients = false }: { clients?: boolea
   );
 }
 
-/**
- * Per-target authenticated-scan credential — Sprint 3's "authenticated
- * scanning, first slice" (src/lib/scanners/authenticatedCheck.ts). Collapsed
- * by default so it doesn't crowd the common case (most targets never need
- * this) — only expanded state shows the form.
- */
-function AuthenticatedScanConfig({
-  monitoredTargetId,
-  status,
-  onChange,
-}: {
-  monitoredTargetId: string;
-  status: AuthStatus | null;
-  onChange: () => Promise<void>;
-}) {
-  const [open, setOpen] = useState(false);
-  // "login" is a form-toggle value only — recording a login always saves a
-  // "cookie" credential (see record-login.ts), it isn't a fourth stored type.
-  const [authType, setAuthType] = useState<"cookie" | "basic" | "login">("cookie");
-  const [cookieValue, setCookieValue] = useState("");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [loginUrl, setLoginUrl] = useState("");
-  const [totpSecret, setTotpSecret] = useState("");
-  const [acknowledged, setAcknowledged] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function withToken(): Promise<string | null> {
-    const session = await getSession();
-    return session?.access_token ?? null;
-  }
-
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    const token = await withToken();
-    if (!token) {
-      setError("Not signed in.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const url = authType === "login" ? "/api/account/record-login" : "/api/account/target-auth";
-      const body =
-        authType === "login"
-          ? { monitoredTargetId, loginUrl: loginUrl.trim(), username: username.trim(), password, acknowledged, ...(totpSecret.trim() ? { totpSecret: totpSecret.trim() } : {}) }
-          : authType === "cookie"
-            ? { monitoredTargetId, authType, cookieValue: cookieValue.trim() }
-            : { monitoredTargetId, authType, username: username.trim(), password };
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const responseBody = await res.json();
-      if (!res.ok) throw new Error(responseBody.error ?? "Could not save credential");
-      setCookieValue("");
-      setPassword("");
-      setLoginUrl("");
-      setTotpSecret("");
-      setAcknowledged(false);
-      setOpen(false);
-      await onChange();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function remove() {
-    setError(null);
-    const token = await withToken();
-    if (!token) return;
-    setBusy(true);
-    try {
-      const res = await fetch("/api/account/target-auth", {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ monitoredTargetId }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not remove credential");
-      await onChange();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (status) {
-    return (
-      <div className="mt-1.5 flex items-center gap-2 text-[11px] text-cybermuted">
-        <span>
-          Authenticated scan connected ({status.auth_type === "cookie" ? "session cookie" : "Basic Auth"})
-        </span>
-        <button onClick={remove} disabled={busy} className="text-cybermuted hover:text-red-400 disabled:opacity-40 transition-colors">
-          Disconnect
-        </button>
-      </div>
-    );
-  }
-
-  if (!open) {
-    return (
-      <button onClick={() => setOpen(true)} className="mt-1.5 text-[11px] text-cybermuted hover:text-neon transition-colors">
-        + Add authenticated scan credential
-      </button>
-    );
-  }
-
-  return (
-    <form onSubmit={save} className="mt-2 space-y-2 rounded-md border border-cyberborder bg-cyberbg/50 p-3">
-      <p className="text-[11px] text-cybertext/50">
-        Re-runs security header/cookie checks against this page using a session cookie or Basic Auth — not a full
-        crawl behind login. Stored credentials never appear in this UI again once saved.
-      </p>
-      <div className="flex gap-2">
-        {(["cookie", "basic", "login"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => setAuthType(t)}
-            className={`rounded-full px-2.5 py-0.5 text-[11px] font-mono border transition-colors ${
-              authType === t ? "bg-neon text-cyberbg border-neon" : "border-cyberborder text-cybertext/60 hover:border-neon hover:text-neon"
-            }`}
-          >
-            {t === "cookie" ? "Session cookie" : t === "basic" ? "Basic Auth" : "Recorded login"}
-          </button>
-        ))}
-      </div>
-      {authType === "cookie" ? (
-        <input
-          type="text"
-          required
-          placeholder="e.g. session=abc123; other=xyz"
-          value={cookieValue}
-          onChange={(e) => setCookieValue(e.target.value)}
-          className="w-full rounded-md border border-cyberborder bg-cyberbg px-3 py-2 text-xs text-cybertext placeholder-cybertext/30 focus:border-neon focus:outline-hidden transition-colors"
-        />
-      ) : authType === "basic" ? (
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <input
-            type="text"
-            required
-            placeholder="Username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            className="flex-1 rounded-md border border-cyberborder bg-cyberbg px-3 py-2 text-xs text-cybertext placeholder-cybertext/30 focus:border-neon focus:outline-hidden transition-colors"
-          />
-          <input
-            type="password"
-            required
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="flex-1 rounded-md border border-cyberborder bg-cyberbg px-3 py-2 text-xs text-cybertext placeholder-cybertext/30 focus:border-neon focus:outline-hidden transition-colors"
-          />
-        </div>
-      ) : (
-        <div className="space-y-2">
-          <p className="text-[11px] text-cybertext/50">
-            Logs in through the site&apos;s own login form and saves the resulting session — no need to find a
-            cookie yourself. Works for a username/password form, optionally followed by an authenticator-app (TOTP) code. Use a
-            dedicated test account for this, never your own personal or admin login.
-          </p>
-          <input
-            type="url"
-            required
-            placeholder="Login page URL, e.g. https://app.example.com/login"
-            value={loginUrl}
-            onChange={(e) => setLoginUrl(e.target.value)}
-            className="w-full rounded-md border border-cyberborder bg-cyberbg px-3 py-2 text-xs text-cybertext placeholder-cybertext/30 focus:border-neon focus:outline-hidden transition-colors"
-          />
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              type="text"
-              required
-              placeholder="Username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              className="flex-1 rounded-md border border-cyberborder bg-cyberbg px-3 py-2 text-xs text-cybertext placeholder-cybertext/30 focus:border-neon focus:outline-hidden transition-colors"
-            />
-            <input
-              type="password"
-              required
-              placeholder="Password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="flex-1 rounded-md border border-cyberborder bg-cyberbg px-3 py-2 text-xs text-cybertext placeholder-cybertext/30 focus:border-neon focus:outline-hidden transition-colors"
-            />
-          </div>
-          <input
-            type="password"
-            autoComplete="off"
-            placeholder="TOTP secret (optional) — the base32 key from your authenticator setup, if the account uses MFA"
-            value={totpSecret}
-            onChange={(e) => setTotpSecret(e.target.value)}
-            className="w-full rounded-md border border-cyberborder bg-cyberbg px-3 py-2 text-xs text-cybertext placeholder-cybertext/30 focus:border-neon focus:outline-hidden transition-colors"
-          />
-          <p className="text-[11px] text-cybertext/50">
-            Stored encrypted and only used to type the one-time code during login. Needs a verified domain. SMS,
-            push and hardware-key MFA aren&apos;t supported.
-          </p>
-          <label className="flex items-start gap-2 text-[11px] text-cybertext/60">
-            <input
-              type="checkbox"
-              required
-              checked={acknowledged}
-              onChange={(e) => setAcknowledged(e.target.checked)}
-              className="mt-0.5"
-            />
-            <span>
-              I&apos;m providing credentials for a test account I&apos;m authorised to use for scanning this site —
-              not my personal login or anyone else&apos;s.
-            </span>
-          </label>
-        </div>
-      )}
-      <div className="flex gap-2">
-        <button
-          disabled={busy}
-          className="rounded-md bg-neon px-3 py-1.5 text-xs font-semibold text-cyberbg hover:opacity-90 disabled:opacity-50 transition-opacity"
-        >
-          {busy ? (authType === "login" ? "Logging in…" : "Saving…") : authType === "login" ? "Log in & save" : "Save"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="rounded-md border border-cyberborder px-3 py-1.5 text-xs text-cybertext/60 hover:border-neon hover:text-neon transition-colors"
-        >
-          Cancel
-        </button>
-      </div>
-      {error && <p className="text-xs text-red-400">{error}</p>}
-    </form>
-  );
-}
-
 const ACTIVE = activeTestingEnabled();
 const PROFILE_OPTIONS: Array<{ value: string; label: string; hint: string }> = [
   { value: "full", label: "Full", hint: ACTIVE ? "All extended tools" : "Every check that sends no attack input" },
@@ -599,7 +356,7 @@ const PROFILE_OPTIONS: Array<{ value: string; label: string; hint: string }> = [
 /**
  * Per-target scan profile selector (src/lib/scanProfiles.ts) — which of the
  * extended-tool suite's tools run on this target's scheduled scans.
- * Collapsed by default, same pattern as AuthenticatedScanConfig above.
+ * Collapsed by default, same pattern as SiteSignIn.
  */
 function ScanProfileConfig({
   monitoredTargetId,

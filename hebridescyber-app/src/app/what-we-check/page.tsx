@@ -262,11 +262,12 @@ const categories: CheckCategory[] = [
     icon: "🔑",
     name: "Authenticated Scanning",
     badge: "Optional (Agency)",
-    desc: "Connect a session cookie or Basic Auth credential for a monitored site and the crawler runs signed in: the same header/cookie/CSP/mixed-content/SRI checks across every page it can reach while logged in, kept in their own namespace so they never merge with the anonymous results. Still not deep access-control (IDOR) testing, and it never attempts an OAuth/MFA flow — it only ever uses a credential you've already saved. The one thing this uncovers that nothing else in this suite can: a real session cookie with insecure flags, which is invisible until you're actually logged in.",
+    desc: "Give a monitored site a sign-in and scheduled scans check what's behind it. Log in once with a test account, or save a session cookie, a username and password, an access token or API key, or OAuth2 client credentials. We then crawl the pages it can reach, and read the endpoints in your API description, without changing anything. Signed-in results are kept apart from public ones. If the site refuses the sign-in or ends it part-way, the report says so instead of showing a clean result. It isn't deep access-control testing: we don't try to reach another user's records.",
     checks: [
-      "Missing security headers on the authenticated page",
-      "Session cookies missing Secure/HttpOnly/SameSite — graded more seriously than the same issue on a public page",
-      "CSP and CORS misconfiguration on authenticated responses",
+      "Missing security headers, and weak CSP and CORS settings, on signed-in pages",
+      "Session cookies missing Secure/HttpOnly/SameSite, which only show up once you're logged in",
+      "API endpoints that return sensitive or undocumented fields to a signed-in caller",
+      "Private API answers that a CDN or office proxy is allowed to keep and share",
     ],
   },
   {
@@ -575,15 +576,12 @@ export default function WhatWeCheckPage() {
               <li className="flex gap-3">
                 <span className="shrink-0 text-amber-400">▸</span>
                 <span>
-                  <strong className="text-cybertext">Deep authenticated testing</strong> — every
-                  scan here is unauthenticated (black-box against the public site) by default. Connecting a
-                  session cookie or Basic Auth credential (Agency plan) runs a real signed-in crawl —
-                  header/cookie/CSP/mixed-content/SRI checks across every reachable page while logged in —
-                  plus a narrow check for a handful of common API paths with no authorisation at all.
-                  Access-control bugs that only show up once you&apos;re logged in as one user trying
-                  to reach another specific user&apos;s data (classic IDOR), and multi-step auth flows
-                  (OAuth, MFA), still aren&apos;t covered — it only ever uses a credential you&apos;ve
-                  already saved, never attempts a login flow itself.
+                  <strong className="text-cybertext">Deep authenticated testing</strong> — a scan
+                  sees your public site unless you give it a sign-in (Agency plan). With one, it crawls the
+                  pages and reads the documented API endpoints that sign-in can reach. It doesn&apos;t test
+                  whether one logged-in user can reach another user&apos;s data (classic IDOR), and it
+                  can&apos;t get past a text message, push or security key step, or a &ldquo;sign in with&rdquo;
+                  button.
                 </span>
               </li>
               <li className="flex gap-3">

@@ -514,6 +514,7 @@ const CURATED_MAP: Record<string, ComplianceRef[]> = {
   "api-spec.schema-violation": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS],
   "api-spec.excessive-data": [CE_SECURE_CONFIG, OWASP_ACCESS, CIS_3, CIS_16, PCI_REQ6, ISO_ACCESS, NIS2_ART21],
   "api-spec.undocumented-fields": [CE_SECURE_CONFIG, OWASP_ACCESS, CIS_3, CIS_16, PCI_REQ6, ISO_ACCESS],
+  "api-signed-in.shared-cache": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_3, CIS_16, PCI_REQ6, ISO_ACCESS],
   "api-spec.sqli": [OWASP_INJECTION, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
   "api-spec.xss": [OWASP_INJECTION, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
   "api-spec.sqli-path": [OWASP_INJECTION, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
@@ -538,7 +539,8 @@ function baseCheckId(checkId: string): string {
   const base = idx === -1 ? checkId : checkId.slice(0, idx);
   // crawl.auth.* (signed-in crawl) and katana.* (katana-found pages) are copies
   // of crawl.*: same fix, same mapping.
-  return base.replace(/^(?:crawl\.auth|katana)\./, "crawl.");
+  // Undocumented fields are the same problem signed in as signed out.
+  return base.replace(/^(?:crawl\.auth|katana)\./, "crawl.").replace(/^api-signed-in\.(?=excessive-data|undocumented-fields)/, "api-spec.");
 }
 
 /** Returns [] (not undefined) when nothing maps — callers can treat an empty array and a missing checkId identically. */
