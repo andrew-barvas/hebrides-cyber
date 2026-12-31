@@ -781,7 +781,7 @@ tell direct from transitive dependencies.
       "direct": true, "dev": false, "introduced_via": null,
       "file": "web/package-lock.json",
       "severity": "high",
-      "fixed_version": "4.17.21",
+      "malware": false, "fixed_version": "4.17.21",
       "advisories": [{ "id": "GHSA-35jh-r3h4-6jhm", "cve_ids": ["CVE-2021-23337"], "severity": "high", "summary": "…" }]
     }
   ],
@@ -792,7 +792,8 @@ tell direct from transitive dependencies.
 `complete: false` means something couldn't be checked (a lockfile that won't
 parse, more than 2,000 added packages) — **don't treat it as clean**; `notes`
 and each file's `error` say why. A new lockfile (`base: null`) counts every
-package as introduced. If OSV.dev can't be reached the response is `502` with
+package as introduced. `malware: true` means the package was published to do
+harm: it is always `critical`, and the answer is to remove it, not to upgrade. If OSV.dev can't be reached the response is `502` with
 `"code": "lookup_failed"` rather than an empty result. `403`
 `"code": "plan_required"` on Basic.
 

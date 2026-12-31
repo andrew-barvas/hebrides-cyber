@@ -2,7 +2,8 @@
 // stored against a target URL for spec-aware security testing (E-33).
 //
 // POST: accepts { target_url, spec_url } (URL to fetch) or
-//       { target_url, spec_content } (raw JSON). Validates that the spec
+//       { target_url, spec_text } (JSON or YAML) or
+//       { target_url, spec_content } (a JSON object). Validates that the spec
 //       is a parseable OpenAPI 2/3 document and stores it.
 // GET:  returns specs for the authenticated user.
 // DELETE: removes a spec by id.
@@ -17,17 +18,22 @@ import { parseBody } from "@/lib/validate";
 import { validateNoSsrf } from "@/lib/ownership";
 import { getPublic } from "@/lib/publicOnly";
 import { respondInternalError } from "@/lib/apiError";
+import { MAX_SPEC_BYTES, parseSpecText } from "@/lib/apiSpecText";
+
+// The page promises 5MB. Next.js stops at 1MB unless told, and text grows a
+// little when it is put inside a request.
+export const config = { api: { bodyParser: { sizeLimit: "7mb" } } };
 
 const SPEC_FETCH_TIMEOUT_MS = 15_000;
-
-// A generous but finite cap — a 50MB OpenAPI spec is either adversarial or
-// an accidental Swagger UI bundle upload, not a real API contract.
-const MAX_SPEC_SIZE_BYTES = 5 * 1024 * 1024;
 
 const postBodySchema = z.union([
   z.object({
     target_url: z.string().url("target_url must be a valid URL"),
     spec_url: z.string().url("spec_url must be a valid URL"),
+  }),
+  z.object({
+    target_url: z.string().url("target_url must be a valid URL"),
+    spec_text: z.string().min(1).max(MAX_SPEC_BYTES, "The description can be 5MB at most"),
   }),
   z.object({
     target_url: z.string().url("target_url must be a valid URL"),
@@ -157,7 +163,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const reply = await getPublic(parsed.spec_url, {
         headers: { Accept: "application/json, application/yaml, */*" },
         timeoutMs: SPEC_FETCH_TIMEOUT_MS,
-        maxBytes: MAX_SPEC_SIZE_BYTES,
+        maxBytes: MAX_SPEC_BYTES,
       });
       if (reply.status >= 300 && reply.status < 400) {
         return res.status(400).json({ error: "spec_url redirected — use the final URL of the spec directly." });
@@ -166,21 +172,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(400).json({ error: `Could not fetch spec: HTTP ${reply.status} from ${parsed.spec_url}` });
       }
       if (reply.tooLarge) {
-        return res.status(400).json({ error: `Spec exceeds ${MAX_SPEC_SIZE_BYTES / 1024 / 1024}MB size limit.` });
+        return res.status(400).json({ error: `Spec exceeds ${MAX_SPEC_BYTES / 1024 / 1024}MB size limit.` });
       }
 
-      // Try parsing as JSON first; YAML support would need a dependency
-      // this codebase doesn't carry, so we document JSON-only for now.
-      try {
-        specContent = JSON.parse(reply.text);
-      } catch {
-        return res.status(400).json({
-          error: "Could not parse spec as JSON. Paste the spec as JSON, or host a JSON version at the URL.",
-        });
-      }
+      const read = parseSpecText(reply.text);
+      if (!read.ok) return res.status(400).json({ error: read.error });
+      specContent = read.spec;
     } catch (err) {
       return res.status(400).json({ error: `Could not fetch spec: ${(err as Error).message}` });
     }
+  } else if ("spec_text" in parsed) {
+    const read = parseSpecText(parsed.spec_text);
+    if (!read.ok) return res.status(400).json({ error: read.error });
+    specContent = read.spec;
   } else {
     specContent = parsed.spec_content;
   }

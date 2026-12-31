@@ -1559,6 +1559,41 @@ After upgrading, run your test suite and re-scan to confirm the finding
 clears.`;
 }
 
+const REMOVE_PACKAGE: Record<DependencyEcosystemSlug, (pkg: string) => string> = {
+  npm: (p) => `npm uninstall ${p}`,
+  pip: (p) => `pip uninstall ${p}`,
+  composer: (p) => `composer remove ${p}`,
+  go: (p) => `go get ${p}@none && go mod tidy`,
+  maven: (p) => `# delete ${p} from pom.xml or build.gradle, then build again`,
+  ruby: (p) => `bundle remove ${p.split("@")[0]}`,
+  cargo: (p) => `cargo remove ${p}`,
+  nuget: (p) => `dotnet remove package ${p}`,
+};
+
+/**
+ * A package OSV.dev lists as malware. The fix is to take it out and clean up
+ * after it: a newer version isn't an answer by itself. `via`: what pulls it in,
+ * or null when the project declares it.
+ */
+export function maliciousPackageRemediation(packageName: string, ecosystem: DependencyEcosystemSlug, via: string[] | null): string {
+  const remove = via
+    ? `\`${packageName}\` isn't declared by your project directly${via.length ? `. It comes in through ${via.join(" > ")}` : ""}. Remove or replace the package that brings it in, then check your lockfile no longer lists \`${packageName}\`.`
+    : `Remove it, and check your lockfile no longer lists it:
+
+\`\`\`bash
+${REMOVE_PACKAGE[ecosystem](packageName)}
+\`\`\``;
+  return `**${packageName}** is listed as malware. Act on this today.
+
+1. Stop installing it. Pause builds and deployments that use this lockfile.
+2. ${remove}
+3. Work out where it was installed: developers' computers, build servers and live servers. Rebuild those from clean copies where you can.
+4. Change every password, key and token those computers could read, from a different computer: cloud keys, package registry tokens, Git access and anything in environment files.
+5. Read the record at https://osv.dev for what this package does and which versions are affected. If it's a well-known package that was taken over for a time, pin a version the record doesn't list.
+
+Then re-scan to confirm the finding clears.`;
+}
+
 /**
  * Typosquat/supply-chain risk (src/lib/scanners/typosquatRisk.ts) — the
  * fix is not "upgrade a version", it's "confirm whether this dependency
