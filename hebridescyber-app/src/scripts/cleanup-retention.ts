@@ -37,6 +37,7 @@ import { deleteExpiredIdempotencyKeys } from "../lib/idempotency";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { readSealCopy, sealAndCheckAuditLog } from "../lib/auditSeal";
 import { forPublicLog } from "../lib/publicLog";
+import { deleteOldNotices, NOTICE_RETENTION_DAYS } from "../lib/notices";
 
 export const SCAN_RESULTS_RETENTION_DAYS = 365;
 export const CONTACT_ENQUIRIES_RETENTION_DAYS = 365;
@@ -175,6 +176,15 @@ async function main() {
     hadError = true;
   } else {
     console.log(`[retention] deleted ${idempotency.deleted} expired api_idempotency_keys row(s).`);
+  }
+
+  // The notices list in the app (migration 188).
+  const notices = await deleteOldNotices(supabaseAdmin);
+  if (notices.error) {
+    console.error("[retention] notices cleanup failed:", notices.error);
+    hadError = true;
+  } else {
+    console.log(`[retention] deleted ${notices.deleted} notices row(s) older than ${NOTICE_RETENTION_DAYS} days.`);
   }
 
   const audit = await deleteOldAuditLogs(supabaseAdmin);

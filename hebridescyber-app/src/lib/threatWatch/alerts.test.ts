@@ -177,6 +177,19 @@ describe("runThreatAlerts", () => {
     expect(db.rows("threat_alerts")[0]).toMatchObject({ notified_at: at(1).toISOString(), channels_sent: ["slack", "email"] });
     // The opened webhook event was queued once, whatever the retries did.
     expect(db.rows("webhook_deliveries").map((d) => d.event_type)).toEqual(["threat.exposure.opened"]);
+    // Nor is it listed twice, though the email failed first time.
+    expect(db.rows("notices").map((n) => [n.person, n.kind, n.title, n.path])).toEqual([[OWNER, "threat-exposure", "Urgent: Exposed: NemesIIS (1 asset)", "/dashboard/threats/nemesiis"]]);
+  });
+
+  it("lists an urgent alert for team admins too, and a routine one for the owner only", async () => {
+    const extra = { teams: [{ id: "t", owner_id: OWNER }], team_members: [{ team_id: "t", user_id: "boss", role: "admin" }, { team_id: "t", user_id: "dev", role: "developer" }] };
+    const told = async (verdict: string) => {
+      const db = seed({ extra, exposures: [exposure("e1", "a1", verdict, "open")], events: [event("e1", "first_assessed", null, verdict), event("e1", "opened", null, "open")] });
+      await runThreatAlerts(db.client, { now: NOW, deps: stubDeps() });
+      return db.rows("notices").map((n) => n.person);
+    };
+    expect(await told("exposed")).toEqual([OWNER, "boss"]);
+    expect(await told("possibly_exposed")).toEqual([OWNER]);
   });
 
   it("gives up after too many failed attempts, and audits it", async () => {
@@ -229,6 +242,7 @@ describe("runThreatAlerts", () => {
     expect(subjects(deps.sendEmail)[1]).toBe("Still open: NemesIIS (1 asset)");
     expect(db.rows("threat_alerts")[0].escalated_second_at).toBe(at(150).toISOString());
     expect(db.rows("audit_logs").filter((a) => a.action === "threat_alert.escalated")).toHaveLength(2);
+    expect(db.rows("notices").map((n) => n.title)).toEqual(["Not picked up: NemesIIS (1 asset)", "Still open: NemesIIS (1 asset)"]);
   });
 
   it("doesn't escalate on Basic, or an assigned exposure before the second step", async () => {

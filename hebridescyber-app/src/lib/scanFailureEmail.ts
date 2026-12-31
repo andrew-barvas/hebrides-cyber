@@ -14,6 +14,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
 import { queueScanFailed } from "./scanEvents";
 import { MAX_AUTO_RETRIES, customerFailureText } from "./scanFailure";
+import { recordNotice } from "./notices";
 
 export type FailedJob = { id: string; owner: string; target_url: string; scan_id: string | null; failure_code: string | null; retry_count: number | null };
 
@@ -48,7 +49,9 @@ export async function notifyScanFailed(supabase: SupabaseClient, jobId: string, 
     const { data: user } = await supabase.from("users").select("email").eq("id", job.owner).maybeSingle();
     if (!user?.email) return false;
 
-    const result = await sendEmail({ to: user.email as string, ...buildScanFailedEmail(job, siteUrl) });
+    const message = buildScanFailedEmail(job, siteUrl);
+    await recordNotice(supabase, { owner: job.owner, kind: "scan-failed", title: message.subject, path: job.scan_id ? `/dashboard/scans/${job.scan_id}` : "/dashboard/scans" });
+    const result = await sendEmail({ to: user.email as string, ...message });
     if (result.ok) await supabase.from("scan_jobs").update({ failure_emailed_at: new Date().toISOString() }).eq("id", job.id);
     else console.error(`[scanFailureEmail] job ${job.id}: the email was not accepted`);
     return result.ok;

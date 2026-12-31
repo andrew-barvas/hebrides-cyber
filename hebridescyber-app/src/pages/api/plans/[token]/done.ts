@@ -12,6 +12,7 @@ import { escapeHtml, sendEmail } from "@/lib/email";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { parseBody } from "@/lib/validate";
 import { isPlanToken, loadPlanByToken, planUnavailable } from "@/lib/fixPlans";
+import { recordNotice } from "@/lib/notices";
 
 const PLAN_DONE_RATE_LIMIT = { max: 60, windowSeconds: 60 * 60 };
 
@@ -60,6 +61,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   await logAuditEvent(supabaseAdmin, { actorId: null, ownerId: loaded.plan.owner, action: body.done ? "fix_plan.item_marked_done" : "fix_plan.item_reopened", resourceType: "fix_plan", resourceId: loaded.plan.id, metadata: { checkId: body.checkId } });
 
   if (body.done && !item.client_done_at) {
+    await recordNotice(supabaseAdmin, { owner: loaded.plan.owner, kind: "plan-item-done", title: `An item in your fix plan for ${loaded.plan.target_host} was marked done`, path: "/dashboard/findings" });
     try {
       const { data: user } = await supabaseAdmin.from("users").select("email").eq("id", loaded.plan.owner).maybeSingle();
       const to = (user as { email?: string } | null)?.email;

@@ -115,10 +115,11 @@ const SERVICE_WRITE_ONLY = [
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check", "audit_log_explained", "trials", "trial_sites", "usage_monthly", "clients", "client_sites", "exploit_simulations", "api_idempotency_keys"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check", "audit_log_explained", "trials", "trial_sites", "usage_monthly", "clients", "client_sites", "exploit_simulations", "api_idempotency_keys", "notices"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
+  notices: { sql: "insert into notices (person, owner, kind, title) values ($1, $1, 'site-down', 'T')", param: A },
   audit_logs: { sql: "insert into audit_logs (actor, action) values ($1, 'x.y')", param: A },
   contact_enquiries: { sql: "insert into contact_enquiries (name, email, message) values ('n', 'e@x.test', $1::text)", param: "m" },
   uptime_integrations: { sql: "insert into uptime_integrations (owner, provider, api_key) values ($1, 'uptimerobot', 'k')", param: A },
@@ -243,6 +244,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     await q("insert into trials (owner, site, ends_on) values ($1, 'b.test', current_date)", [B]);
     await q("insert into usage_monthly (owner, month, kind, uses) values ($1, '2026-01-01', 'api_call', 1)", [B]);
     await q("insert into trial_sites (site_hash) values (repeat('c', 64))");
+    await q("insert into notices (person, owner, kind, title) values ($1, $1, 'site-down', 'T')", [A]);
     await q("insert into api_idempotency_keys (owner, route, key_hash, request_hash) values ($1, '/api/v1/scans', repeat('a', 64), repeat('a', 64))", [A]);
     await q("with c as (insert into clients (owner, name) values ($1, 'Bakery') returning id) insert into client_sites (owner, host, client_id) select $1, 'b.test', id from c", [B]);
     await q("insert into audit_log_seals (day, entries, digest, seal) values ('2026-01-01', 0, repeat('a', 64), repeat('b', 64))");

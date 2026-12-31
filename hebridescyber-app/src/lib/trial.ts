@@ -18,6 +18,7 @@ import { sendPlainEmail } from "./plainEmail";
 import { ownerDomain } from "./scanners/registrableDomain";
 import { startMonitoring } from "./startMonitoring";
 import { isVerificationCurrent } from "./verificationExpiry";
+import { recordNotice } from "./notices";
 
 const REMIND_DAYS_BEFORE = 3;
 /** How long a website is remembered after its trial starts, as /privacy says. start_trial() uses the same number. */
@@ -130,7 +131,10 @@ async function remind(db: SupabaseClient, trial: { owner: string; ends_on: strin
   const marked = await db.from("trials").update({ reminded_at: now.toISOString() }).eq("owner", trial.owner).is("reminded_at", null).select("owner");
   if (marked.error) throw new Error(marked.error.message);
   if ((marked.data ?? []).length === 0) return false;
-  if (await sendEndingEmail(email, trial.ends_on)) return true;
+  if (await sendEndingEmail(email, trial.ends_on)) {
+    await recordNotice(db, { owner: trial.owner, kind: "billing", title: `Your free trial ends on ${planEndDate(trial.ends_on)}`, path: "/account" });
+    return true;
+  }
   await db.from("trials").update({ reminded_at: null }).eq("owner", trial.owner);
   throw new Error("not sent");
 }

@@ -5,6 +5,7 @@
 // (repo_connections.link_reminder_sent_at, migration 080).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
+import { recordNotice } from "./notices";
 
 type Row = { id: string; owner: string; github_repo: string };
 export type ReminderResult = { sent: number; skipped: number; errors: string[] };
@@ -58,6 +59,7 @@ export async function sendRepoLinkReminders(supabaseAdmin: SupabaseClient, opts:
       const { error: markError } = await supabaseAdmin.from("repo_connections").update({ link_reminder_sent_at: now }).in("id", rows.map((r) => r.id));
       if (markError) throw new Error(`sent, but couldn't record it: ${markError.message}`);
       result.sent++;
+      await recordNotice(supabaseAdmin, { owner, kind: "repository", title: email.subject, path: "/dashboard/integrations#connect-repo" });
     } catch (err) {
       result.errors.push(`${owner}: ${(err as Error).message}`);
     }

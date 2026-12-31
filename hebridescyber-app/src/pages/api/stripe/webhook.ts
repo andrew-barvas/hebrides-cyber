@@ -10,6 +10,7 @@ import { billingPeriodOf, isBillingPeriod, planForPriceId, type BillingPeriod } 
 import { sendPaymentFailedEmail, startGrace } from "@/lib/paymentGrace";
 import { sendPlainEmail } from "@/lib/plainEmail";
 import { startMonitoring, type MonitoringResult } from "@/lib/startMonitoring";
+import { recordNotice } from "@/lib/notices";
 
 export const config = {
   api: { bodyParser: false },
@@ -289,6 +290,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         if (profile && !profile.onboarding_email_sent) {
           if (await sendWelcomeEmail(profile.email, plan, monitoring)) {
+            await recordNotice(supabaseAdmin, { owner, kind: "billing", title: `Your ${PLAN_LABELS[plan]} plan has started`, path: "/account" });
             await supabaseAdmin.from("users").update({ onboarding_email_sent: true }).eq("id", owner);
           }
         }
