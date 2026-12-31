@@ -372,7 +372,7 @@ part of `/threats` is automatic: every CVE CISA has added to its KEV list since
   `send-threat-search-emails.ts` after the sync). One email a day at most, each
   entry once. What is about to go out is recorded first and put back if the
   send fails. Near spellings are left out. On Pro and up each search can go to
-  Slack, Teams or webhooks instead (196, `threatSearchChannels.ts`), after each
+  Slack, Teams or webhooks instead (201, `threatSearchChannels.ts`), after each
   update of the list. If the channel or the plan goes, it is emailed again.
 - **Following without an account** (162): "Follow Cisco" on `/threats` takes an
   email address and the filters (`threatFollows.ts`, `/api/threat-follows`).
