@@ -14,7 +14,7 @@ The house rule is to wait until a release is 14 days old. "Waiting" means that r
 | cdncheck, dnsx, tlsx | 1.4.0, 1.3.1, 1.5.0 | Same | Current; now on the weekly check |
 | ssh-audit | 3.9.0 | 4.0.0 (2026-12-25) | Waiting; now on the weekly check |
 | Opengrep | **2.2.0** (was 2.1.0) | 2.2.0 (2026-12-16) | Updated in this change |
-| ZAP | Image from 2026-10-27 | 2.17.1 (2026-11-29) | **Update due**, needs its real-binary test |
+| ZAP | **2.17.1** (was an image from 2026-10-27) | 2.17.1 (2026-11-29) | Updated after this audit; image built 2026-12-30 |
 | testssl.sh | 3.2.5 | 3.2.5 | Current |
 | Trivy, Gitleaks, ffuf | 0.77.0, 8.30.1, 2.3.0 | Same | Current |
 | zizmor | 1.33.1 | 1.34.0 (2026-12-29) | Waiting |

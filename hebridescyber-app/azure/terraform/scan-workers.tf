@@ -343,7 +343,7 @@ resource "azurerm_container_app_job" "scan_worker" {
     # the execution complete.
     container {
       name    = "zap"
-      image   = "ghcr.io/zaproxy/zaproxy@sha256:030d3df57735dacbb83464854758e674dd9ad01d79d12a129a8e58b1fd384238"
+      image   = "ghcr.io/zaproxy/zaproxy@sha256:fe2488fefce791fb4cb8588a19b0a3b055f50c66fb6fb729e0f91e3a2c9d88d8"
       cpu     = 1.5
       memory  = "3Gi"
       command = ["/bin/sh", "-c"]
