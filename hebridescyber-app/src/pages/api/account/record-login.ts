@@ -26,6 +26,7 @@ import { checkRateLimit } from "@/lib/rateLimit";
 import { parseBody } from "@/lib/validate";
 import { logAuditEvent } from "@/lib/audit";
 import { recordLogin, playwrightLoginRun } from "@/lib/scanners/loginRecorder";
+import { NO_SIGN_IN } from "@/lib/scanners/siteLogin";
 import { ENCRYPTION_NOT_CONFIGURED_MESSAGE, isCredentialEncryptionConfigured, revealSecrets, sealSecrets } from "@/lib/credentialEncryption";
 import { isDomainVerified, validateNoSsrf } from "@/lib/ownership";
 import { isValidTotpSecret, normaliseTotpSecret } from "@/lib/totp";
@@ -138,7 +139,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const { error } = await supabaseAdmin.from("target_auth_credentials").upsert(
     sealSecrets(
-      { owner: caller.ownerId, monitored_target_id: monitoredTargetId, auth_type: "cookie", cookie_value: result.cookieValue, basic_username: null, basic_password: null, totp_secret: totpSecret ?? null },
+      { ...NO_SIGN_IN, owner: caller.ownerId, monitored_target_id: monitoredTargetId, auth_type: "cookie" as const, cookie_value: result.cookieValue, totp_secret: totpSecret ?? null },
       ["cookie_value", "totp_secret"]
     ),
     { onConflict: "monitored_target_id" }

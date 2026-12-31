@@ -1,7 +1,7 @@
 // runExtendedTools: how each extended tool's raw result becomes findings, and
 // what a tool that throws, is disabled, or has nothing to check leaves in
 // `extended`. Every tool module is mocked; `replies` holds what each returns.
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // These cover what runs with active testing on; activeTesting.test.ts covers it off.
 const activeTesting = vi.hoisted(() => ({ on: true }));
@@ -47,6 +47,7 @@ vi.mock("../worker/tools/sast", () => ({ runSast: tool("sast") }));
 vi.mock("../worker/tools/workflowSecurity", () => ({ runWorkflowSecurity: tool("workflowSecurity") }));
 vi.mock("../worker/tools/scorecard", () => ({ runScorecard: tool("scorecard") }));
 vi.mock("./scanners/authenticatedCheck", async (orig) => ({ ...(await orig<typeof import("./scanners/authenticatedCheck")>()), checkAuthenticated: tool("authCheck") }));
+vi.mock("./scanners/apiSignedIn", () => ({ checkApiSignedIn: tool("apiSignedIn") }));
 vi.mock("../worker/tools/whatwaf", () => ({ runWhatWaf: tool("whatwaf") }));
 vi.mock("../worker/tools/wpscan", () => ({ runWpScanCli: tool("wpscan") }));
 vi.mock("../worker/tools/cmsmap", () => ({ runCmsMap: tool("cmsmap") }));
@@ -298,9 +299,45 @@ describe("runExtendedTools: every tool completed", () => {
   });
 });
 
+describe("runExtendedTools: signing in", () => {
+  const tools = { ...allTools(false), authCheck: true, apiSignedIn: true };
+  const oauth = { type: "oauth2" as const, tokenUrl: "https://login.example/token", clientId: "c", clientSecret: "s", scope: null, audience: null, clientAuth: "basic" as const };
+  const run = (login: Parameters<typeof runExtendedTools>[2]) => runExtendedTools(TARGET, null, login, [], tools, DB, "owner-1");
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("asks for one token and gives it to both signed-in checks", async () => {
+    const token = vi.fn(async () => new Response(JSON.stringify({ access_token: "at" })));
+    vi.stubGlobal("fetch", token);
+    replies.apiSignedIn = { status: "error", note: "lost", findings: [f("api-signed-in.shared-cache:/me")] };
+    replies.authCheck = { status: "not_applicable", note: "x" };
+    const { findings } = await run(oauth);
+    const credential = { type: "header", name: "Authorization", value: "Bearer at" };
+    expect(token).toHaveBeenCalledTimes(1);
+    expect(calls.authCheck[0]).toEqual([TARGET, credential]);
+    expect(calls.apiSignedIn[0]).toEqual([TARGET, credential, DB, "owner-1"]);
+    // Seen before the sign-in was lost, so still reported.
+    expect(ids(findings)).toEqual(["api-signed-in.shared-cache:/me"]);
+  });
+
+  it("is an error in both, without going near the site, when it can't sign in", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "invalid_client" }), { status: 401 })));
+    const { extended } = await run(oauth);
+    const failed = { status: "error", note: expect.stringMatching(/couldn't sign in/) };
+    expect(extended).toMatchObject({ authCheck: failed, apiSignedIn: failed });
+    expect(calls.authCheck ?? calls.apiSignedIn).toBeUndefined();
+  });
+
+  it("doesn't read an API signed in when no sign-in is saved", async () => {
+    replies.authCheck = { status: "not_applicable", note: "x" };
+    const { extended } = await run(null);
+    expect(extended).toMatchObject({ apiSignedIn: { status: "not_applicable" } });
+    expect(calls.apiSignedIn).toBeUndefined();
+  });
+});
+
 describe("runExtendedTools: failures and gating", () => {
   it("records a tool that throws as an error, never as a clean result", async () => {
-    for (const name of ["nuclei", "zap", "sqlmap", "commix", "dalfox", "nmap", "networkExposure", "subdomains", "deepTls", "secretScan", "dependencyManifest", "dockerBaseImage", "trivyImage", "trivyConfig", "sast", "workflowSecurity", "scorecard", "authCheck", "whatwaf", "wpscan", "cmsmap", "photon", "gospider", "zapAjaxSpider", "kiterunner", "arjun", "sessionCheck", "jwtAnalysis", "strix", "cairn", "apiSpecInjection", "badsecrets", "katana"]) {
+    for (const name of ["nuclei", "zap", "sqlmap", "commix", "dalfox", "nmap", "networkExposure", "subdomains", "deepTls", "secretScan", "dependencyManifest", "dockerBaseImage", "trivyImage", "trivyConfig", "sast", "workflowSecurity", "scorecard", "authCheck", "whatwaf", "wpscan", "cmsmap", "photon", "gospider", "zapAjaxSpider", "kiterunner", "arjun", "sessionCheck", "jwtAnalysis", "strix", "cairn", "apiSpecInjection", "apiSignedIn", "badsecrets", "katana"]) {
       replies[name] = new Error(`${name} crashed`);
     }
     replies.httpx = { status: "completed", results: [] };
