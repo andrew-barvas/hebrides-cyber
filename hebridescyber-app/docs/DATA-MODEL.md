@@ -150,23 +150,23 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.4, §3.5, §5.5, §6.3. Written
 
 All cascade from `threat_exposures`.
 
-## Threat Watch deadline reminders and notes (migrations 193, 194)
+## Threat Watch deadline reminders and notes (migrations 194, 195)
 
 Written by the service role only.
 
 | Table | What | Access |
 |---|---|---|
-| `threat_exposures` (193, extended) | Which fix deadline, and which end of an accepted risk, the account has been told about, so each date is told once per stage | Unchanged |
+| `threat_exposures` (194, extended) | Which fix deadline, and which end of an accepted risk, the account has been told about, so each date is told once per stage | Unchanged |
 | `threat_exposure_notes` | What people wrote about one exposure: author, words (2,000 characters at most), when. Its author can delete it. Goes with the exposure | The account and its team read. No client writes |
 
-## Exploit: findings, pauses and retests (migrations 192, 195, 196)
+## Exploit: findings, pauses and retests (migrations 193, 196, 197)
 
 | Table | What | Access |
 |---|---|---|
-| `engagement_findings` (192, extended) | `cve_ids`: the CVEs a finding is about. The key that joins it to Threat Watch, with the host | Unchanged |
-| `engagements` (195, extended) | `customer_paused_at`, `team_paused_at` and a reason for each. While either is set, nothing may be tested | Unchanged |
-| `engagement_retests` (196, extended) | `planned_for`: when we plan to test again, never after the customer's permission ends | Unchanged |
-| `engagement_retest_items`, `engagement_report_items` (196, extended) | Two more results: `partly_fixed` and `could_not_retest`. Only `fixed` counts as fixed. `prior_status` and `prior_at` on a retest's item keep what stood before it, for when it couldn't look | Unchanged |
+| `engagement_findings` (193, extended) | `cve_ids`: the CVEs a finding is about. The key that joins it to Threat Watch, with the host | Unchanged |
+| `engagements` (196, extended) | `customer_paused_at`, `team_paused_at` and a reason for each. While either is set, nothing may be tested | Unchanged |
+| `engagement_retests` (197, extended) | `planned_for`: when we plan to test again, never after the customer's permission ends | Unchanged |
+| `engagement_retest_items`, `engagement_report_items` (197, extended) | Two more results: `partly_fixed` and `could_not_retest`. Only `fixed` counts as fixed. `prior_status` and `prior_at` on a retest's item keep what stood before it, for when it couldn't look | Unchanged |
 
 ## Threat Watch views, tags and mitigations (migration 101)
 

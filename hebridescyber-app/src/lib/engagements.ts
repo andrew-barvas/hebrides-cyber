@@ -48,7 +48,7 @@ export type EngagementRow = {
   roe_signed_by_name: string | null;
   roe_signed_by_role: string | null;
   expires_at: string | null;
-  /** Migration 195. While either date is set, nothing may be tested (engagementPause.ts). */
+  /** Migration 196. While either date is set, nothing may be tested (engagementPause.ts). */
   customer_paused_at: string | null;
   customer_pause_reason: string | null;
   team_paused_at: string | null;

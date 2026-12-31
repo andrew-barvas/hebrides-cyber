@@ -1,4 +1,4 @@
-// Is a test paused, by whom and why (migration 195)? Pure, and safe in a page.
+// Is a test paused, by whom and why (migration 196)? Pure, and safe in a page.
 import type { EngagementState } from "./exploitability/types";
 
 export type PauseColumns = { customer_paused_at?: string | null; customer_pause_reason?: string | null; team_paused_at?: string | null; team_pause_reason?: string | null };

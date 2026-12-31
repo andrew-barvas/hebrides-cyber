@@ -379,7 +379,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   if (!shots.ok) throw new Error(shots.error.message);
   if (!scopeChanges.ok) throw new Error(scopeChanges.error.message);
   // Oldest first, so the newest retest of a finding is the one that stands.
-  // One that couldn't look never replaces what an earlier one saw, as in the result itself (196).
+  // One that couldn't look never replaces what an earlier one saw, as in the result itself (197).
   const notes = new Map<string, { note: string; looked: boolean }>();
   for (const t of [...retests.data].reverse()) {
     if (t.status !== "done") continue;

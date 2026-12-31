@@ -1,5 +1,5 @@
 // The parts of a finding an analyst writes, and their limits, which match the
-// checks in migrations 111, 159 and 192.
+// checks in migrations 111, 159 and 193.
 import { z } from "zod";
 import { scoreCvss } from "./cvss";
 import { MAX_FINDING_CVES } from "./cveIds";

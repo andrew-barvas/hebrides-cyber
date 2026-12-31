@@ -53,7 +53,8 @@ function as(who: string, admin = who === ADMIN) {
 async function call(method: "POST" | "DELETE" | "GET", body?: object, query: Record<string, string> = {}) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, query: { id: ID, ...query }, body: body as Record<string, unknown> });
   await handler(req, res);
-  return { status: res._getStatusCode(), body: res._getJSONData() };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return { status: res._getStatusCode(), body: res._getJSONData() as any };
 }
 
 describe("pausing", () => {

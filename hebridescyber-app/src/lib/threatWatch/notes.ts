@@ -1,5 +1,5 @@
 // Notes on one exposure: what somebody found while looking into it (migration
-// 194). A note never touches the status, the deadline, the verdict or the
+// 195). A note never touches the status, the deadline, the verdict or the
 // priority. Plain text, shown as text. Only its author can delete it.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";

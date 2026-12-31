@@ -1,4 +1,4 @@
--- Migration 196: two more answers to "is it fixed?", and a date for a retest.
+-- Migration 197: two more answers to "is it fixed?", and a date for a retest.
 --
 --   partly_fixed      better than it was, but the flaw is still there
 --   could_not_retest  nobody could look: the system was down, or the way in had

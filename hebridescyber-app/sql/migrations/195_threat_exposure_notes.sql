@@ -1,4 +1,4 @@
--- Migration 194: notes on a threat, for one asset (Threat Watch's fix tracker).
+-- Migration 195: notes on a threat, for one asset (Threat Watch's fix tracker).
 --
 -- Somewhere to say what was found while looking into it, without changing the
 -- status or claiming a control is in place. Same rules as finding_comments (091):
@@ -27,5 +27,11 @@ drop policy if exists "Account and team can view threat notes" on public.threat_
 create policy "Account and team can view threat notes"
   on public.threat_exposure_notes for select to authenticated
   using (public.caller_can_view_owner(owner));
+
+drop policy if exists "Two-step sign-in must be complete" on public.threat_exposure_notes;
+create policy "Two-step sign-in must be complete"
+  on public.threat_exposure_notes as restrictive for all to authenticated
+  using ((select public.session_meets_two_factor()))
+  with check ((select public.session_meets_two_factor()));
 
 -- No insert, update or delete policy: writes are service-role only.
