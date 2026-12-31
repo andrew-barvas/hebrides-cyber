@@ -999,9 +999,13 @@ columns: [{ id, label, total, cards }] }`, with column ids `open`,
 `in_progress`, `mitigated`, `awaiting_validation`, `closed` and `resolved`,
 and at most 100 cards per column (`total` counts them all).
 
+### `GET /api/account/ce-devices`
+
+What your own devices report about your Cyber Essentials answers. Logged-in session only, Pro and up. `{ "evidence": null }` when no device has been added, otherwise `{ "evidence": { "total", "reporting", "asOf", "checks", "administrators" } }`. `checks` is keyed by self-assessment question, with `ok`, `problem` and `unknown` counts and the names of up to five devices with the problem. A device that hasn't reported for seven days, or whose token has lapsed, counts as `unknown`. `500`, never an empty answer, when the devices can't be read.
+
 ### `GET /api/account/evidence-pack`
 
-Pro and above; session or API key. A PDF (`security-evidence-pack-<date>.pdf`) for a Cyber Essentials application, an insurance proposal or a supplier questionnaire: the sites checked, common insurance questions (MFA on email, SPF/DKIM/DMARC, exposed remote access, patching, encryption, breached accounts, anti-malware, admin rights, backups, training, incident response) each answered as *Evidenced*, *Gap found*, *Self-declared* (your Cyber Essentials self-assessment) or *Your records*, Cyber Essentials readiness per control, and what to fix first. With no scan behind an answer, it is never marked *Evidenced*. Rate-limited; `?format=html` returns the same content as HTML. `403` below Pro.
+Pro and above; session or API key. A PDF (`security-evidence-pack-<date>.pdf`) for a Cyber Essentials application, an insurance proposal or a supplier questionnaire: the sites checked, common insurance questions (MFA on email, SPF/DKIM/DMARC, exposed remote access, patching, encryption, breached accounts, anti-malware, admin rights, backups, training, incident response) each answered as *Evidenced*, *Gap found*, *Self-declared* (your Cyber Essentials self-assessment) or *Your records*, Cyber Essentials readiness per control, and what to fix first. With no check behind an answer, it is never marked *Evidenced*. What devices with our agent report is used for anti-malware, patching and the Cyber Essentials answers: a device that contradicts a "Yes" makes it a gap, and the pack says how many devices, never which. Rate-limited; `?format=html` returns the same content as HTML. `403` below Pro.
 
 ### `GET /api/portfolio-report`
 

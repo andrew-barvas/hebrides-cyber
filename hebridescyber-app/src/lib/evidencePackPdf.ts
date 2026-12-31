@@ -14,7 +14,8 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { colour, toWinAnsi } from "./pdfText";
 import {
-  EVIDENCE_PACK_FOOTER,
+  conflictNote,
+  evidencePackFooter,
   SOURCE_COLOUR,
   SOURCE_LABEL,
   STATUS_COLOUR,
@@ -183,7 +184,7 @@ export async function renderEvidencePackPdf(pack: EvidencePack): Promise<Uint8Ar
   w.text(`${pack.ce.answered} of ${pack.ce.total_questions} self-assessment questions answered. ${pack.ce.recommendation}`, { ...muted, after: 8 });
   for (const c of pack.ce.controls) {
     w.text(`${c.control}: ${STATUS_LABEL[c.status] ?? c.status}`, { font: fonts.bold, size: 11, colour: STATUS_COLOUR[c.status] ?? REPORT_TEXT, after: 3 }, 30);
-    for (const q of c.questions) bullet(`${q.prompt} — ${declaredLabel(q.answer)}`, body);
+    for (const q of c.questions) bullet(`${q.prompt} — ${declaredLabel(q.answer)}${q.conflict ? ` ${conflictNote(q.conflict)}` : ""}`, body);
     if (c.gaps.length) w.text(`To address: ${c.gaps.slice(0, 5).join("; ")}`, { ...muted, indent: 12 });
     w.space(8);
   }
@@ -215,7 +216,7 @@ export async function renderEvidencePackPdf(pack: EvidencePack): Promise<Uint8Ar
 
   w.space(16);
   w.rule(0.75, RULE, 6);
-  w.text(EVIDENCE_PACK_FOOTER, { ...muted, size: 8.5 });
+  w.text(evidencePackFooter(pack), { ...muted, size: 8.5 });
 
   // Page numbers, now the count is known.
   w.pages.forEach((page, i) => {

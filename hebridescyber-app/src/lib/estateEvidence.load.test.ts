@@ -16,7 +16,7 @@ function client(tables: Record<string, R>) {
       const r = tables[t] ?? { data: [], error: null };
       let past = false; // the page after the last row is empty
       const q: Record<string, unknown> = {
-        select: () => q, eq: () => q, neq: () => q, order: () => q, limit: () => q,
+        select: () => q, eq: () => q, is: () => q, neq: () => q, order: () => q, limit: () => q,
         gt: () => ((past = true), q),
         maybeSingle: async () => r,
         then: (res: (v: unknown) => void) => res(past ? { data: [], error: null } : r),
