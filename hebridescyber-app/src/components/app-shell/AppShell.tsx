@@ -31,6 +31,7 @@ import TermsPrompt from "@/components/TermsPrompt";
 import { AppMobileNav, AppSidebar } from "./AppNav";
 import { EngagementBanner, showTestingLink, useEngagements } from "./EngagementBanner";
 import IdleCover from "./IdleCover";
+import { useUnreadNotices } from "./useUnreadNotices";
 
 export type AppSession = {
   userId: string;
@@ -55,6 +56,8 @@ export type AppSession = {
   refreshSubscription: () => Promise<void>;
   /** Agencies whose clients this person can open as part of the team. Undefined until read. */
   clientTeams?: Account[];
+  /** Asks again how many notices are unread, after some were read. */
+  refreshNotices?: () => void;
 };
 
 const AppSessionContext = createContext<AppSession | null>(null);
@@ -162,6 +165,8 @@ export default function AppShell({ children, threatWatch = false }: { children: 
   const teams = useTeamAccountsOnceRead(accessToken ?? null);
   const clientTeams = useMemo(() => teams?.filter((t) => t.clients), [teams]);
 
+  const { unread, refreshNotices } = useUnreadNotices(identity?.accessToken, pathname);
+
   const value = useMemo<AppSession | null>(() => {
     if (!identity || !sub) return null;
     return {
@@ -170,8 +175,9 @@ export default function AppShell({ children, threatWatch = false }: { children: 
       plan: effectivePlan(sub.billingPlan, sub.planStatus),
       refreshSubscription,
       clientTeams,
+      refreshNotices,
     };
-  }, [identity, sub, refreshSubscription, clientTeams]);
+  }, [identity, sub, refreshSubscription, clientTeams, refreshNotices]);
 
   const engagements = useEngagements(identity?.accessToken, pathname);
   const testing = showTestingLink(engagements);
@@ -182,9 +188,9 @@ export default function AppShell({ children, threatWatch = false }: { children: 
     <div className="relative bg-cyberbg text-cybertext print:bg-white">
       <div className="bg-grid pointer-events-none absolute inset-0 opacity-20 print:hidden" aria-hidden="true" />
       <div className="relative mx-auto flex max-w-6xl gap-8 px-4 py-6 sm:px-6 lg:py-10 print:block print:max-w-none print:p-0">
-        <AppSidebar summary={summary} threatWatch={threatWatch} testing={testing} teamClients={Boolean(clientTeams?.length)} className="hidden lg:block print:hidden" />
+        <AppSidebar summary={summary} unread={unread} threatWatch={threatWatch} testing={testing} teamClients={Boolean(clientTeams?.length)} className="hidden lg:block print:hidden" />
         <div className="min-w-0 flex-1">
-          <AppMobileNav summary={summary} threatWatch={threatWatch} testing={testing} teamClients={Boolean(clientTeams?.length)} className="mb-6 lg:hidden print:hidden" />
+          <AppMobileNav summary={summary} unread={unread} threatWatch={threatWatch} testing={testing} teamClients={Boolean(clientTeams?.length)} className="mb-6 lg:hidden print:hidden" />
           <EngagementBanner engagements={engagements} pathname={pathname} />
           {status === "loading" && <ShellLoading />}
           {(status === "signed-out" || status === "too-old") && (

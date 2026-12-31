@@ -91,6 +91,10 @@ const SCREENS: Screen[] = [
   { name: "SLAs", path: "/dashboard/sla", ready: (p) => p.getByText("Exposed .env file").first(), api: { "GET /api/account/sla": { json: sla } } },
   { name: "Cyber Essentials", path: "/dashboard/cyber-essentials", ready: (p) => p.getByRole("button", { name: "Download evidence pack" }) },
   { name: "Integrations", path: "/dashboard/integrations", ready: (p) => p.getByRole("button", { name: "Save preferences" }), api: { "GET /api/account/notification-prefs": { json: { notify_email: true, notify_score_threshold: null, notify_severity_min: null, notify_weekly_fix: true, alerts_off: [] } } } },
+  { name: "Notices", path: "/dashboard/notices", ready: (p) => p.getByText("Assigned to you").first(), api: { "GET /api/notices": { json: { unread: 1, more: true, as_of: "2026-12-24T09:00:00Z", notices: [
+    { id: "1", kind: "threat-exposure", title: "Urgent: Exposed: Remote-access-gateway-authentication-bypass (12 assets)", path: "/dashboard/threats/x", created_at: "2026-12-24T09:00:00Z", read: false, account: EMAIL },
+    { id: "2", kind: "test-finding-assigned", title: "Assigned to you: Expired certificate on a-very-long-subdomain-name.example-holdings-group.co.uk", path: null, created_at: "2026-12-23T09:00:00Z", read: true, account: null },
+  ] } } } },
   { name: "Alerts", path: "/dashboard/alerts", ready: (p) => p.getByText("Monthly score digest") },
   { name: "Help", path: "/dashboard/help", ready: (p) => p.getByLabel("What do you need help with?") },
   { name: "Account", path: "/account", ready: (p) => p.getByText("3 h 20 min"), api: { "GET /api/account/usage": { json: { sites: { count: 2, allowed: 3 }, devices: 12, months: [{ month: "2026-12", scans: 1204, scanSeconds: 12000, apiCalls: 12345, aiCalls: 3 }, { month: "2026-11", scans: 30, scanSeconds: 60, apiCalls: null, aiCalls: null }], callsCountedFrom: "2026-12-28T09:00:00Z" } } } },

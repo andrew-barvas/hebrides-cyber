@@ -307,6 +307,7 @@ const ID_ELSEWHERE: Case[] = [
   send("team/invites/index", "DELETE", (i) => ({ team_id: i.team, id: i.invite })),
   send("team/members", "DELETE", (i) => ({ team_id: i.team, user_id: CARL })),
   send("account/push", "DELETE", (i) => ({ id: i.pushDevice })),
+  send("notices", "POST", (i) => ({ ids: [i.notice] }), { silent: true }),
   send("account/api-spec", "DELETE", (i) => ({ id: i.spec }), { silent: true }),
   send("account/cloud-systems", "POST", (i) => ({ id: i.cloud })),
   send("account/cloud-credentials", "DELETE", (i) => ({ id: i.cloud })),
@@ -419,6 +420,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     ids.client = await seed("clients", { owner, name: "Ann's client" });
     await seed("client_sites", { owner, host: HOST, client_id: ids.client });
     ids.pushDevice = await seed("push_devices", { owner, session_id: owner, endpoint: "https://fcm.googleapis.com/ann", p256dh: "k", auth: "a" });
+    ids.notice = await seed("notices", { person: owner, owner, kind: "site-down", title: `${HOST} is down` });
     ids.search = await seed("threat_searches", { owner, query: "?q=exchange" });
     ids.view = await seed("saved_views", { owner, created_by: ANN, name: "Ann's view", scope: "threat_exposures", sort: "priority" });
     ids.findingView = await seed("saved_views", { owner, created_by: ANN, name: "Ann's findings", scope: "findings", sort: "severity" });

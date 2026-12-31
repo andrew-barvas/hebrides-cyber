@@ -17,6 +17,7 @@ import { readForSure } from "./saveForSure";
 import { sendEmail, escapeHtml } from "./email";
 import type { ScanReport } from "./scanReport";
 import { forPublicLog } from "./publicLog";
+import { recordNotice } from "./notices";
 
 const ALERTABLE_SEVERITIES = new Set(["critical", "high"]);
 
@@ -85,6 +86,7 @@ export async function sendCriticalAlertEmail(
       dashboardLink,
     });
 
+    await recordNotice(supabaseAdmin, { owner: ownerId, kind: "urgent-finding", title: subject, path: `/dashboard/scans/${report.scan_id}` });
     const result = await sendEmail({ to: toEmail, subject, html });
     if (!result.ok) {
       console.error(`[scanAlerts] critical alert email failed for scan ${report.scan_id}:`, forPublicLog(result.error));

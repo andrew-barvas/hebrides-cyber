@@ -71,6 +71,10 @@ export default function AlertsPage() {
         <Link href={SETTINGS} className="text-neon hover:underline">
           Integrations
         </Link>
+        . Alerts we&apos;ve sent you are kept for 90 days in{" "}
+        <Link href="/dashboard/notices" className="text-neon hover:underline">
+          Notices
+        </Link>
         .
       </p>
       {failed && (

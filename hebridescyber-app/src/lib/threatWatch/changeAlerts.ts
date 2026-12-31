@@ -18,9 +18,10 @@ import { loadEligibleOwners } from "../emergingThreatAlerts";
 import { escapeHtml } from "../email";
 import { FEED_LABELS, type AdvisoryFeed } from "./advisoryFacts";
 import { peopleChannels } from "./alertRouting";
-import { accessFor, loadOwnerSettings, loadThreatMeta, MAX_SEND_ATTEMPTS, realDeps, recipientsFor, releaseLease, selectIn, settingsFor, takeLease, threatLink, UNSENT_MAX_DAYS, type AlertDeps, type ThreatMeta } from "./alerts";
+import { accessFor, loadOwnerSettings, loadThreatMeta, MAX_SEND_ATTEMPTS, realDeps, emailsOf, recipientIds, releaseLease, selectIn, settingsFor, takeLease, threatLink, threatPath, UNSENT_MAX_DAYS, type AlertDeps, type ThreatMeta } from "./alerts";
 import { readThreatSwitches, threatWatchEnabled } from "./config";
 import { SETTLED_STATUSES, type ExposureStatus } from "./transitions";
+import { recordNotice } from "../notices";
 
 export type ChangeKind = "ransomware" | "exploited" | "exploit_public" | "likelihood" | "fix_advice";
 export type ThreatChange = { id: string; threat_id: string; cve_id: string; kind: ChangeKind; from_score: number | string | null; to_score: number | string | null; source: string | null; created_at: string };
@@ -145,7 +146,8 @@ export async function runChangeAlerts(supabase: SupabaseClient, opts: { now?: Da
         return !error;
       };
       try {
-        const emails = s.changeAlerts ? await recipientsFor(supabase, g.owner, false, access.chat ? s.extraRecipients : []) : [];
+        const people = s.changeAlerts ? await recipientIds(supabase, g.owner, false, access.chat ? s.extraRecipients : []) : [];
+        const emails = people.length > 0 ? await emailsOf(supabase, people) : [];
         const needed = s.changeAlerts ? peopleChannels(route, s.routing, access, { email: emails.length > 0, slack: Boolean(owner.slackWebhookUrl), teams: Boolean(owner.teamsWebhookUrl), webhooks: true, siem: true }) : [];
         if (needed.length === 0) {
           // Switched off, or nowhere to send: settled now, so switching it on later doesn't send old news.
@@ -153,6 +155,9 @@ export async function runChangeAlerts(supabase: SupabaseClient, opts: { now?: Da
           continue;
         }
         const sent = new Map(g.changes.map((c) => [c.id, new Set(ledger.get(`${c.id}|${g.owner}`)?.channels_sent ?? [])]));
+        // Once, on the first try: a retry is for a channel that failed.
+        const firstTry = g.changes.filter((c) => !ledger.has(`${c.id}|${g.owner}`));
+        if (firstTry.length > 0) await recordNotice(supabase, { owner: g.owner, people, kind: "threat-change", title: changeTitle(g.threat, firstTry), path: threatPath(g.threat.slug) });
         const failures: string[] = [];
         for (const channel of needed) {
           const lacking = g.changes.filter((c) => !sent.get(c.id)!.has(channel));
