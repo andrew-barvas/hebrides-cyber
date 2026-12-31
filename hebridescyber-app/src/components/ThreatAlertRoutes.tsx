@@ -16,6 +16,7 @@ type Settings = {
   escalate_first_hours: number;
   escalate_second_hours: number;
   change_alerts: boolean;
+  email_responsible: boolean;
   team: Array<{ user_id: string; email: string | null; role: string }>;
   plan: PlanChannels;
 };
@@ -43,6 +44,7 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
   const [first, setFirst] = useState(24);
   const [second, setSecond] = useState(168);
   const [changeAlerts, setChangeAlerts] = useState(true);
+  const [responsible, setResponsible] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,6 +56,7 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
     setFirst(s.escalate_first_hours);
     setSecond(s.escalate_second_hours);
     setChangeAlerts(s.change_alerts);
+    setResponsible(s.email_responsible);
   };
 
   const load = useCallback(async () => {
@@ -84,7 +87,7 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
       const res = await fetch("/api/threats/alert-routes", {
         method: "PUT",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ channels: draft, extra_recipients: extra, escalate_first_hours: first, escalate_second_hours: second, change_alerts: changeAlerts }),
+        body: JSON.stringify({ channels: draft, extra_recipients: extra, escalate_first_hours: first, escalate_second_hours: second, change_alerts: changeAlerts, email_responsible: responsible }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not save alert routes");
@@ -205,6 +208,16 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
                 ))}
               </div>
             </fieldset>
+          )}
+
+          {settings.team.length > 0 && settings.plan.chat && (
+            <label className="flex min-h-11 items-start gap-2 text-xs text-cybertext max-md:text-sm">
+              <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-neon sm:size-4" checked={responsible} onChange={(e) => setResponsible(e.target.checked)} />
+              <span>
+                Also email the person responsible for the asset
+                <span className="block text-cybermuted">The team member set as its owner in the asset register. They hear about their own assets only, for alerts with Email ticked above. Devices aren&apos;t included, because only you can see those.</span>
+              </span>
+            </label>
           )}
 
           {settings.plan.escalation && (

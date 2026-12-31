@@ -1,8 +1,8 @@
 // /api/threats/alert-routes — the account's Threat Watch alert routing
 // (docs/THREAT-WATCH.md §8.2, §8.4, §6.2: account owner only).
 //   GET → { routing, defaults, extra_recipients, escalate_first_hours,
-//           escalate_second_hours, change_alerts, team, plan }
-//   PUT { channels?, extra_recipients?, escalate_first_hours?, escalate_second_hours?, change_alerts? }
+//           escalate_second_hours, change_alerts, email_responsible, team, plan }
+//   PUT { channels?, extra_recipients?, escalate_first_hours?, escalate_second_hours?, change_alerts?, email_responsible? }
 // No row means the defaults. A channel the plan doesn't include is shown but
 // never sent (§14). Session only; every paid plan.
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -25,10 +25,11 @@ const putSchema = z
     escalate_first_hours: z.number().int().min(1).max(720).optional(),
     escalate_second_hours: z.number().int().min(2).max(2160).optional(),
     change_alerts: z.boolean().optional(),
+    email_responsible: z.boolean().optional(),
   })
   .strict();
 
-type RouteRow = { channels: unknown; extra_recipients: string[] | null; escalate_first_hours: number; escalate_second_hours: number; change_alerts: boolean };
+type RouteRow = { channels: unknown; extra_recipients: string[] | null; escalate_first_hours: number; escalate_second_hours: number; change_alerts: boolean; email_responsible: boolean };
 
 async function teamOf(ownerId: string): Promise<Array<{ user_id: string; email: string | null; role: string }> | null> {
   const { data: team, error } = await supabaseAdmin.from("teams").select("id").eq("owner_id", ownerId).maybeSingle();
@@ -65,7 +66,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "PUT") {
     const body = parseBody(putSchema, req.body, res);
     if (!body) return;
-    const { data: current, error: readError } = await supabaseAdmin.from("threat_alert_routes").select("channels, extra_recipients, escalate_first_hours, escalate_second_hours, change_alerts").eq("owner", ownerId).maybeSingle();
+    const { data: current, error: readError } = await supabaseAdmin.from("threat_alert_routes").select("channels, extra_recipients, escalate_first_hours, escalate_second_hours, change_alerts, email_responsible").eq("owner", ownerId).maybeSingle();
     if (readError) {
       if (isMissingSchemaError(readError)) return res.status(503).json({ error: "Alert routes aren't available yet." });
       return respondInternalError(res, ROUTE, readError);
@@ -83,8 +84,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const channels = body.channels ?? routingOverridesSchema.safeParse(row?.channels ?? {}).data ?? {};
     const changeAlerts = body.change_alerts ?? row?.change_alerts ?? true;
+    const emailResponsible = body.email_responsible ?? row?.email_responsible ?? false;
     const { error } = await supabaseAdmin.from("threat_alert_routes").upsert(
-      { owner: ownerId, channels, extra_recipients: extra, escalate_first_hours: first, escalate_second_hours: second, change_alerts: changeAlerts, updated_at: new Date().toISOString(), updated_by: ownerId },
+      { owner: ownerId, channels, extra_recipients: extra, escalate_first_hours: first, escalate_second_hours: second, change_alerts: changeAlerts, email_responsible: emailResponsible, updated_at: new Date().toISOString(), updated_by: ownerId },
       { onConflict: "owner" }
     );
     if (error) return respondInternalError(res, ROUTE, error);
@@ -94,11 +96,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       action: "threat_alert_route.updated",
       resourceType: "threat_alert_route",
       resourceId: ownerId,
-      metadata: { channels, extra_recipients: extra.length, escalate_first_hours: first, escalate_second_hours: second, change_alerts: changeAlerts },
+      metadata: { channels, extra_recipients: extra.length, escalate_first_hours: first, escalate_second_hours: second, change_alerts: changeAlerts, email_responsible: emailResponsible },
     });
   }
 
-  const { data, error } = await supabaseAdmin.from("threat_alert_routes").select("channels, extra_recipients, escalate_first_hours, escalate_second_hours, change_alerts").eq("owner", ownerId).maybeSingle();
+  const { data, error } = await supabaseAdmin.from("threat_alert_routes").select("channels, extra_recipients, escalate_first_hours, escalate_second_hours, change_alerts, email_responsible").eq("owner", ownerId).maybeSingle();
   if (error) {
     if (isMissingSchemaError(error)) return res.status(503).json({ error: "Alert routes aren't available yet." });
     return respondInternalError(res, ROUTE, error);
@@ -114,6 +116,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     escalate_first_hours: row?.escalate_first_hours ?? DEFAULT_ESCALATE_FIRST_HOURS,
     escalate_second_hours: row?.escalate_second_hours ?? DEFAULT_ESCALATE_SECOND_HOURS,
     change_alerts: row?.change_alerts ?? true,
+    email_responsible: row?.email_responsible ?? false,
     team,
     plan,
   });
