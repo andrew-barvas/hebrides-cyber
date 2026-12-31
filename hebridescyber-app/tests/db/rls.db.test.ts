@@ -1407,7 +1407,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await db.pool.query("insert into blog_posts (slug, title, excerpt, body, status, published_at) values ('pub', 't', 'e', 'b', 'published', now()), ('draft', 't', 'e', 'b', 'draft', null)");
       const slugs = await asActor(db, anon, async (c) => (await c.query("select slug from blog_posts")).rows.map((r) => r.slug));
       expect(slugs).toEqual(["pub"]);
-      // Migration 190: how it was made and any correction are public; the pair can't come apart.
+      // Migration 191: how it was made and any correction are public; the pair can't come apart.
       await db.pool.query("update blog_posts set made_by = 'ai', correction = 'c', corrected_at = now() where slug = 'pub'");
       const label = await asActor(db, anon, async (c) => (await c.query("select made_by, correction from blog_posts")).rows);
       expect(label).toEqual([{ made_by: "ai", correction: "c" }]);
