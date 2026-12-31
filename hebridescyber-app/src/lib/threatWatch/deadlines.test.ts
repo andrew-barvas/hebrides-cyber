@@ -120,7 +120,7 @@ describe("runDeadlineReminders", () => {
     expect((await run(seed(undefined, { tool_kill_switches: [{ tool_name: "threat_watch.alerts", disabled: true }] }), d)).skipped).toMatch(/switch is off/);
     const early = seed();
     early.fail({ table: "threat_exposures", op: "select", code: "42703", message: "column does not exist" });
-    expect(await run(early, d)).toMatchObject({ skipped: "migration 196 is not applied", errors: [] });
+    expect(await run(early, d)).toMatchObject({ skipped: "migration 197 is not applied", errors: [] });
     expect((await run(seed(undefined, { threat_watch_runs: [{ job: "alerts", last_started_at: at(-0.001) }] }), d)).skipped).toMatch(/another alert run|lease/);
     vi.stubEnv("THREAT_WATCH_ENABLED", "false");
     expect((await run(seed(), d)).skipped).toMatch(/THREAT_WATCH_ENABLED/);

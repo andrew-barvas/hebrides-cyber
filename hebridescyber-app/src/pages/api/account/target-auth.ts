@@ -100,11 +100,12 @@ async function handleTargetAuth(
   // Confirm the caller actually owns this monitored target before touching
   // any credential row for it — the same ownership check every other
   // per-target route in this app does before a write.
-  const { data: target } = await supabaseAdmin
+  const { data: target, error: targetError } = await supabaseAdmin
     .from("monitored_targets")
     .select("id, owner, target_url")
     .eq("id", monitoredTargetId)
     .maybeSingle();
+  if (targetError) return respondInternalError(res, "account/target-auth", targetError);
   if (!target) return res.status(404).json({ error: "Monitored target not found" });
   if (target.owner !== caller.ownerId) return res.status(403).json({ error: "Forbidden" });
 

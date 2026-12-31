@@ -358,7 +358,9 @@ ${STYLE}</head>
 
 /** The owner's Agency branding, when their plan grants it and they've set a logo or name. */
 export async function loadReportBranding(admin: SupabaseClient, owner: string): Promise<ReportBranding | undefined> {
-  const { data } = await admin.from("subscriptions").select("plan, status, brand_logo_url, brand_name").eq("owner", owner).maybeSingle();
+  const { data, error } = await admin.from("subscriptions").select("plan, status, brand_logo_url, brand_name").eq("owner", owner).maybeSingle();
+  // An agency's client must never be handed a report that has lost its branding.
+  if (error) throw new Error(`could not read the report branding: ${error.message}`);
   const sub = data as { plan: string | null; status: string | null; brand_logo_url: string | null; brand_name: string | null } | null;
   if (!sub || !subscriptionGrants(sub, "agency") || !(sub.brand_logo_url || sub.brand_name)) return undefined;
   return { logoUrl: sub.brand_logo_url ?? undefined, name: sub.brand_name ?? undefined };
@@ -400,7 +402,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   if (!shots.ok) throw new Error(shots.error.message);
   if (!scopeChanges.ok) throw new Error(scopeChanges.error.message);
   // Oldest first, so the newest retest of a finding is the one that stands.
-  // One that couldn't look never replaces what an earlier one saw, as in the result itself (199).
+  // One that couldn't look never replaces what an earlier one saw, as in the result itself (200).
   const notes = new Map<string, { note: string; looked: boolean }>();
   for (const t of [...retests.data].reverse()) {
     if (t.status !== "done") continue;

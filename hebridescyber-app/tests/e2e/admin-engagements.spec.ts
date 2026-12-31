@@ -32,6 +32,10 @@ const METRICS = {
   revenue: { payingMrrGbp: 0, payingCount: 0, compedCount: 0, bespokeCount: 0, unknownPeriodCount: 0, byPlan: [], pastDueCount: 0, newSubs30d: 0, cancellations30d: 0, cancelReasons90d: [], churnRatePct: null },
   recentSignups: [],
   funnel: null,
+  phoneUse: [
+    { countedOn: "2027-01-11", people: 12, onPhone: 3, notKnown: 2, phoneAlerts: 1 },
+    { countedOn: "2027-01-04", people: 2, onPhone: 0, notKnown: 2, phoneAlerts: 0 },
+  ],
 };
 
 type Engagement = Record<string, unknown> & { state: string };
@@ -549,4 +553,16 @@ test("contacts, testing windows, the window, expiry and the signed rules of enga
   ]);
   expect(api.to("PUT", `/api/engagements/${ID}/contacts`)[0].body).toEqual({ contacts: [{ kind: "emergency", name: "On-call engineer", phone: "+44 1851 000000" }] });
   expect(api.to("PUT", `/api/engagements/${ID}/windows`)[0].body).toEqual({ windows: [{ startsAt: "2026-12-01T09:00:00.000Z", endsAt: "2026-12-01T17:00:00.000Z" }] });
+});
+
+test("the overview shows phone use as weekly totals, and fits a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await open(page);
+  await page.getByRole("button", { name: "Overview", exact: true }).click();
+  const text = page.getByText("3 of 12 people used it on a phone (30% of those we could tell). 1 has phone alerts on.");
+  await text.scrollIntoViewIfNeeded();
+  await expect(text).toBeVisible();
+  await expect(page.getByText("Not known", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/admin-phone-use.png` });
 });

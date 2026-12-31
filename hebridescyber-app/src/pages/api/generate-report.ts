@@ -52,11 +52,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .limit(1)
     .maybeSingle();
 
-  if (error || !scanResult) return res.status(404).json({ error: "Scan result not found" });
+  if (error) return respondInternalError(res, "generate-report", error);
+  if (!scanResult) return res.status(404).json({ error: "Scan result not found" });
 
   const owner = (scanResult.scans as { owner?: string } | null)?.owner;
   if (owner !== caller.ownerId) {
-    const { data: user } = await supabaseAdmin.from("users").select("is_admin").eq("id", caller.ownerId).maybeSingle();
+    const { data: user, error: userError } = await supabaseAdmin.from("users").select("is_admin").eq("id", caller.ownerId).maybeSingle();
+    if (userError) return respondInternalError(res, "generate-report", userError);
     // Reading another tenant's report is an admin power, so it needs the
     // same two-factor session as the admin panel (requireAdmin), never an
     // API key or a one-factor session.
@@ -71,11 +73,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // is genuinely Agency-plan AND has actually set a logo/name — an Agency
   // account that hasn't configured anything yet must render identically to
   // today, not show a half-branded page.
-  const { data: ownerSub } = await supabaseAdmin
+  const { data: ownerSub, error: subError } = await supabaseAdmin
     .from("subscriptions")
     .select("plan, status, brand_logo_url, brand_name")
     .eq("owner", owner)
     .maybeSingle();
+  if (subError) return respondInternalError(res, "generate-report", subError, { publicMessage: "Could not read this account's report branding, so no report was made. Try again." });
 
   const branding =
     subscriptionGrants(ownerSub, "agency") && ownerSub && (ownerSub.brand_logo_url || ownerSub.brand_name)

@@ -250,7 +250,7 @@ export async function loadCampaignResults(sb: SupabaseClient, campaign: Campaign
   // After retention only the stored summary remains.
   const summary = recipients.length === 0 && campaign.summary ? campaign.summary : summariseCampaign(recipients, events);
 
-  const { data: prevRows } = await sb
+  const { data: prevRows, error: prevError } = await sb
     .from("phishing_campaigns")
     .select("id, name, summary, window_start")
     .eq("owner", campaign.owner)
@@ -258,6 +258,7 @@ export async function loadCampaignResults(sb: SupabaseClient, campaign: Campaign
     .lt("window_start", campaign.window_start)
     .order("window_start", { ascending: false })
     .limit(1);
+  if (prevError) throw prevError;
   const prev = ((prevRows ?? []) as Array<{ id: string; name: string; summary: CampaignSummary | null }>)[0];
   const previous = prev?.summary ? { id: prev.id, name: prev.name, summary: { reportRate: prev.summary.reportRate, clickRate: prev.summary.clickRate } } : null;
 

@@ -1,4 +1,4 @@
--- Migration 198: pausing a test, and restarting it (src/lib/engagementPause.ts,
+-- Migration 199: pausing a test, and restarting it (src/lib/engagementPause.ts,
 -- docs/ARCHITECTURE-NOTES.md "Pausing a test").
 --
 -- A stop (104) ends an engagement for good and withdraws its authorisations. A

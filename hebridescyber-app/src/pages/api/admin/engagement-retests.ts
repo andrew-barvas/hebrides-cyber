@@ -7,7 +7,7 @@
 //             results in it is kept (engagementReportVersions.ts). If that fails the
 //             results still stand, the answer says so, and recording them again
 //             keeps one
-//             "partly_fixed" and "could_not_retest" (199) don't count as fixed. If
+//             "partly_fixed" and "could_not_retest" (200) don't count as fixed. If
 //             nothing could be tested, that is a decline, which uses up no retest
 //     plan    { retestId, plannedFor } the date we plan to test again, or null. The
 //             customer is told. It must fall inside their permission

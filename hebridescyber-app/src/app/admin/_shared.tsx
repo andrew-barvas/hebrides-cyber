@@ -1,5 +1,6 @@
 import type { AccountUsage } from "@/lib/accountUsage";
 import { capStatus } from "@/lib/usageCapStatus";
+import type { PhoneWeek } from "@/lib/phoneUse";
 import type { FunnelWeek } from "@/lib/weeklyFunnelText";
 
 // Shared by every admin tab (src/app/admin/_tabs/*). Kept out of page.tsx so
@@ -31,6 +32,7 @@ export type Metrics = {
   };
   /** Last week, then the week before. Null when they couldn't be read. */
   funnel: [FunnelWeek, FunnelWeek] | null;
+  phoneUse: PhoneWeek[] | null;
   recentSignups: { id: string; email: string; company_name: string | null; created_at: string }[];
 };
 

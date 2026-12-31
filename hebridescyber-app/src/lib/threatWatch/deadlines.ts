@@ -1,5 +1,5 @@
 // Tells an account when a threat's fix deadline is close or has passed, and when
-// an accepted risk is about to run out (migration 196). Run by
+// an accepted risk is about to run out (migration 197). Run by
 // src/scripts/run-threat-watch.ts after the exposure alerts, under their lease.
 //
 //   - One message per account and run, however many assets it covers.
@@ -220,7 +220,7 @@ export async function runDeadlineReminders(supabase: SupabaseClient, opts: { now
       }
     }
   } catch (err) {
-    if (isMissingSchemaError(err as { code?: string; message: string })) return { ...out, skipped: "migration 196 is not applied" };
+    if (isMissingSchemaError(err as { code?: string; message: string })) return { ...out, skipped: "migration 197 is not applied" };
     out.errors.push(`Could not send deadline messages: ${(err as Error).message}`);
   } finally {
     await releaseLease(supabase);

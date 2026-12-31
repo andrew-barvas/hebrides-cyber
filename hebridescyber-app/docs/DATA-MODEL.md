@@ -151,23 +151,23 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.4, §3.5, §5.5, §6.3. Written
 
 All cascade from `threat_exposures`.
 
-## Threat Watch deadline reminders and notes (migrations 196, 197)
+## Threat Watch deadline reminders and notes (migrations 197, 198)
 
 Written by the service role only.
 
 | Table | What | Access |
 |---|---|---|
-| `threat_exposures` (196, extended) | Which fix deadline, and which end of an accepted risk, the account has been told about, so each date is told once per stage | Unchanged |
+| `threat_exposures` (197, extended) | Which fix deadline, and which end of an accepted risk, the account has been told about, so each date is told once per stage | Unchanged |
 | `threat_exposure_notes` | What people wrote about one exposure: author, words (2,000 characters at most), when. Its author can delete it. Goes with the exposure | The account and its team read. No client writes |
 
-## Exploit: findings, pauses and retests (migrations 195, 198, 199)
+## Exploit: findings, pauses and retests (migrations 196, 199, 200)
 
 | Table | What | Access |
 |---|---|---|
-| `engagement_findings` (195, extended) | `cve_ids`: the CVEs a finding is about. The key that joins it to Threat Watch, with the host | Unchanged |
-| `engagements` (198, extended) | `customer_paused_at`, `team_paused_at` and a reason for each. While either is set, nothing may be tested | Unchanged |
-| `engagement_retests` (199, extended) | `planned_for`: when we plan to test again, never after the customer's permission ends | Unchanged |
-| `engagement_retest_items`, `engagement_report_items` (199, extended) | Two more results: `partly_fixed` and `could_not_retest`. Only `fixed` counts as fixed. `prior_status` and `prior_at` on a retest's item keep what stood before it, for when it couldn't look | Unchanged |
+| `engagement_findings` (196, extended) | `cve_ids`: the CVEs a finding is about. The key that joins it to Threat Watch, with the host | Unchanged |
+| `engagements` (199, extended) | `customer_paused_at`, `team_paused_at` and a reason for each. While either is set, nothing may be tested | Unchanged |
+| `engagement_retests` (200, extended) | `planned_for`: when we plan to test again, never after the customer's permission ends | Unchanged |
+| `engagement_retest_items`, `engagement_report_items` (200, extended) | Two more results: `partly_fixed` and `could_not_retest`. Only `fixed` counts as fixed. `prior_status` and `prior_at` on a retest's item keep what stood before it, for when it couldn't look | Unchanged |
 
 ## Threat Watch views, tags and mitigations (migration 101)
 
@@ -229,6 +229,7 @@ Design: [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.1. Code in `src/lib/assetRe
 | `clients` (166) | An agency's own list of clients: a name, whether it is archived and, from 173, `logo_url` (a file under `branding/<owner>/clients/` in the public container). A label only: gives nobody access, holds no contact details | Service role only; read and changed through `/api/clients` |
 | `client_sites` (166) | Which client each of the account's sites belongs to, one a host. The key on (client, owner) stops a site pointing at another account's client | Service role only; read and changed through `/api/clients` |
 | `usage_monthly` (163) | API calls and AI calls an account made in a month (UTC): one row an account, month and kind. `count_usage()` adds one; `account_usage()` reads a month, working out scans and scan time from `scans` and `scan_jobs`. No keys, addresses, prompts or answers | Service role only; read through `/api/account/usage` |
+| `phone_use_weeks` (195) | Weekly totals for deciding on a native app: people who used the dashboard, how many on a phone, how many we couldn't tell, and how many have alerts on a phone. No account, name or browser. `count_phone_use()` makes the row from `auth.sessions` | Service role only (RLS on, no policies) |
 | `free_check_days` | How many free checks finished each day (migration 155): a date and a number, nothing about the site or who asked. `count_free_check()` adds one; `weekly_funnel()` reads it with the sign-up, first-proof and first-payment totals | Service role only (RLS on, no policies) |
 
 All cascade from `auth.users`, so account erasure removes them. `cleanup-retention.ts` deletes `asset_events` older than 13 months. Criticality and environment edited on the register are mirrored onto every `monitored_targets` row for the host.
