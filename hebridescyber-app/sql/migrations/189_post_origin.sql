@@ -1,4 +1,4 @@
--- Migration 188: say how a post was made, and show corrections (CM-03, CM-09).
+-- Migration 189: say how a post was made, and show corrections (CM-03, CM-09).
 --
 --   made_by       'template' (put together from the sources by fixed rules) or
 --                 'ai' (drafted by AI, then approved by a person). Null for a
