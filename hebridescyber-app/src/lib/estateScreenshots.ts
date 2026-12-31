@@ -16,6 +16,7 @@
 // Best-effort and post-completion: it never changes the scan's findings or
 // score, and a failure is logged, not raised.
 import type { HttpProbeRecord } from "./scanners/hostProbe";
+import { refuseIfPaced } from "./testPace";
 
 /** ⚑ Owner decision (OT-42): hosts captured per scan. One constant for every plan for now. */
 export const SCREENSHOT_HOST_CAP = 25;
@@ -101,6 +102,7 @@ export async function runEstateScreenshots(owner: string, scanId: string, target
   const container = BlobServiceClient.fromConnectionString(connectionString).getContainerClient(SCREENSHOT_CONTAINER);
   let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
   try {
+    refuseIfPaced("playwright");
     await container.createIfNotExists(); // private: no public access level
     browser = await chromium.launch();
     const b = browser;

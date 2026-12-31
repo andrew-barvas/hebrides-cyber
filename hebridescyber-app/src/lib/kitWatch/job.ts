@@ -219,8 +219,10 @@ export function buildEolEmail(notices: EolNotice[], siteUrl: string): { subject:
 async function deliverEolNotices(supabase: SupabaseClient, owner: OwnerContext, notices: EolNotice[], siteUrl: string): Promise<{ delivered: boolean; errors: string[] }> {
   const errors: string[] = [];
   let delivered = false;
-  const { data: user } = await supabase.from("users").select("email").eq("id", owner.ownerId).maybeSingle();
-  if (user?.email) {
+  const { data: user, error: userError } = await supabase.from("users").select("email").eq("id", owner.ownerId).maybeSingle();
+  if (userError) {
+    errors.push(`could not read the email address of owner ${owner.ownerId}: ${userError.message}`);
+  } else if (user?.email) {
     const { subject, html } = buildEolEmail(notices, siteUrl);
     const sent = await sendEmail({ to: user.email as string, subject, html });
     if (sent.ok) delivered = true;

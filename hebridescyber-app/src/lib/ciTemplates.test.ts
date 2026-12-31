@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // The CI files customers copy into their repositories (public/ci/) and the
 // /docs/ci page that presents them. The script's behaviour is tested by
 // running it (ciScanScript.test.ts); these keep the templates honest.
@@ -74,7 +75,7 @@ describe("CI files", () => {
   });
 
   it("checksums the file's bytes as served", () => {
-    expect(ciFileSha256(CI_SCRIPT)).toBe(createHash("sha256").update(readFileSync(path.join(CI_DIR, CI_SCRIPT))).digest("hex"));
+    expect(ciFileSha256(CI_SCRIPT)).toBe(createHash("sha256").update(readFileSync(path.join(CI_DIR, CI_SCRIPT), "utf8").replace(/\r\n/g, "\n")).digest("hex"));
     expect(ciFileSha256(CI_SCRIPT)).toMatch(/^[0-9a-f]{64}$/);
   });
 

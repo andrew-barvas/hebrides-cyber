@@ -31,7 +31,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   await auditEvidenceRead(supabaseAdmin, adminId, loaded.engagementId, "report_pdf");
   const kept = loaded.report.status === "draft" ? ({ ok: true, data: undefined } as const) : await versionOf(supabaseAdmin, id, loaded);
   if (!kept.ok) return res.status(500).json({ error: kept.error.message });
-  const branding = await loadReportBranding(supabaseAdmin, loaded.owner);
+  let branding: Awaited<ReturnType<typeof loadReportBranding>>;
+  try {
+    branding = await loadReportBranding(supabaseAdmin, loaded.owner);
+  } catch (err) {
+    return res.status(500).json({ error: (err as Error).message });
+  }
   const html = renderReportFor(version, { ...(version === "full" ? await withPictures(supabaseAdmin, loaded) : loaded), branding, keptVersion: kept.data });
   res.setHeader("Cache-Control", "no-store");
   if (req.query.format === "html") {

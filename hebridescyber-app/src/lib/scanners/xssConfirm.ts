@@ -17,6 +17,7 @@
 // cookies, no script payloads. An unreadable or non-HTML response is "error" /
 // "not_reflected", never a clean "safe".
 import { randomBytes } from "node:crypto";
+import { refuseIfPaced } from "../testPace";
 import { haltableFetch } from "../toolHalt";
 
 const REQUEST_TIMEOUT_MS = 8_000;
@@ -245,6 +246,7 @@ export async function confirmDomXss(url: string, browserLoad: DomVerifier): Prom
 
 /** Browser check used in production: loads the probe URL and looks for the injected element. */
 export const playwrightDomVerifier: DomVerifier = async (probeUrl, tag) => {
+  refuseIfPaced("playwright");
   const { chromium } = await import("playwright");
   const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-setuid-sandbox"] });
   try {

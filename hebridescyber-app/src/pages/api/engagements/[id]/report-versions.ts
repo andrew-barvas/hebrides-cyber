@@ -4,7 +4,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
-import { resolveCustomerReport } from "@/lib/engagementReportAccess";
+import { auditReportDownload, resolveCustomerReport } from "@/lib/engagementReportAccess";
 import { engagementJsonFileName } from "@/lib/engagementReportJson";
 import { listReportVersions, openReportVersion } from "@/lib/engagementReportVersions";
 
@@ -30,6 +30,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const file = await openReportVersion(supabaseAdmin, access.report.id, version);
   if (!file.ok) return respondInternalError(res, ROUTE, file.error, { publicMessage: "Could not open that copy" });
   if (!file.data) return res.status(404).json({ error: "That copy isn't kept any more, or never existed." });
+  await auditReportDownload(access, "json", version);
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="${engagementJsonFileName(access.engagement.reference).replace(/\.json$/, `-v${version}.json`)}"`);
   return res.status(200).send(file.data.content);

@@ -254,6 +254,7 @@ rate limit as `run-scan.ts`.
 | `v1/scans/{id}` | GET | Full report incl. New/Fixed diff |
 | `v1/scans/{id}/export` | GET | CSV/JSON export |
 | `v1/targets/{host}/trend` | GET | Score history |
+| `v1/activity` | GET | The account's own activity log, oldest first, for its own tools. `activity:read`, opt-in. Every plan |
 | `v1/software-lists` | GET, POST | A build's own software parts list. Unlike the rest here, **Pro** — `threatExposuresGate`, as the page. `threats:read` to list, `software:write` to send; caller's own lists; 30 checks an hour, shared with the page |
 
 Packaged GitHub Action: `../action/` (outside `hebridescyber-app/`) —

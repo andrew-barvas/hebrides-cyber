@@ -20,6 +20,7 @@ import { authenticateApiRequest } from "@/lib/apiAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { alertCustomer } from "@/lib/engagementAlerts";
 import { auditEvidenceRead, detailsEditors, eraseSecretsAtEnd, loadHandling, secondApproverRequired } from "@/lib/engagementHandling";
+import { isPaused } from "@/lib/engagementPauseRules";
 import {
   checkTestingWindows,
   failure,
@@ -213,6 +214,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         roeDocumentRef: body.roe?.documentRef ?? engagement.roe_document_ref,
         expiresAt,
         secondApprover,
+        paused: isPaused(engagement),
         emergencyContacts,
         includedHosts,
       },

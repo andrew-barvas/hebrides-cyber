@@ -69,6 +69,7 @@ Each key carries scopes, chosen when you create it and changeable later under
 | `sites:read` | `GET /api/v1/sites` (opt-in, never a default) |
 | `sites:write` | `POST /api/v1/sites` (opt-in, never a default) |
 | `devices:read` | `GET /api/v1/devices` (Pro and up; opt-in, never a default) |
+| `activity:read` | `GET /api/v1/activity` (every plan; opt-in, never a default) |
 | `assistant:read` | `POST /api/mcp`, with the read scopes above for each tool (opt-in, never a default) |
 
 A new key gets `scans:read`, `scans:write`, `findings:read` and `threats:read`
@@ -308,6 +309,45 @@ do that, so a leaked one can't point the scanner at somewhere new.
 
 Adding one is recorded in the activity log. There's no route to remove a site:
 do that in the dashboard.
+
+### `GET /api/v1/activity`
+
+The account's activity log, oldest first, for its own log or security
+monitoring tools to collect. Needs `activity:read` (migration 193). Every plan.
+120 requests an hour. A key reads its own account only.
+
+| Parameter | What it does |
+|---|---|
+| `from` | Where to start the first time: an ISO time, at most 366 days ago. 30 days ago if left out |
+| `cursor` | `next_cursor` from the last visit. Not with `from` |
+| `area` | One part of the log, such as `team`, `keys` or `sites` |
+| `limit` | 1 to 500, default 100 |
+
+```json
+{
+  "events": [
+    { "id": "5b1e…", "created_at": "2026-12-31T09:12:04.51+00:00", "action": "api_key.created",
+      "area": "keys", "what": "API key created", "who": "sam@example.com",
+      "actor": "9c0d…", "actor_email": "sam@example.com",
+      "resource_type": "api_key", "resource_id": "71aa…", "metadata": null }
+  ],
+  "next_cursor": "WyIyMDI2…",
+  "has_more": false
+}
+```
+
+**To collect it,** ask with no cursor once, keep `next_cursor`, and send it on
+the next visit. While `has_more` is `true`, ask again at once. Every event comes
+once, in order. A `next_cursor` of `null` means there's nothing yet: send the
+same request again.
+
+- An event is given about a minute after it happens (`ACTIVITY_SETTLE_SECONDS`),
+  so one still being saved is never passed over.
+- It holds what the activity page shows, in the same words, and leaves out what
+  the page leaves out. Our staff are never named.
+- Match on `action`: the wording of `what` and `who` can change.
+- Asking without a cursor is noted in the log as a download, at most once an
+  hour. Carrying on from one isn't.
 
 ### `GET /api/v1/devices`
 
@@ -1658,6 +1698,10 @@ can change things (`403` otherwise).
   the next Threat Watch run asks for a recheck (same limits as below); the
   exposure stays open until the recheck shows it fixed. Audited as
   `threat_ticket.created`, `threat_ticket.resolved` and `threat_ticket.closed`.
+- `POST /api/threats/exposures/{id}/notes { body }` returns `201 { id }`, and
+  `DELETE { id }` removes one you wrote yourself. 2,000 characters at most.
+  `GET /api/threats/exposures/{id}` lists them. A note changes nothing else: not
+  the status, the deadline or the verdict.
 - `PUT /api/threats/exposures/{id}/checklist { position, done }` returns
   `{ checklist }`. `409` when the asset was never Exposed.
 - `POST /api/threats/exposures/{id}/recheck` returns `202 { recheck, message }`:
@@ -1886,6 +1930,16 @@ while the board is paused, and 600 requests an hour per account (`429` with
   without the systems, evidence or fixes. Left out or `full` gives the full
   report; anything else is `400`. Admins preview either with
   `GET /api/admin/engagement-report-pdf?id=&version=`.
+- `POST /api/engagements/{id}/pause { reason? }` holds a test, and `DELETE` lifts
+  the caller's own side's pause. The account's owner, an admin or an assigned
+  tester can pause; a tester can't restart. Signed-in sessions only. Restarting
+  extends nothing and authorises nothing.
+- `POST /api/admin/engagement-retests { action: "plan", retestId, plannedFor }`
+  sets the date of a waiting retest, or clears it with `null`. It must be in the
+  future and inside the customer's permission (`400`), and the retest must still
+  be waiting (`409`). The customer is told.
+- `GET /api/admin/engagement-threats?engagementId=` → `{ leads }`: what Threat
+  Watch has open on the systems in scope. Admins and assigned testers. Reads only.
 - `GET /api/engagements/{id}/report-docx?version=board` → the same report as a
   Word file, with the same access rules and versions as the PDF. It says it is a
   copy that can be edited.

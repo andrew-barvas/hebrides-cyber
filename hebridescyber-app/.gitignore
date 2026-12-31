@@ -50,3 +50,4 @@ docs/diagrams/exports/.puppeteer.json
 
 # The activity log seal kept between nightly runs (cleanup-retention.ts)
 .audit-seal.json
+.vitest-reports

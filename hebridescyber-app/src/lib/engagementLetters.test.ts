@@ -29,6 +29,11 @@ describe("the letter's facts", () => {
     expect(said).toContain("Dates: 1 December 2026 to 5 December 2026");
   });
 
+  it("gives no date for a retest that couldn't look, and doesn't call partly fixed fixed", () => {
+    const d = details({ items: [item("high", "confirmed", "partly_fixed", "2026-12-20T00:00:00Z"), item("high", "confirmed", "could_not_retest", "2026-12-28T00:00:00Z")] });
+    expect(d).toMatchObject({ last_retest_at: "2026-12-20T00:00:00Z", findings: [{ severity: "high", found: 2, fixed: 0 }] });
+  });
+
   it("says when something was left out, so silence can't pass for a clean result", () => {
     const d = details({ showSystems: false, showFindings: false });
     expect(d).toMatchObject({ systems: null, findings: null, unconfirmed: null, last_retest_at: null });

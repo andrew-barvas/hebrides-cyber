@@ -113,6 +113,21 @@ describe("renderEngagementBoardReportHtml", () => {
 });
 
 describe("renderEngagementReportHtml", () => {
+  it("says how we tested and what the report can't tell you, and points at the areas only when they are listed", () => {
+    const html = renderEngagementReportHtml(input());
+    expect(html).toContain("How we tested, and the limits");
+    expect(html).toContain("No test finds everything.");
+    expect(html).not.toContain("is listed above");
+    expect(renderEngagementReportHtml(input({ coverage: fullCoverage([]) }))).toContain("is listed above");
+  });
+
+  it("counts only a finding that is gone as fixed", () => {
+    const html = renderEngagementReportHtml(input({ items: [item({ retest_status: "fixed" }), item({ retest_status: "partly_fixed" }), item({ retest_status: "could_not_retest" })] }));
+    expect(html).toContain("1 of 3 findings confirmed fixed on retest.");
+    expect(html).toContain("Retest: Partly fixed");
+    expect(html).toContain(`Retest: ${escapeHtml("Couldn't be tested again")}`);
+  });
+
   it("escapes markup in every analyst and finding field", () => {
     const html = renderEngagementReportHtml(
       input({
@@ -312,6 +327,20 @@ describe("loadEngagementReportForPdf", () => {
     expect(await load(seeded(), "none")).toBeNull();
   });
 
+  it("gives the agreed speed limit, and names what was left out to keep to it as not run", async () => {
+    const db = seeded();
+    Object.assign(db.tables.engagements[0], { max_requests_per_second: 5, speed_checks_not_run: ["nmap", "sqlmap", "zap"] });
+    const { engagement } = (await load(db))!;
+    const html = renderEngagementReportHtml(input({ engagement: { ...input().engagement, max_requests_per_second: engagement.max_requests_per_second, speed_checks_not_run: engagement.speed_checks_not_run } }));
+    expect(html).toContain("no more than 5 requests a second to each system");
+    expect(html).toMatch(/Not run, because they can&#39;t be held to that speed/);
+    for (const name of ["Network services", "Database injection check", "Web application scan"]) expect(html).toContain(`<li>${name}</li>`);
+    expect(html).toContain("doesn&#39;t mean they found nothing");
+    const none = renderEngagementReportHtml(input({ engagement: { ...input().engagement, max_requests_per_second: 5, speed_checks_not_run: [] } }));
+    expect(none).not.toContain("Not run, because");
+    expect(renderEngagementReportHtml(input())).not.toContain("requests a second");
+  });
+
   it("says a system was taken out part-way and when, never that it wasn't tested", async () => {
     const db = seeded();
     db.tables.engagement_scope_hosts.push({ engagement_id: "e1", host: "out.example", included: false, removed_at: null, taken_out_at: "2026-12-03T10:00:00Z" });
@@ -397,6 +426,11 @@ describe("loadReportBranding", () => {
 
   it("brands an active Agency account that has set a name or logo", async () => {
     expect(await loadReportBranding(db({ plan: "agency", status: "active", brand_logo_url: null, brand_name: "Island IT" }), "o")).toEqual({ logoUrl: undefined, name: "Island IT" });
+  });
+
+  it("throws when it can't be read, rather than hand over an unbranded report", async () => {
+    const b: Record<string, unknown> = { select: () => b, eq: () => b, maybeSingle: async () => ({ data: null, error: { message: "down" } }) };
+    await expect(loadReportBranding({ from: () => b } as unknown as SupabaseClient, "o")).rejects.toThrow("down");
   });
 
   it("doesn't brand a lapsed Agency account, a Pro account, or one with nothing set", async () => {

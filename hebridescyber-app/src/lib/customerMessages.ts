@@ -64,6 +64,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
     title: "Threats",
     messages: [
       { id: "threat-exposure", title: "Affected by a threat", when: "Threat Watch finds that something of yours is, or may be, exposed. Urgent ones are followed up if nobody deals with them.", goesTo: "Email to the account owner, and to team admins when urgent. Slack, Teams and webhooks on Pro and above", control: { note: "Choose the channels for each kind", settings: true } },
+      { id: "threat-deadline", title: "Threat fix deadline", when: "A threat's fix deadline is three days away, or has passed, or a risk you accepted is about to end. One message covers them all.", goesTo: "The channels you chose for threats, and whoever the fix is given to. Team admins too once one is missed, on Pro and above", control: { note: "Choose the channels for each kind", settings: true } },
       { id: "threat-change", title: "A threat you're exposed to changed", when: "Attacks become much more likely, or the advice on fixing it changes.", goesTo: "The channels you chose for threats", control: { note: "Can be switched off in the threat settings", settings: true } },
       { id: "emerging-threat", title: "Newly exploited flaw", when: "A flaw now being used in attacks matches software we've seen on your sites.", goesTo: OWNER_AND_CHAT, control: { note: `${ALWAYS} on a paid plan` } },
       { id: "kit-watch", title: "Kit Watch", when: "Equipment you listed has a flaw being used in attacks, or is losing support.", goesTo: `${OWNER}, Slack and Teams, on Pro and above`, control: { note: "Only for equipment you list" } },
@@ -73,7 +74,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
   {
     title: "Penetration tests",
     messages: [
-      { id: "engagement", title: "Test progress", when: "Testing opens or stops, we take a system out of it or want to add one, a critical finding is confirmed, a report or retest is ready, or we reply to you.", goesTo: `${OWNER}. Progress alerts also go to Slack and Teams if you turn that on for the test`, control: { note: ALWAYS } },
+      { id: "engagement", title: "Test progress", when: "Testing opens or stops, we take a system out of it, want to add one or lower its speed limit, a critical finding is confirmed, a report or retest is ready, or we reply to you.", goesTo: `${OWNER}. Progress alerts also go to Slack and Teams if you turn that on for the test`, control: { note: ALWAYS } },
       { id: "test-finding-assigned", title: "Test finding assigned", when: "You give a penetration-test finding to a colleague to fix.", goesTo: "Email to that colleague", control: { note: ALWAYS } },
       { id: "test-finding-back", title: "A fixed problem may be back", when: "A regular scan sees something again that a retest showed was fixed.", goesTo: OWNER, control: { note: ALWAYS } },
     ],

@@ -123,10 +123,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const label = (name ?? "").trim().slice(0, 60) || null;
 
-    const { data: existing } = await supabaseAdmin
+    const { data: existing, error: countError } = await supabaseAdmin
       .from("webhooks")
       .select("id")
       .eq("owner", caller.ownerId);
+    if (countError) return respondInternalError(res, "webhooks", countError);
 
     if ((existing?.length ?? 0) >= 20) {
       return res.status(400).json({ error: "Webhook limit reached (20). Remove an unused one first." });

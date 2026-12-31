@@ -31,6 +31,17 @@ it("shows the permission, and records only once every finding has a result, a no
   await waitFor(() => expect(sent()).toMatchObject({ action: "record", retestId: "r1", results: [{ itemId: "i1", result: "fixed", note: "Locked" }], testedAt: expect.stringMatching(/^2026-12-22T.*Z$/) }));
 });
 
+it("offers every answer a retest can have, and sets a date the customer is told", async () => {
+  show();
+  const pick = await screen.findByLabelText("Result for Weak lock-out");
+  expect([...pick.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["Choose a result", "Fixed (verified)", "Partly fixed", "Still present", "Couldn't be tested again"]);
+  const set = screen.getByRole("button", { name: "Set the date" });
+  expect(set).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Planned for"), { target: { value: "2027-01-10T09:30" } });
+  fireEvent.click(set);
+  await waitFor(() => expect(sent()).toMatchObject({ action: "plan", retestId: "r1", plannedFor: expect.stringMatching(/^2027-01-10T.*Z$/) }));
+});
+
 it("warns against testing a system the customer may no longer control", async () => {
   unproved = ["a.example"];
   show();

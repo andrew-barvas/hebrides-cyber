@@ -193,6 +193,39 @@ describe("recording a retest", () => {
     expect(after.items.map((i: { id: string }) => i.id)).toEqual([LOW]);
   });
 
+  it("counts neither partly fixed nor couldn't be tested as fixed, and offers both again", async () => {
+    const { json } = await ask();
+    expect((await record(json.id, { results: [{ itemId: HIGH, result: "partly_fixed", note: "One page still open" }, { itemId: LOW, result: "could_not_retest", note: "The site was down" }] })).status).toBe(200);
+    expect([itemRow(HIGH).retest_status, itemRow(LOW).retest_status]).toEqual(["partly_fixed", "could_not_retest"]);
+    expect(h.audit.mock.calls.find((c) => c[1].action === "engagement_retest.recorded")![1].metadata).toMatchObject({ findings: 2, fixed: 0, could_not_retest: 1 });
+    expect((await call(retests, "GET")).json.items.map((i: { id: string }) => i.id)).toEqual([HIGH, LOW]);
+  });
+
+  it("won't use up a retest in which nothing could be tested", async () => {
+    const { json } = await ask();
+    const { status, json: answer } = await record(json.id, { results: [HIGH, LOW].map((itemId) => ({ itemId, result: "could_not_retest", note: "Down" })) });
+    expect(status).toBe(400);
+    expect(answer.error).toMatch(/decline it/);
+    expect(db.tables.engagement_retests[0].status).toBe("requested");
+  });
+
+  it("sets a date inside the customer's permission, tells them, and can take it back", async () => {
+    const { json } = await ask();
+    const plan = (plannedFor: string | null, retestId = json.id) => asAdmin({ action: "plan", retestId, plannedFor });
+    const soon = new Date(Date.now() + 48 * HOUR).toISOString();
+    expect((await plan(soon)).status).toBe(200);
+    expect((await call(retests, "GET")).json.retests[0].planned_for).toBe(soon);
+    const email = h.email.mock.calls.at(-1)![0];
+    expect(email.to).toBe("customer@example.test");
+    expect(email.html).not.toMatch(/a\.example|Finding/);
+    for (const wrong of [new Date(Date.now() - HOUR), new Date(Date.now() + 31 * 24 * HOUR)]) expect((await plan(wrong.toISOString())).status).toBe(400);
+    expect(db.tables.engagement_retests[0].planned_for).toBe(soon);
+    expect((await plan(null)).status).toBe(200);
+    expect(db.tables.engagement_retests[0].planned_for).toBeNull();
+    await record(json.id);
+    expect((await plan(soon)).status).toBe(409);
+  });
+
   it.each(["published", "acknowledged"])("keeps a copy of a %s report with each result and each correction", async (status) => {
     db.tables.engagement_reports[0].status = status;
     const { json } = await ask();

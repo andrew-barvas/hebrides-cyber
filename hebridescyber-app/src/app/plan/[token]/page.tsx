@@ -148,7 +148,7 @@ export default function FixPlanPage() {
   const { progress } = plan;
   return (
     <div className="min-h-screen bg-cyberbg text-cybertext">
-      <main className="relative mx-auto max-w-3xl space-y-6 px-4 py-10 sm:px-6">
+      <div className="relative mx-auto max-w-3xl space-y-6 px-4 py-10 sm:px-6">
         <div className="rounded-lg border border-neon/20 bg-neon/5 px-4 py-2 text-xs text-neon">Shared fix plan · no login needed</div>
         <div>
           <h1 className="break-words text-2xl font-bold text-cybertext">{plan.title}</h1>
@@ -176,7 +176,7 @@ export default function FixPlanPage() {
         <p className="border-t border-cyberborder pt-4 text-center text-xs text-cybermuted">
           Prepared with <Link href="/" className="text-neon hover:underline">Hebrides Cyber</Link>. An item shows as fixed once a scan of the site confirms it.
         </p>
-      </main>
+      </div>
     </div>
   );
 }

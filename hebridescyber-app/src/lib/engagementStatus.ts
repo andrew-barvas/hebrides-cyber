@@ -2,6 +2,7 @@
 // words. Pure, so the wording and the "is testing allowed right now?" answer are
 // unit-tested. The answer mirrors the worker gate's time and state rules
 // (checkScope "active"); the gate itself stays the authority; this only reports.
+import { isPaused, type PauseColumns } from "./engagementPauseRules";
 import { isBeforeExpiry, isWindowOpen } from "./exploitability/scope/engagementState";
 import type { EngagementState } from "./exploitability/types";
 
@@ -50,11 +51,12 @@ export type TestingNow = { allowed: true } | { allowed: false; why: string };
 
 /** Could testing run at this moment, by the engagement's state, window, testing windows and expiry? */
 export function testingAllowedNow(
-  engagement: { state: EngagementState; window_start: string | null; window_end: string | null; expires_at: string | null },
+  engagement: { state: EngagementState; window_start: string | null; window_end: string | null; expires_at: string | null } & PauseColumns,
   testingWindows: readonly { starts_at: string; ends_at: string }[],
   now: Date,
 ): TestingNow {
   if (engagement.state !== "authorised" && engagement.state !== "in_window") return { allowed: false, why: STATE_LABEL[engagement.state].title };
+  if (isPaused(engagement)) return { allowed: false, why: "Testing is paused" };
   if (!isWindowOpen(engagement.window_start, engagement.window_end, now)) return { allowed: false, why: "Outside the agreed window" };
   if (!isBeforeExpiry(engagement.expires_at, now)) return { allowed: false, why: "The engagement has expired" };
   if (testingWindows.length > 0 && !testingWindows.some((w) => isWindowOpen(w.starts_at, w.ends_at, now))) return { allowed: false, why: "Outside today's testing times" };

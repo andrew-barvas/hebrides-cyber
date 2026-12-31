@@ -60,10 +60,16 @@ concurrency:
 
 jobs:
   # ── Quality gates ──────────────────────────────────────────────────
-  # Runs on both push and pull_request so PRs get feedback before merge.
-  check:
+  # Run on both push and pull_request so PRs get feedback before merge. They
+  # run side by side, and the "check" job at the end passes only if all of them
+  # did. That job is the required check on master and what the release waits for.
+  scope:
     runs-on: ubuntu-latest
-    name: Lint, typecheck, test
+    name: What changed
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,55 +102,159 @@ jobs:
             echo "Docs-only change: skipping lint, typecheck and tests."
           fi
 
+  static:
+    runs-on: ubuntu-latest
+    name: Lint and type check
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.scope.outputs.code == 'true'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: hebridescyber-app/package-lock.json
 
       - name: Install dependencies
-        if: steps.scope.outputs.code == 'true'
         working-directory: hebridescyber-app
         run: npm ci
 
       - name: Lint
-        if: steps.scope.outputs.code == 'true'
         working-directory: hebridescyber-app
         run: npm run lint
 
+      # Runs even when lint failed, so one push shows both.
       - name: Type check
-        if: steps.scope.outputs.code == 'true'
+        if: ${{ !cancelled() }}
         working-directory: hebridescyber-app
         run: npx tsc --noEmit
 
-      # Unit + integration tests (Vitest — pure lib functions, API routes
-      # with a mocked Supabase client, component render/interaction tests).
-      # Coverage thresholds live in vitest.config.mts and are a calibrated
-      # floor, not an aspirational target — see that file's comment. Report
-      # uploaded as a build artifact so the HTML breakdown is inspectable
-      # per run, not just the pass/fail number in this log.
-      - name: Unit tests with coverage
-        if: steps.scope.outputs.code == 'true'
+  # Unit + integration tests (Vitest — pure lib functions, API routes with a
+  # mocked Supabase client, component render/interaction tests), split between
+  # machines. To change the number of parts, change the list and the "/3".
+  unit:
+    runs-on: ubuntu-latest
+    name: Unit tests (${{ matrix.part }} of 3)
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hebridescyber-app/package-lock.json
+
+      - name: Install dependencies
         working-directory: hebridescyber-app
-        run: npm run test:unit:coverage
+        run: npm ci
+
+      - name: Unit tests with coverage
+        working-directory: hebridescyber-app
+        env:
+          PART: ${{ matrix.part }}
+        run: npm run test:unit:coverage -- --shard="$PART/3" --reporter=default --reporter=github-actions --reporter=blob
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && steps.scope.outputs.code == 'true'
+        with:
+          name: unit-results-${{ matrix.part }}
+          path: hebridescyber-app/.vitest-reports/*
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Puts the parts' results together and holds them to the coverage floor in
+  # vitest.config.mts, which is calibrated, not an aspirational target — see
+  # that file's comment. The report is uploaded so the HTML breakdown is
+  # inspectable per run, not just the pass/fail number in this log.
+  coverage:
+    runs-on: ubuntu-latest
+    name: Coverage floor
+    needs: unit
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hebridescyber-app/package-lock.json
+
+      - name: Install dependencies
+        working-directory: hebridescyber-app
+        run: npm ci
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: unit-results-*
+          merge-multiple: true
+          path: hebridescyber-app/.vitest-reports
+
+      - name: Combined coverage
+        working-directory: hebridescyber-app
+        run: npx vitest run --merge-reports --coverage
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: coverage-report
           path: hebridescyber-app/coverage
 
-      # E2E runs on the pull request (against the PR merged into master),
-      # not again after the merge: the deploy job builds the same commit and
-      # the post-deploy health check covers the live site.
+  # E2E runs on the pull request (against the PR merged into master),
+  # not again after the merge: the deploy job builds the same commit and
+  # the post-deploy health check covers the live site. On a release the job
+  # still runs, with every step skipped: GitHub skips everything downstream of
+  # a skipped job, "check" or not, so skipping the job would skip the deploy.
+  e2e:
+    runs-on: ubuntu-latest
+    name: Browser tests
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'push'
+        with:
+          submodules: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: github.event_name != 'push'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hebridescyber-app/package-lock.json
+
+      - name: Install dependencies
+        if: github.event_name != 'push'
+        working-directory: hebridescyber-app
+        run: npm ci
+
       - name: Install Playwright browsers
-        if: github.event_name != 'push' && steps.scope.outputs.code == 'true'
+        if: github.event_name != 'push'
         working-directory: hebridescyber-app
         run: npx playwright install --with-deps chromium
 
       - name: E2E tests
-        if: github.event_name != 'push' && steps.scope.outputs.code == 'true'
+        if: github.event_name != 'push'
         working-directory: hebridescyber-app
         env:
           # Build and test the same package the deploy job sends to Azure.
@@ -154,9 +264,42 @@ jobs:
       # Azure refuses a site over 250 MB, but only after the merge and after
       # migrations have run (#310, #344). Fail here instead, with the sizes.
       - name: Deploy package size
-        if: github.event_name != 'push' && steps.scope.outputs.code == 'true'
+        if: github.event_name != 'push'
         working-directory: hebridescyber-app
         run: npm run size:check
+
+  # The required check. always(), because GitHub counts a required check that
+  # was skipped as passed, and a failed part would otherwise skip this job.
+  check:
+    runs-on: ubuntu-latest
+    name: Lint, typecheck, test
+    needs: [scope, static, unit, coverage, e2e]
+    if: always()
+    permissions: {}
+    steps:
+      - name: Every check passed?
+        env:
+          CODE: ${{ needs.scope.outputs.code }}
+          RESULTS: >-
+            scope=${{ needs.scope.result }}
+            static=${{ needs.static.result }}
+            unit=${{ needs.unit.result }}
+            coverage=${{ needs.coverage.result }}
+            e2e=${{ needs.e2e.result }}
+        run: |
+          failed=0
+          for entry in $RESULTS; do
+            part="${entry%%=*}" result="${entry#*=}"
+            echo "$part: $result"
+            [ "$result" = "success" ] && continue
+            if [ "$result" = "skipped" ]; then
+              # A docs-only change skips everything but the scope job.
+              [ "$CODE" = "false" ] && [ "$part" != "scope" ] && continue
+            fi
+            echo "::error::$part ended as $result"
+            failed=1
+          done
+          exit "$failed"
 
   # ── Database tests ─────────────────────────────────────────────────
   # A migration can't be taken back once it has run on the live database, so
@@ -283,6 +426,10 @@ jobs:
           check_table_column "scheduled_reports" "id" || FAILED=1
           check_table_column "ticket_integrations" "pagerduty_routing_key" || FAILED=1
           check_table_column "ticket_integrations" "opsgenie_api_key" || FAILED=1
+          # Stopping or pausing a test, and a test report, read these.
+          check_table_column "engagements" "customer_paused_at" || FAILED=1
+          check_table_column "engagement_findings" "cve_ids" || FAILED=1
+          check_table_column "engagement_retests" "planned_for" || FAILED=1
 
           if [ "$FAILED" -ne 0 ]; then
             echo ""

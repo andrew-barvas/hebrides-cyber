@@ -6,6 +6,7 @@
 import { chromium, type Page, type Request } from "playwright";
 import type { SiteHealth } from "../siteHealth";
 import { collectSiteHealth, visitAsPhone, warmUp, watchRequests } from "./siteHealth";
+import { refuseIfPaced } from "../testPace";
 import { confirmDomXss, type DomXssVerdict } from "./xssConfirm";
 
 export type RuntimeScripts = {
@@ -93,6 +94,7 @@ function fromMainFrame(page: Page, req: Request): boolean {
 export async function checkPlaywrightPageLoad(targetUrl: string): Promise<PlaywrightResult> {
   let browser;
   try {
+    refuseIfPaced("playwright");
     browser = await chromium.launch({ args: ["--no-sandbox", "--disable-setuid-sandbox"] });
     const page = await browser.newPage();
     const warm = await warmUp(page);
