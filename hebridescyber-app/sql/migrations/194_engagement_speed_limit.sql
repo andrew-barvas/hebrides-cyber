@@ -1,4 +1,4 @@
--- Migration 193: a test can have a speed limit the customer agrees to (EX-34).
+-- Migration 194: a test can have a speed limit the customer agrees to (EX-34).
 --
 --   engagements.max_requests_per_second
 --       the most requests a second we may send to each system, 1 to 50. Null: no

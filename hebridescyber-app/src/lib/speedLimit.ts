@@ -1,5 +1,5 @@
 // The most requests a second a customer agrees we may send to each system in a
-// test (migration 193). Pure, client-safe.
+// test (migration 194). Pure, client-safe.
 export const MIN_PER_SECOND = 1;
 export const MAX_PER_SECOND = 50;
 

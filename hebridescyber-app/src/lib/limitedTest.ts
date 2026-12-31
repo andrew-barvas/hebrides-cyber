@@ -1,4 +1,4 @@
-// Which test with a speed limit (migration 193) covers a system right now. The
+// Which test with a speed limit (migration 194) covers a system right now. The
 // worker asks before a run starts, to hold it to the speed and to keep to one run
 // at a time, and again while it runs, in case the limit was lowered.
 import type { SupabaseClient } from "@supabase/supabase-js";

@@ -47,7 +47,7 @@ export type EngagementRow = {
   roe_signed_by_name: string | null;
   roe_signed_by_role: string | null;
   expires_at: string | null;
-  /** The most requests a second to each system (migration 193). Null: none agreed. */
+  /** The most requests a second to each system (migration 194). Null: none agreed. */
   max_requests_per_second?: number | null;
 };
 
@@ -319,7 +319,7 @@ export async function takeSystemOut(admin: SupabaseClient, id: string, host: str
 
 export type SpeedLimitOutcome = { outcome: "set" | "same" | "not_lower"; was: number | null } | { outcome: "over" | "not_found" };
 
-/** Calls set_engagement_speed_limit() (migration 193), which decides who may move it which way. */
+/** Calls set_engagement_speed_limit() (migration 194), which decides who may move it which way. */
 export async function setSpeedLimit(admin: SupabaseClient, id: string, by: string, perSecond: number | null): Promise<EngagementResult<SpeedLimitOutcome>> {
   const { data, error } = await admin.rpc("set_engagement_speed_limit", { p_engagement_id: id, p_by: by, p_per_second: perSecond });
   if (error) return rpcFailure(error);

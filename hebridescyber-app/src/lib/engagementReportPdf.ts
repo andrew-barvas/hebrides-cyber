@@ -63,7 +63,7 @@ export type EngagementPdfInput = {
   engagement: Pick<EngagementRow, "reference" | "customer_name" | "window_start" | "window_end" | "roe_document_ref" | "roe_signed_at"> & {
     evidence_deleted_at?: string | null;
     max_requests_per_second?: number | null;
-    /** Checks left out of automated runs because they can't keep to that speed (migration 193). */
+    /** Checks left out of automated runs because they can't keep to that speed (migration 194). */
     speed_checks_not_run?: string[] | null;
   };
   report: { status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };

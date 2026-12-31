@@ -4,7 +4,7 @@
 // while the test runs, and never raise it. Session only. Like the stop (abort.ts)
 // it has no plan gate and no rate limit: a customer can only narrow the test with it.
 //
-// set_engagement_speed_limit() (migration 193) decides which way it may move. A run
+// set_engagement_speed_limit() (migration 194) decides which way it may move. A run
 // already under way at a higher speed is halted by the watchdog
 // (src/lib/offensiveWatchdog.ts). Sends nothing to any target.
 import type { NextApiRequest, NextApiResponse } from "next";

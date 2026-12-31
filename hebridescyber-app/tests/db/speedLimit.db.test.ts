@@ -86,7 +86,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("set_engagement_speed_limit() (real Postgres)
   });
 
   it("can be run again", async () => {
-    await q(readMigration("193_engagement_speed_limit.sql"));
+    await q(readMigration("194_engagement_speed_limit.sql"));
     expect(await set(5)).toEqual({ outcome: "set", was: null });
   });
 });
