@@ -115,7 +115,7 @@ function AssetDetails({ row, ctx }: { row: ListedExposure; ctx: RowContext }) {
 
   return (
     <section aria-label={`Details of ${row.asset.label}`} className="space-y-3">
-      <h3 className="text-sm font-semibold text-cybertext">About this asset</h3>
+      <h2 className="text-sm font-semibold text-cybertext">About this asset</h2>
       {row.asset.kind === "service" && <p className="text-xs text-cybermuted">A service shares its website&apos;s details, so a change here is a change to both.</p>}
       {deviceLocked && <p className="text-xs text-cybermuted">Only the account owner can change a device&apos;s details.</p>}
       <div className="grid gap-3 sm:grid-cols-3">

@@ -3,8 +3,6 @@ import Link from "next/link";
 import { ERRORS, NOTICE_MONTHS, publishedScopeHelp, referenceGroups, type Field, type ReferenceEntry } from "@/lib/apiContract/reference";
 
 // Built once at deploy time from the same contract as /openapi.json.
-export const dynamic = "force-static";
-
 export const metadata: Metadata = {
   title: "API reference: scans, findings, sites and threats — Hebrides Cyber",
   description: "Every route of the Hebrides Cyber API: what to send, what comes back, the scope each needs, error codes and how much notice we give before a change.",

@@ -99,6 +99,7 @@ export default function ShareLinks({ scanId, token }: { scanId: string; token: s
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <select
+          aria-label="When the link stops working"
           value={expiryDays ?? "none"}
           onChange={(e) => setExpiryDays(e.target.value === "none" ? null : Number(e.target.value))}
           className="rounded-md border border-cyberborder bg-cyberbg px-3 py-2 text-sm text-cybertext focus:border-neon focus:outline-hidden transition-colors"

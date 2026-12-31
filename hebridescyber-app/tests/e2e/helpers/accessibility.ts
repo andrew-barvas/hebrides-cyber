@@ -17,6 +17,11 @@ export async function accessibilityProblems(page: Page): Promise<string[]> {
   const problems: string[] = [];
   for (const theme of THEMES) {
     await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+    // Measured only once the new colours are painted: before that, half the page still has the old ones.
+    await page.evaluate(async () => {
+      for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
+      await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
+    });
     const found = await page.evaluate(async () => {
       const { violations } = await axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"], resultTypes: ["violations"] });
       return violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" ")} (${/contrast of [\d.]+ \(.*?\)/.exec(n.failureSummary ?? "")?.[0] ?? v.help})`));
