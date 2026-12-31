@@ -94,7 +94,7 @@ function Trend() {
 export default function SampleLookoutReportPage() {
   return (
     <div className="min-h-screen bg-cyberbg text-cybertext">
-      <main className="mx-auto max-w-3xl space-y-8 px-4 py-10 sm:px-6">
+      <div className="mx-auto max-w-3xl space-y-8 px-4 py-10 sm:px-6">
         <div className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-2 text-sm text-warning" role="note">
           Example report. Harbour Bakery is a fictional business and every detail below is made up to show what a Lookout report contains.
         </div>
@@ -189,7 +189,7 @@ export default function SampleLookoutReportPage() {
         <p className="text-xs text-cybermuted">
           Prepared from automated external checks of what is reachable from the internet. An indicator, not a certification or a penetration test.
         </p>
-      </main>
+      </div>
     </div>
   );
 }

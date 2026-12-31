@@ -196,7 +196,7 @@ function AllowlistEditor({
         placeholder={"203.0.113.7\n198.51.100.0/24\n2001:db8::/48"}
         spellCheck={false}
         aria-describedby={`${fieldId}-help`}
-        className="w-full rounded-md border border-cyberborder bg-cyberpanel px-3 py-2 font-mono text-xs text-cybertext placeholder-cybermuted/60 focus:border-neon transition-colors"
+        className="w-full rounded-md border border-cyberborder bg-cyberpanel px-3 py-2 font-mono text-xs text-cybertext placeholder-cybermuted focus:border-neon transition-colors"
       />
       <p id={`${fieldId}-help`} className="text-xs text-cybermuted leading-relaxed">
         Leave empty to allow any address. From anywhere else this key gets a 401, exactly like an invalid key, so a
