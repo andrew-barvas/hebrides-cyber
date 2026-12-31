@@ -28,6 +28,10 @@ on:
       - "hebridescyber-app/src/lib/engagement*.ts"
       - "hebridescyber-app/src/lib/offensive*.ts"
       - "hebridescyber-app/src/lib/toolHalt.ts"
+      # Payments, first to last (paymentJourney.db.test.ts).
+      - "hebridescyber-app/src/lib/paymentGrace.ts"
+      - "hebridescyber-app/src/lib/startMonitoring.ts"
+      - "hebridescyber-app/src/lib/stripePrices.ts"
       # Backup and restore (backup.db.test.ts).
       - "hebridescyber-app/src/lib/backupFile.ts"
       - "hebridescyber-app/src/scripts/databaseBackup.ts"
