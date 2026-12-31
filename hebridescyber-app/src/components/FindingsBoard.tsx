@@ -11,6 +11,7 @@
 // finding (src/lib/findingStatus.ts).
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Columns3 } from "lucide-react";
+import { FindingFiles } from "./FindingFiles";
 import {
   FindingComments,
   FindingHistory,
@@ -75,6 +76,7 @@ function BoardCardView({
   const id = useId();
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [comments, setComments] = useState(card.commentCount);
+  const [files, setFiles] = useState(0);
   const moveButton = useRef<HTMLButtonElement>(null);
   const movable = canAct && column !== "resolved";
 
@@ -166,7 +168,8 @@ function BoardCardView({
       {commentsOpen && (
         <div id={`${id}-comments`}>
           <FindingComments token={token} account={account} host={card.host} checkId={card.checkId} title={card.title} onCountChange={setComments} />
-          <FindingHistory token={token} account={account} host={card.host} checkId={card.checkId} title={card.title} version={`${card.status} ${card.assigneeEmail} ${comments}`} />
+          <FindingFiles token={token} account={account} host={card.host} checkId={card.checkId} title={card.title} onCountChange={setFiles} />
+          <FindingHistory token={token} account={account} host={card.host} checkId={card.checkId} title={card.title} version={`${card.status} ${card.assigneeEmail} ${comments} ${files}`} />
         </div>
       )}
     </article>

@@ -57,6 +57,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   pulse_days: {},
   finding_triage: {},
   finding_comments: {},
+  finding_files: {},
   finding_assignments: {},
   finding_work_status: {},
   fix_plans: {},
