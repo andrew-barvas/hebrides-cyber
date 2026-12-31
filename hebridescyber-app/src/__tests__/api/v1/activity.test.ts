@@ -117,8 +117,9 @@ describe("GET /api/v1/activity", () => {
   it("refuses what it can't follow, and never ignores it", async () => {
     seed([event(10)]);
     const cursor = json(await call()).next_cursor;
-    for (const query of [{ cursor: "made-up" }, { area: "nope" }, { limit: "0" }, { limit: "501" }, { limit: "ten" }, { from: "yesterday" }, { from: ago(400 * 24 * 60) }, { from: ago(-60) }, { from: ago(50), cursor }]) {
-      const res = await call(query as Record<string, string>);
+    const refused: Array<Record<string, string>> = [{ cursor: "made-up" }, { area: "nope" }, { limit: "0" }, { limit: "501" }, { limit: "ten" }, { from: "yesterday" }, { from: ago(400 * 24 * 60) }, { from: ago(-60) }, { from: ago(50), cursor }];
+    for (const query of refused) {
+      const res = await call(query);
       expect([res.statusCode, typeof json(res).error], JSON.stringify(query)).toEqual([400, "string"]);
     }
   });
