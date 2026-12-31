@@ -5,6 +5,7 @@
 //
 // Adding a field to a response means adding it here: the tests fail on a field
 // the contract doesn't name.
+import { ACTIVITY_AREAS, type ActivityArea } from "../activityAreas";
 import { z } from "zod";
 import { SUMMARY_SECTIONS } from "../apiSummary";
 import { COVERAGE_STATUSES } from "../engagementCoverage";
@@ -73,6 +74,26 @@ export const siteListSchema = z.object({ sites: z.array(siteSchema), count: z.nu
 export const siteAddedSchema = z.object({
   added: z.boolean().describe("false when it was already monitored."),
   site: siteSchema.describe("www.example.com and example.com count as one site, so this can be the other one."),
+});
+
+export const activityListSchema = z.object({
+  events: z.array(
+    z.object({
+      id: z.string().describe("The same event always has the same id."),
+      created_at: time,
+      action: z.string().describe("A fixed word, such as api_key.created. New ones are added as the product grows."),
+      area: z.enum(Object.keys(ACTIVITY_AREAS) as [ActivityArea, ...ActivityArea[]]),
+      what: z.string().describe("What happened, in words. The wording can change: match on action."),
+      who: z.string().describe("Who did it, in words: an email address, or Hebrides Cyber when it was us."),
+      actor: z.string().nullable().describe("The person's id. null when it was us, automatic or someone with a link."),
+      actor_email: z.string().nullable(),
+      resource_type: z.string().nullable(),
+      resource_id: z.string().nullable(),
+      metadata: z.record(z.string(), z.unknown()).nullable().describe("Details, which differ by action."),
+    })
+  ),
+  next_cursor: z.string().nullable().describe("Keep it, and send it next time to get only what's new. null when there's nothing yet: send the same request again."),
+  has_more: z.boolean().describe("true when there's more to collect now. false when you're up to date."),
 });
 
 export const deviceListSchema = z.object({

@@ -8,9 +8,9 @@
 // as "not enabled", never as "no breaches" (rule 7). Only counts and breach
 // names are used; individual addresses are never stored or shown.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { chunk, readAllRows } from "./pagedRead";
 import type { HibpBreach, HibpResult } from "./scanners/hibp";
 
-export const REPORT_SCAN_LOOKBACK = 200;
 const BREACHES_PER_SITE = 10;
 
 export type SiteBreaches =
@@ -56,21 +56,25 @@ export function breachesFromScans(scans: readonly ScanRow[]): ReportBreaches {
   return { available: sites.length > 0, sites: sites.sort((a, b) => a.host.localeCompare(b.host)) };
 }
 
+function unread(error: { message: string }): ReportBreaches {
+  console.error("[lookout-breaches] read failed:", error.message);
+  return { available: false, failed: true, sites: [] };
+}
+
 export async function loadReportBreaches(supabaseAdmin: SupabaseClient, customer: string, periodEnd: string): Promise<ReportBreaches> {
   try {
-    const { data, error } = await supabaseAdmin
-      .from("scans")
-      .select("target_url, created_at, scan_results(hibp:results->hibp)")
-      .eq("owner", customer)
-      .eq("status", "completed")
-      .lte("created_at", `${periodEnd}T23:59:59Z`)
-      .order("created_at", { ascending: false })
-      .limit(REPORT_SCAN_LOOKBACK);
-    if (error) {
-      console.error("[lookout-breaches] read failed:", error.message);
-      return { available: false, failed: true, sites: [] };
+    // Each address's newest scan, not the newest few hundred of the account's:
+    // a site scanned less often would be left out without a word.
+    const latest = await readAllRows<{ id: string; target_url: string; created_at: string }>(() => supabaseAdmin.rpc("latest_scans_until", { p_owner: customer, p_until: periodEnd }));
+    if (!latest.ok) return unread(latest.error);
+    const byScan = new Map<string, HibpResult | null>();
+    for (const ids of chunk(latest.rows.map((s) => s.id))) {
+      const { data, error } = await supabaseAdmin.from("scan_results").select("scan_id, hibp:results->hibp").in("scan_id", ids);
+      if (error) return unread(error);
+      for (const r of (data ?? []) as Array<{ scan_id: string; hibp: HibpResult | null }>) byScan.set(r.scan_id, r.hibp);
     }
-    return breachesFromScans((data ?? []) as ScanRow[]);
+    const scans = latest.rows.map((s) => ({ target_url: s.target_url, created_at: s.created_at, scan_results: { hibp: byScan.get(s.id) ?? null } }));
+    return breachesFromScans(scans.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
   } catch {
     return { available: false, failed: true, sites: [] };
   }

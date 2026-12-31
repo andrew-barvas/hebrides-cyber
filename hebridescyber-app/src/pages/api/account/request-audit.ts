@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { respondInternalError } from "@/lib/apiError";
 import { sendEmail, escapeHtml } from "@/lib/email";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { getAuditTier, isAuditTierId, type AuditTierId } from "@/lib/auditTiers";
@@ -43,11 +44,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!parsed) return;
   const { tier, targetUrl, notes } = parsed;
 
-  const { data: profile } = await supabaseAdmin
+  const { data: profile, error: profileError } = await supabaseAdmin
     .from("users")
     .select("email, company_name")
     .eq("id", caller.ownerId)
     .maybeSingle();
+  if (profileError) return respondInternalError(res, "account/request-audit", profileError, { publicMessage: "We could not send your request. Try again." });
   if (!profile?.email) return res.status(404).json({ error: "Account profile not found" });
 
   const id = randomUUID();

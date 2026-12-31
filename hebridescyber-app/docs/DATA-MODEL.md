@@ -29,6 +29,7 @@ service-role key. Isolation is tested on real Postgres in
 | `176_engagement_records.sql` | Dec 2026 | Engagement edits in one transaction each, with a version an approval must name; everyone who edited an engagement or report since it was last approved; the terms a customer agreed to (`offensive_scan_authorizations.agreed`); published report versions can't be deleted by themselves; staff ids, approval columns and re-check plans hidden from accounts |
 | `185_scope_additions.sql` | Dec 2026 | Adding a system to a running test: `engagement_scope_requests` (asked, signed, approved), `engagement_scope_versions` (the whole scope after each change, kept as written) and `engagement_scope_hosts.joined_at`, with one function for each step. Both tables are service role only |
 | `188_notices.sql` | Dec 2026 | New `notices`: one row for each person an alert was sent to, for the Notices page. Service role only |
+| `194_engagement_speed_limit.sql` | Dec 2026 | A speed limit for a test: `engagements.max_requests_per_second` (1 to 50, or none), changed only through `set_engagement_speed_limit()`, and `speed_checks_not_run`, the checks left out to keep to it. |
 
 ## Device agent tables (migration 086, P1-5)
 
@@ -210,6 +211,7 @@ Design: [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.1. Code in `src/lib/assetRe
 | `clients` (166) | An agency's own list of clients: a name, whether it is archived and, from 173, `logo_url` (a file under `branding/<owner>/clients/` in the public container). A label only: gives nobody access, holds no contact details | Service role only; read and changed through `/api/clients` |
 | `client_sites` (166) | Which client each of the account's sites belongs to, one a host. The key on (client, owner) stops a site pointing at another account's client | Service role only; read and changed through `/api/clients` |
 | `usage_monthly` (163) | API calls and AI calls an account made in a month (UTC): one row an account, month and kind. `count_usage()` adds one; `account_usage()` reads a month, working out scans and scan time from `scans` and `scan_jobs`. No keys, addresses, prompts or answers | Service role only; read through `/api/account/usage` |
+| `phone_use_weeks` (195) | Weekly totals for deciding on a native app: people who used the dashboard, how many on a phone, how many we couldn't tell, and how many have alerts on a phone. No account, name or browser. `count_phone_use()` makes the row from `auth.sessions` | Service role only (RLS on, no policies) |
 | `free_check_days` | How many free checks finished each day (migration 155): a date and a number, nothing about the site or who asked. `count_free_check()` adds one; `weekly_funnel()` reads it with the sign-up, first-proof and first-payment totals | Service role only (RLS on, no policies) |
 
 All cascade from `auth.users`, so account erasure removes them. `cleanup-retention.ts` deletes `asset_events` older than 13 months. Criticality and environment edited on the register are mirrored onto every `monitored_targets` row for the host.

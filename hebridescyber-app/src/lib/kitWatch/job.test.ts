@@ -189,6 +189,13 @@ describe("runKitWatchCheck", () => {
     expect((await runKitWatchCheck(missing.client, deps())).migrationPending).toBe(true);
   });
 
+  it("doesn't call an address it couldn't read a missing one", async () => {
+    const { client } = db([row({ version: "7.4.4", eol: null })], (c) => (c.table === "users" && c.columns === "email" ? { error: { message: "down" } } : undefined));
+    const r = await runKitWatchCheck(client, deps({ fetchEolProduct: async () => [{ cycle: "7.4", eol: "2020-01-01" }] }));
+    expect(r.errors).toContain(`could not read the email address of owner ${OWNER}: down`);
+    expect(r.errors.join()).not.toContain("no email address on file");
+  });
+
   it("reports an owner without an email address and a failed stamp", async () => {
     const { client } = db([row({ version: "7.4.4", eol: null })], (c) => {
       if (c.table === "users" && c.columns === "email") return { data: null };

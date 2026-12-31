@@ -1,7 +1,8 @@
 // An account's own activity log: read by audit_logs.owner (migration 094), so
 // it holds the rows recorded for that account and no other. auditCatalogue.ts
 // decides which actions and details go out. Used by the activity page
-// (/api/account/activity) and the download (/api/account/audit-export).
+// (/api/account/activity), the download (/api/account/audit-export) and the
+// API that a customer's own tools collect it from (/api/v1/activity).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ActivityArea } from "./activityAreas";
 import { actionsIn, shownAction } from "./auditCatalogue";
@@ -137,7 +138,58 @@ export async function loadActivity(supabase: SupabaseClient, ownerId: string, q:
     const last = page[page.length - 1];
     after = { at: last.created_at, id: last.id };
   }
+  const named = await nameThem(supabase, ownerId, kept);
+  return named.ok ? { ok: true, rows: named.rows, next: more ? writeCursor(kept[kept.length - 1]) : null } : named;
+}
 
+/** The most events one API reply holds. */
+export const ACTIVITY_API_MAX = 500;
+/**
+ * How old an event must be before the API gives it. One is stamped when its
+ * change starts and seen when it's saved, so a newer one can show first, and a
+ * tool that carried on from that would never see the older.
+ */
+export const ACTIVITY_SETTLE_SECONDS = 60;
+
+export type ActivitySinceQuery = { from: string; until: string; limit: number; area?: ActivityArea; after?: ActivityCursor | null };
+
+/**
+ * The oldest `limit` events the account is shown, from `from` or after a cursor,
+ * and before `until`. `last` is the last one given: null when there are none.
+ * It never points at a hidden event, which would say that one happened.
+ */
+export async function loadActivitySince(supabase: SupabaseClient, ownerId: string, q: ActivitySinceQuery): Promise<{ ok: true; rows: ActivityRow[]; last: string | null; more: boolean } | { ok: false; error: string }> {
+  const kept: AuditRow[] = [];
+  let after = q.after ?? null;
+  let more = false;
+  while (!more) {
+    let query = supabase.from("audit_logs").select(COLUMNS).eq("owner", ownerId).lt("created_at", q.until);
+    if (q.area) query = query.in("action", actionsIn(q.area));
+    query = after ? query.or(`created_at.gt."${after.at}",and(created_at.eq."${after.at}",id.gt."${after.id}")`) : query.gte("created_at", q.from);
+    const { data, error } = await query
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(Math.min(PAGE_ROWS, Math.max(q.limit + 1, MIN_READ)));
+    if (error) return { ok: false, error: error.message };
+    const page = (data ?? []) as AuditRow[];
+    if (page.length === 0) break;
+    for (const r of page) {
+      if (!shownAction(r.action)) continue;
+      if (kept.length === q.limit) {
+        more = true;
+        break;
+      }
+      kept.push(r);
+    }
+    const last = page[page.length - 1];
+    after = { at: last.created_at, id: last.id };
+  }
+  const named = await nameThem(supabase, ownerId, kept);
+  return named.ok ? { ok: true, rows: named.rows, last: kept.length > 0 ? writeCursor(kept[kept.length - 1]) : null, more } : named;
+}
+
+/** Each event as its account sees it, with our staff and testers told apart from its own people. */
+async function nameThem(supabase: SupabaseClient, ownerId: string, kept: AuditRow[]): Promise<{ ok: true; rows: ActivityRow[] } | { ok: false; error: string }> {
   const people = [...new Set(kept.flatMap((r) => (r.actor && r.actor !== ownerId ? [r.actor] : [])))];
   const staff = new Set<string>();
   const testers = new Set<string>();
@@ -150,5 +202,5 @@ export async function loadActivity(supabase: SupabaseClient, ownerId: string, q:
     if (tested.error && !isMissingSchemaError(tested.error)) return { ok: false, error: tested.error.message };
     for (const t of (tested.data ?? []) as Array<{ tester_id: string }>) testers.add(t.tester_id);
   }
-  return { ok: true, rows: kept.map((r) => readableActivity(r, staff, ownerId, testers)!), next: more ? writeCursor(kept[kept.length - 1]) : null };
+  return { ok: true, rows: kept.map((r) => readableActivity(r, staff, ownerId, testers)!) };
 }
