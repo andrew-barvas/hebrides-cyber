@@ -29,6 +29,7 @@
 
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { deleteOwnerScreenshotFiles } from "../lib/engagementScreenshots";
+import { deleteOwnerFindingFiles } from "../lib/findingFiles";
 import { cancelSubscriptionOnce, deleteOwnerBlobs, eraseAccount, findAccount, planErasure } from "../lib/accountErasure";
 import { SCREENSHOT_CONTAINER } from "../lib/estateScreenshots";
 import { getStripe } from "../lib/stripeClient";
@@ -82,7 +83,7 @@ async function main() {
       ? undefined
       : (id) => cancelSubscriptionOnce(getStripe(), id),
     deleteReportBlobs,
-    deleteStoredImages: async (ownerId) => (await deleteOwnerScreenshotFiles(supabaseAdmin, ownerId)) + (await deleteStoredImages(ownerId)),
+    deleteStoredImages: async (ownerId) => (await deleteOwnerScreenshotFiles(supabaseAdmin, ownerId)) + (await deleteOwnerFindingFiles(supabaseAdmin, ownerId)) + (await deleteStoredImages(ownerId)),
     deleteTrustDocuments: (ownerId) => deleteOwnerDocumentFiles(supabaseAdmin, ownerId),
   });
 

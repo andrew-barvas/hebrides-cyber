@@ -25,6 +25,7 @@ import { COMMENT_MAX, type FindingComment } from "@/lib/findingWork";
 import type { FindingHistoryEntry } from "@/lib/findingHistory";
 import type { FindingSeverity } from "@/lib/findingsView";
 import { cn } from "@/lib/utils";
+import { FindingFiles } from "./FindingFiles";
 
 const SELECT_CLASS =
   "h-10 w-full rounded-md border border-cyberborder bg-cyberbg px-3 text-sm text-cybertext focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40";
@@ -503,6 +504,7 @@ export function FindingWorkPanel({
 }) {
   const [moving, setMoving] = useState(false);
   const [comments, setComments] = useState(0);
+  const [files, setFiles] = useState(0);
   const moveButton = useRef<HTMLButtonElement>(null);
 
   return (
@@ -538,7 +540,8 @@ export function FindingWorkPanel({
         />
       )}
       <FindingComments token={token} account={account} host={finding.host} checkId={finding.checkId} title={finding.title} onCountChange={setComments} />
-      <FindingHistory token={token} account={account} host={finding.host} checkId={finding.checkId} title={finding.title} version={`${finding.status} ${since} ${comments}`} />
+      <FindingFiles token={token} account={account} host={finding.host} checkId={finding.checkId} title={finding.title} onCountChange={setFiles} />
+      <FindingHistory token={token} account={account} host={finding.host} checkId={finding.checkId} title={finding.title} version={`${finding.status} ${since} ${comments} ${files}`} />
     </div>
   );
 }

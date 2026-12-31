@@ -53,6 +53,7 @@ export default function PrivacyPage() {
             <li>Authentication metadata (sign-in timestamps, MFA enrolment) managed by Supabase Auth</li>
             <li>The names and logos of your clients, if you use the client list, and which of your sites are theirs. A logo is stored at a long, random web address that anyone who has it can open, so that report emails can show it. Deleting a client deletes its name and logo from the list, and any report scheduled for them</li>
             <li>The email addresses you ask us to send scheduled reports to</li>
+            <li>Comments you write and files you attach to a finding, and who added them. Files are stored encrypted, and are shown only to your account and its team</li>
           </ul>
 
           <h3>2b. Scan data</h3>
@@ -252,6 +253,7 @@ export default function PrivacyPage() {
           <ul>
             <li><strong>Account data:</strong> for as long as your account is active, then deleted within 30 days of account closure.</li>
             <li><strong>Scan results:</strong> retained for 12 months then purged automatically.</li>
+            <li><strong>Comments and files on findings:</strong> until they are deleted, or your account is erased.</li>
             <li><strong>Microsoft 365 connection:</strong> the tenant ID, until you disconnect or your account is erased. Results are kept as part of the scan.</li>
             <li><strong>Contact enquiries:</strong> retained for 12 months, then deleted.</li>
             <li><strong>Threat emails without an account:</strong> until you stop them. A request you don&apos;t confirm is deleted after 7 days.</li>

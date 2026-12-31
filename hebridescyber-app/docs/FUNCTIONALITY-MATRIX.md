@@ -192,6 +192,7 @@ required) · **key-or-session** (either credential) · **admin**
 | `admin/kit-watch.ts` | admin session | admin | ✅ **server** — `requireAdmin`; lists free-text "other" items and maps one to a catalogue entry (audited `kit_item.mapped`) |
 | `findings/assign.ts` | key-or-session | — | n/a — caller's own account; assignee must be the owner or a team member (400 otherwise); `?account=` read for team members (session only) (#249, #250) |
 | `findings/accounts.ts` | key-or-session | — | n/a — session lists own account plus each team owner's; an API key gets only its own (#250) |
+| `findings/files.ts` | session only | Pro to add; reading and deleting on any plan | ✅ **server** — `planGate`; team members read, acting roles add, whoever added a file or the owner deletes (SC-27) |
 | `findings/index.ts` `?account=` | session only | — | ✅ **server** — `callerCanView` (team membership); read-only, 404 off-team (#250) |
 | `estate/history.ts` | key-or-session | — | n/a — caller's own data, no plan gate |
 | `estate/map.ts` | key-or-session | — | n/a — caller's own data, no plan gate (#265) |

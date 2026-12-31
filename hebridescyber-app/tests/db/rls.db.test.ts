@@ -610,6 +610,25 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("finding_files (192)", () => {
+    it("are service-role-only, and the database refuses an unsealed key, an unlisted kind and one that is too big", async () => {
+      const add = (over: Record<string, unknown> = {}) => {
+        const row = { owner: A, target_host: "a.test", check_id: "c.1", name: "a.txt", content_type: "application/pdf", size_bytes: 10, sha256: "a".repeat(64), object_key: "ff1", key_sealed: "enc:v1:a:b:c", ...over };
+        const keys = Object.keys(row);
+        return [`insert into finding_files (${keys.join(", ")}) values (${keys.map((_, n) => `$${n + 1}`).join(", ")})`, Object.values(row)] as const;
+      };
+      await db.pool.query(...(add() as [string, unknown[]]));
+      try {
+        await expectServiceRoleOnly(["finding_files"]);
+        for (const bad of [{ key_sealed: "plain-key" }, { content_type: "text/html" }, { size_bytes: 2097153 }, { name: "" }]) {
+          expect(await asActor(db, service, (c) => attempt(c, ...(add({ object_key: "ff2", ...bad }) as [string, unknown[]])))).toMatchObject({ ok: false, code: "23514" });
+        }
+      } finally {
+        await db.pool.query("delete from finding_files");
+      }
+    });
+  });
+
   describe("engagement_tester_access (172)", () => {
     it("are service-role-only, one live row per tester, and never the customer", async () => {
       const ADD = "insert into engagement_tester_access (engagement_id, owner, tester_id, ends_at) values ($1, $2, $3, now() + interval '1 day')";
