@@ -1,5 +1,5 @@
 // GET/POST/DELETE /api/findings/files: files attached to one finding (migration
-// 191, src/lib/findingFiles.ts). A logged-in session only.
+// 192, src/lib/findingFiles.ts). A logged-in session only.
 //
 //   GET    ?host=<host>&checkId=<id>[&account=<owner id>]
 //          → { available, canAct, items: FindingFile[] }, oldest first

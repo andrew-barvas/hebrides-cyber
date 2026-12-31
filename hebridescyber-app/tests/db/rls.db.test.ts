@@ -610,7 +610,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
-  describe("finding_files (191)", () => {
+  describe("finding_files (192)", () => {
     it("are service-role-only, and the database refuses an unsealed key, an unlisted kind and one that is too big", async () => {
       const add = (over: Record<string, unknown> = {}) => {
         const row = { owner: A, target_host: "a.test", check_id: "c.1", name: "a.txt", content_type: "application/pdf", size_bytes: 10, sha256: "a".repeat(64), object_key: "ff1", key_sealed: "enc:v1:a:b:c", ...over };

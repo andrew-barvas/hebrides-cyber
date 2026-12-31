@@ -110,7 +110,7 @@ control characters removed) and always rendered as React text with
 
 ### Files
 
-`finding_files` (191, `src/lib/findingFiles.ts`): evidence such as a change request,
+`finding_files` (192, `src/lib/findingFiles.ts`): evidence such as a change request,
 a log or a screenshot, on the same `(owner, target_host, check_id)`.
 
 - **What is taken** goes by the content, not the name: pictures, PDFs and UTF-8

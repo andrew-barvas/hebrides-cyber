@@ -1,4 +1,4 @@
--- Migration 191: files attached to a finding (SC-27, src/lib/findingFiles.ts,
+-- Migration 192: files attached to a finding (SC-27, src/lib/findingFiles.ts,
 -- docs/FINDING-WORKFLOW.md section 5).
 --
 -- Keyed like finding_comments (091): (owner, target_host, check_id), so a file
