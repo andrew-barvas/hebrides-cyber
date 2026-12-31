@@ -8,6 +8,7 @@
 //       /api/account/ce-assessment;
 //   (c) combineReadiness() merging the two into a per-control status, rendered
 //       alongside the questionnaire the customer edits (autosaved on change).
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { getSession } from "@/lib/auth";
@@ -16,6 +17,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { assessCeReadiness } from "@/lib/cyberEssentialsReadiness";
+import { deviceLines, type DeviceCeEvidence } from "@/lib/deviceAgent/ceEvidence";
 import type { KitWatchEvidence } from "@/lib/kitWatch/patchEvidence";
 import type { ThreatFixInput } from "@/lib/threatWatch/fixEvidence";
 import {
@@ -25,6 +27,7 @@ import {
   type CeAnswerValue,
   type CombinedControl,
 } from "@/lib/ceSelfAssessment";
+import { cn } from "@/lib/utils";
 import type { Finding } from "@/lib/scanners";
 
 const ANSWER_OPTIONS: { value: CeAnswerValue; label: string }[] = [
@@ -41,6 +44,8 @@ const STATUS_STYLE: Record<CombinedControl["status"], { badge: string; label: st
   "not-assessed": { badge: "bg-cybertext/10 text-cybermuted border-cyberborder", label: "N/A" },
 };
 
+const LINE_TONE = { ok: "text-neon", problem: "text-danger", unknown: "text-cybertext" } as const;
+
 const OVERALL_STYLE = {
   ready: { color: "text-emerald-400", bar: "bg-emerald-500", label: "Ready" },
   partial: { color: "text-amber-400", bar: "bg-amber-500", label: "Partially ready" },
@@ -53,6 +58,8 @@ export default function CeAssessment({ token }: { token: string | null }) {
   const [kitWatch, setKitWatch] = useState<KitWatchEvidence | null>(null);
   // Threat Watch's 14-day fix record (Pro and up), merged into the same control.
   const [threatWatch, setThreatWatch] = useState<ThreatFixInput | null>(null);
+  // What the account's devices report (Pro and up), shown beside each answer.
+  const [devices, setDevices] = useState<DeviceCeEvidence | "unread" | null>(null);
   const [answers, setAnswers] = useState<Map<string, CeAnswer>>(new Map());
   const [loading, setLoading] = useState(true);
   const [available, setAvailable] = useState(true);
@@ -105,6 +112,19 @@ export default function CeAssessment({ token }: { token: string | null }) {
       setThreatWatch("unread");
     }
   }, [token]);
+  // (e) Device settings. As above: a plan without them leaves them out, and a
+  // failed read says so, because it could be hiding a contradiction.
+  const loadDevices = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetch("/api/account/ce-devices", { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setDevices(((await res.json()) as { evidence?: DeviceCeEvidence | null }).evidence ?? null);
+      else if (res.status === 500) setDevices("unread");
+    } catch {
+      setDevices("unread");
+    }
+  }, [token]);
+  const onDevices = devices === "unread" ? null : devices;
   const scanReport = useMemo(() => (scanFindings ? assessCeReadiness(scanFindings, { kitWatch, threatWatch }) : null), [scanFindings, kitWatch, threatWatch]);
 
   // (b) Saved answers from the API.
@@ -123,6 +143,7 @@ export default function CeAssessment({ token }: { token: string | null }) {
     setLoadError(null);
     void loadKitWatch();
     void loadThreatWatch();
+    void loadDevices();
     Promise.all([loadScan(), loadAnswers()])
       .catch((err: Error) => {
         if (!cancelled) setLoadError(err.message);
@@ -133,9 +154,9 @@ export default function CeAssessment({ token }: { token: string | null }) {
     return () => {
       cancelled = true;
     };
-  }, [loadScan, loadAnswers, loadKitWatch, loadThreatWatch]);
+  }, [loadScan, loadAnswers, loadKitWatch, loadThreatWatch, loadDevices]);
 
-  const combined = useMemo(() => combineReadiness(scanReport, [...answers.values()]), [scanReport, answers]);
+  const combined = useMemo(() => combineReadiness(scanReport, [...answers.values()], onDevices), [scanReport, answers, onDevices]);
 
   const persist = useCallback(
     async (next: Map<string, CeAnswer>) => {
@@ -205,6 +226,13 @@ export default function CeAssessment({ token }: { token: string | null }) {
       </Card>
 
       {threatWatch === "unread" && <Alert variant="warning">We couldn&apos;t read your Threat Watch fixes, so they aren&apos;t counted below. Reload the page to try again.</Alert>}
+      {devices === "unread" && <Alert variant="warning">We couldn&apos;t read your devices, so what they report isn&apos;t shown below. Reload the page to try again.</Alert>}
+      {onDevices && (
+        <p className="text-xs text-cybermuted">
+          {onDevices.reporting} of {onDevices.total} device{onDevices.total === 1 ? "" : "s"} with our agent sent a report in the last week. What they say is shown beside your answers, but doesn&apos;t answer for you: devices without the agent aren&apos;t counted.{" "}
+          <Link href="/dashboard/cyber-essentials/devices" className="text-neon hover:underline">See your devices</Link>
+        </p>
+      )}
       {saveState === "error" && <Alert variant="danger">Couldn&apos;t save your last answer. Change it again to retry.</Alert>}
 
       {/* Per-control questionnaire + merged status */}
@@ -226,6 +254,13 @@ export default function CeAssessment({ token }: { token: string | null }) {
                 <li key={q.key}>
                   <p className="text-sm text-cybertext">{q.prompt}</p>
                   <p className="mt-0.5 text-[11px] text-cybermuted">{q.help}</p>
+                  {onDevices &&
+                    deviceLines(onDevices, q.key).map((line) => (
+                      <p key={line.text} className="mt-1 break-words text-xs text-cybermuted">
+                        <span className={cn("font-medium", LINE_TONE[line.state])}>Your devices</span> · {line.text}
+                      </p>
+                    ))}
+                  {q.conflict && <p className="mt-1 text-xs text-warning">This doesn&apos;t match your answer. Fix it, change your answer, or check the device is in scope.</p>}
                   <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={q.prompt}>
                     {ANSWER_OPTIONS.map((opt) => {
                       const selected = q.answer === opt.value;

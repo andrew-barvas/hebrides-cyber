@@ -149,6 +149,14 @@ ISO 27001 controls are those of the 2022 edition. A
 finding with no framework tag means "doesn't genuinely apply to any of the
 three," never a forced mapping.
 
+The **Cyber Essentials** page also asks what a scan can't see. If you have
+computers with our agent (Pro and up), what they report appears beside each
+answer: firewall, malware protection, guest account, screen lock, supported
+operating system, updates within 14 days and how many administrators. It never
+answers for you, because other devices may not have the agent. If a device
+contradicts a "Yes", that answer stops counting as met until you fix it or
+change it. A device that has gone quiet counts as not known.
+
 ### 3.3 Reporting and output
 
 - **Scored report** (0–100, weighted by finding severity) with a plain-

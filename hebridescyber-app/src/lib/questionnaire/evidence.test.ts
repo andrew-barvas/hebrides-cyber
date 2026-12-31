@@ -9,26 +9,28 @@ import { loadEvidenceFacts, summariseDevices } from "./evidence";
 import { draftFromEvidence } from "./topics";
 
 const NOW = new Date("2026-11-27T12:00:00Z");
+const PC = { name: "PC", token_expires_at: "2027-06-01T00:00:00Z", posture: { items: [{ id: "firewall", state: "ok", detail: null }] } };
 
 describe("summariseDevices", () => {
   it("is null with no active device", () => {
     expect(summariseDevices([], NOW)).toBeNull();
-    expect(summariseDevices([{ revoked_at: "2026-11-01", last_seen_at: null, patch_status: "passes", last_match: null }], NOW)).toBeNull();
+    expect(summariseDevices([{ ...PC, revoked_at: "2026-11-01", last_seen_at: null, patch_status: "passes", last_match: null }], NOW)).toBeNull();
   });
 
   it("counts reporting devices by status, leaving out stale and silent ones", () => {
     const d = summariseDevices(
       [
-        { revoked_at: null, last_seen_at: "2026-11-26T00:00:00Z", patch_status: "passes", last_match: { osEol: { state: "unsupported" } } },
-        { revoked_at: null, last_seen_at: "2026-11-27T00:00:00Z", patch_status: "fails", last_match: null },
-        { revoked_at: null, last_seen_at: "2026-11-25T00:00:00Z", patch_status: "at_risk", last_match: { osEol: null } },
-        { revoked_at: null, last_seen_at: "2026-11-25T00:00:00Z", patch_status: "unknown", last_match: null },
-        { revoked_at: null, last_seen_at: "2025-01-01T00:00:00Z", patch_status: "passes", last_match: null },
-        { revoked_at: null, last_seen_at: null, patch_status: "never_reported", last_match: null },
+        { ...PC, revoked_at: null, last_seen_at: "2026-11-26T00:00:00Z", patch_status: "passes", last_match: { osEol: { state: "unsupported" } } },
+        { ...PC, revoked_at: null, last_seen_at: "2026-11-27T00:00:00Z", patch_status: "fails", last_match: null },
+        { ...PC, revoked_at: null, last_seen_at: "2026-11-25T00:00:00Z", patch_status: "at_risk", last_match: { osEol: null } },
+        { ...PC, revoked_at: null, last_seen_at: "2026-11-25T00:00:00Z", patch_status: "unknown", last_match: null },
+        { ...PC, revoked_at: null, last_seen_at: "2025-01-01T00:00:00Z", patch_status: "passes", last_match: null },
+        { ...PC, revoked_at: null, last_seen_at: null, patch_status: "never_reported", last_match: null },
       ],
       NOW,
     );
-    expect(d).toEqual({ total: 6, reporting: 4, passes: 1, atRisk: 1, fails: 1, unsupportedOs: 1, lastSeenAt: "2026-11-27T00:00:00Z" });
+    expect(d).toMatchObject({ total: 6, reporting: 4, passes: 1, atRisk: 1, fails: 1, unsupportedOs: 1, lastSeenAt: "2026-11-27T00:00:00Z" });
+    expect(d?.settings?.checks["firewalls.host"]).toEqual([{ ok: 4, problem: 0, unknown: 2, names: [] }]);
   });
 });
 
@@ -65,7 +67,7 @@ describe("loadEvidenceFacts", () => {
       m365_tenants: { data: { last_checked_at: "2026-11-21T00:00:00Z" } },
       workspace_connections: { data: null },
       ce_self_assessment: { data: [{ question_key: "user-access.mfa", answer: "yes", updated_at: "2026-11-10T00:00:00Z" }] },
-      agent_devices: { data: [{ revoked_at: null, last_seen_at: "2026-11-26T00:00:00Z", patch_status: "passes", last_match: null }] },
+      agent_devices: { data: [{ ...PC, revoked_at: null, last_seen_at: "2026-11-26T00:00:00Z", patch_status: "passes", last_match: null }] },
       trust_documents: { data: [{ kind: "policy", title: "Infosec policy", uploaded_at: "2026-09-01T00:00:00Z", target_host: "acme.co.uk" }] },
       security_profiles: { data: [{ target_host: "acme.co.uk" }] },
     };
