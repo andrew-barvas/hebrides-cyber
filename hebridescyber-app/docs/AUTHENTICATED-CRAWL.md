@@ -39,6 +39,24 @@ hand.
   UI's checkbox and any marketing copy say about using a dedicated test account, never a personal/admin
   login) is also still owed before this is promoted beyond the dashboard's own in-form copy.
 
+## Tokens, OAuth2 and APIs (SC-31, shipped 2026-12-31)
+`siteLogin.ts` is the one place a saved sign-in is read and turned into request headers. Migration 189 adds two
+kinds to cookie and basic: `bearer` (an access token or API key, sent as `Authorization: Bearer` or in a named
+header) and `oauth2` (client credentials).
+
+- **OAuth2**: the token service is asked for a token before the details are saved, and once at the start of each
+  scan. The token is shared by `authCheck` and `apiSignedIn` and never stored. Redirects aren't followed, and only
+  known OAuth error codes are explained: what the service said is never shown.
+- **A sign-in that can't be used is an `error`** in both checks: refused, run out (from a JWT's `exp`), or not
+  decryptable. It never falls back to scanning signed out.
+- **Saving either kind** needs the Agency plan, a verified domain and an https site. OAuth2 tries are limited to
+  20 an hour.
+- **`apiSignedIn.ts`** reads the documented API endpoints. Its rules are at the top of the file. An API description
+  is only text, so any address in it that isn't on the site's own origin is skipped.
+- **The sign-in stays on the site, encrypted**: the start page's redirects are now followed by hand, because `fetch`
+  drops `Authorization` and `Cookie` when a redirect leaves the site but not a header like `X-API-Key`. An `http://`
+  link or redirect on an https site is asked for over https.
+
 ## Safety rules
 1. Read-only. The crawler issues GETs only; logout/delete/cancel (always) and billing/payment/invite/export
    style links (signed in) are never followed.
@@ -55,7 +73,6 @@ hand.
    gates it.
 
 ## Not done yet (later slices)
-- **Bearer-token and OAuth2 client-credentials logins** (the rest of SC-31).
 - **Per-target opt-in toggle** and an owner-supplied exclusion list for paths.
 - **SPA route discovery** so client-routed apps expose more than their shell.
 

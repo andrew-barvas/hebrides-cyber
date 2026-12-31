@@ -3929,3 +3929,20 @@ the Microsoft Purview audit log is on as well: Purview portal → Audit → if
 you see "Start recording user and admin activity", select it. Consider
 sending sign-in and audit logs to a Log Analytics workspace or your SIEM
 for longer retention than the default 30 days.`;
+
+export const API_SIGNED_IN_SHARED_CACHE = `This endpoint's answer is private, but its Cache-Control header lets shared
+caches keep a copy. Shared caches sit between the API and its users: a CDN, a
+reverse proxy or an office web filter. If one keeps a private answer, the next
+person to ask for the same address can be given it without signing in.
+
+1. **Send \`Cache-Control: no-store\`** on every answer that depends on who is
+   asking. Use \`private\` instead if the person's own browser may keep it.
+2. **Remove \`public\` and \`s-maxage\`** from those answers. For a signed-in
+   request, they are what gives a shared cache permission to keep it.
+3. **Check your CDN's own rules.** One that is told to cache everything under
+   \`/api\` can ignore these headers. Leave private paths out of it.
+4. **Clear the cache** once it is fixed, so copies already kept are removed.
+
+To check it, ask for the endpoint while signed in and look at the headers:
+
+    curl -sS -D - -o /dev/null -H "Authorization: Bearer YOUR_TOKEN" https://your-api/path`;
