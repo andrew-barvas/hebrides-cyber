@@ -39,10 +39,11 @@ export default function NoticeList() {
 
   const load = useCallback(async () => {
     const mine = ++asked.current;
-    setProblem(null);
     try {
       const fresh = await read();
-      if (mine === asked.current) setPage(fresh);
+      if (mine !== asked.current) return;
+      setPage(fresh);
+      setProblem(null);
     } catch {
       if (mine === asked.current) setProblem("read");
     }
@@ -55,6 +56,7 @@ export default function NoticeList() {
   function filter(change: () => void) {
     change();
     setPage(null);
+    setProblem(null);
   }
 
   async function older() {

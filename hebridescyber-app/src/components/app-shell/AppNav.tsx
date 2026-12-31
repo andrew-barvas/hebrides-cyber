@@ -78,12 +78,15 @@ export function activeNavHref(pathname: string, items: readonly NavItem[] = NAV_
 /** How many notices are unread, beside the link to them. */
 function Unread({ href, unread }: { href: string; unread: number }) {
   if (href !== "/dashboard/notices" || unread < 1) return null;
+  const shown = unread > 99 ? "99+" : unread;
   return (
-    <span className="ml-auto rounded-full bg-neon px-1.5 text-xs font-semibold text-cyberbg">
-      <span className="sr-only"> </span>
-      {unread > 99 ? "99+" : unread}
-      <span className="sr-only"> unread</span>
-    </span>
+    <>
+      {" "}
+      <span className="ml-auto rounded-full bg-neon px-1.5 text-xs font-semibold text-cyberbg" aria-hidden="true">
+        {shown}
+      </span>
+      <span className="sr-only">{`${shown} unread`}</span>
+    </>
   );
 }
 
