@@ -347,7 +347,7 @@ export default function AssetRegister({ token, initialAccount = "", initialSeenB
 
       {token && (
         <SavedViews<RegisterViewSpec, SavedRegisterView>
-          key={account}
+          key={`views:${account}`}
           api="/api/asset-register/views"
           allLabel="All assets"
           starters={STARTER_REGISTER_VIEWS}
@@ -471,7 +471,7 @@ export default function AssetRegister({ token, initialAccount = "", initialSeenB
       {error && <Alert variant="danger">{error}</Alert>}
 
       {token && meta && !meta.readOnly && (importing ? (
-        <ImportAssets key={account} token={token} account={account} onSaved={() => setSaves((n) => n + 1)} onClose={() => setImporting(false)} />
+        <ImportAssets key={`import:${account}`} token={token} account={account} onSaved={() => setSaves((n) => n + 1)} onClose={() => setImporting(false)} />
       ) : (
         <Button size="sm" variant="secondary" onClick={() => setImporting(true)}>
           Import a list
@@ -624,7 +624,7 @@ export default function AssetRegister({ token, initialAccount = "", initialSeenB
         </>
       )}
 
-      {token && canEdit && <AssetBulkBar key={account} token={token} account={account} selected={selected} onClear={() => setSelected(NO_SELECTION)} onDone={() => setSaves((n) => n + 1)} />}
+      {token && canEdit && <AssetBulkBar key={`bulk:${account}`} token={token} account={account} selected={selected} onClear={() => setSelected(NO_SELECTION)} onDone={() => setSaves((n) => n + 1)} />}
     </div>
   );
 }

@@ -20,7 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader("Allow", "PATCH, DELETE");
     return res.status(405).json({ error: "Method not allowed" });
   }
-  const access = await registerViewAccess(req, res, ROUTE, await authenticateApiRequest(req));
+  const access = await registerViewAccess(req, res, ROUTE, await authenticateApiRequest(req), req.query.account);
   if (!access) return;
   const id = typeof req.query.id === "string" ? req.query.id : "";
   if (!UUID_RE.test(id)) return res.status(404).json({ error: "View not found" });

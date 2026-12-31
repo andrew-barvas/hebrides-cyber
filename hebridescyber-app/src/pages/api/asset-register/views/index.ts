@@ -20,7 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader("Allow", "GET, POST");
     return res.status(405).json({ error: "Method not allowed" });
   }
-  const access = await registerViewAccess(req, res, ROUTE, await authenticateApiRequest(req));
+  const access = await registerViewAccess(req, res, ROUTE, await authenticateApiRequest(req), req.query.account);
   if (!access) return;
   if (req.method === "POST") {
     const body = parseBody(registerViewCreateSchema, req.body, res);

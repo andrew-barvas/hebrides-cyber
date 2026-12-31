@@ -82,4 +82,16 @@ describe("saved views on the register", { timeout: 15_000 }, () => {
     await userEvent.selectOptions(await screen.findByLabelText("View"), await screen.findByRole("option", { name: "Laptops" }));
     expect(screen.getByLabelText("Kind", { selector: "select" })).toHaveValue("device");
   });
+
+  // The picker, the import form and the bulk bar once shared a key, and React drew the picker twice.
+  it("keeps one of everything when the import form is open and the list changes", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<AssetRegister token="t" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Import a list" }));
+    await userEvent.selectOptions(screen.getByLabelText("View"), "starter:high");
+    await waitFor(() => expect(lists().at(-1)).toContain("criticality=high"));
+    expect(screen.getAllByRole("button", { name: "Save as a view" })).toHaveLength(1);
+    expect(errors.mock.calls.filter(([m]) => String(m).includes("same key"))).toEqual([]);
+    errors.mockRestore();
+  });
 });

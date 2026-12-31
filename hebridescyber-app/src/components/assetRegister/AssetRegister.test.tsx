@@ -97,7 +97,7 @@ describe("AssetRegister", { timeout: 15_000 }, () => {
     expect(within(laptop).getByText("Unassigned")).toBeInTheDocument();
     expect(within(table).getByText("your monitored site list, a scan's subdomain list")).toBeInTheDocument();
     await waitFor(() => expect(within(within(table).getByRole("row", { name: /shop\.example/ })).getByText("3")).toBeInTheDocument());
-    expect(screen.getByRole("status")).toHaveTextContent("2 assets shown.");
+    expect(screen.getByText("2 assets shown.")).toHaveAttribute("role", "status");
   });
 
   it("re-queries when a filter changes and a summary count toggles its filter", async () => {

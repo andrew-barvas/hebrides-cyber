@@ -7,7 +7,7 @@ import { checkRateLimit } from "../rateLimit";
 import type { ViewScope } from "../savedViews";
 import { firstQueryValue, REGISTER_EDIT_POLICY, REGISTER_READ_POLICY, resolveRegisterContext } from "./http";
 
-export async function registerViewAccess(req: NextApiRequest, res: NextApiResponse, route: string, caller: ApiCaller | null): Promise<ViewScope | null> {
+export async function registerViewAccess(req: NextApiRequest, res: NextApiResponse, route: string, caller: ApiCaller | null, account: string | string[] | undefined): Promise<ViewScope | null> {
   if (!caller) {
     res.status(401).json({ error: "Unauthorized" });
     return null;
@@ -23,6 +23,6 @@ export async function registerViewAccess(req: NextApiRequest, res: NextApiRespon
     res.status(429).json({ error: "Too many requests. Please try again shortly." });
     return null;
   }
-  const ctx = await resolveRegisterContext(supabaseAdmin, res, route, caller.ownerId, firstQueryValue(req.query.account));
+  const ctx = await resolveRegisterContext(supabaseAdmin, res, route, caller.ownerId, firstQueryValue(account));
   return ctx && { ownerId: ctx.ownerId, callerId: caller.ownerId, role: ctx.role };
 }
