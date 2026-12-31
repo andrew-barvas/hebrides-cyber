@@ -144,6 +144,7 @@ function BlogEditor({
   const [coverImageUrl, setCoverImageUrl] = useState(post?.cover_image_url ?? "");
   const [metaDescription, setMetaDescription] = useState(post?.meta_description ?? "");
   const [ogImage, setOgImage] = useState(post?.og_image ?? "");
+  const [correction, setCorrection] = useState(post?.correction ?? "");
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -224,7 +225,7 @@ function BlogEditor({
         og_image: ogImage || null,
       };
       if (post) {
-        await apiFetch(`/api/admin/blog/${post.slug}`, token, { method: "PATCH", body: JSON.stringify(payload) });
+        await apiFetch(`/api/admin/blog/${post.slug}`, token, { method: "PATCH", body: JSON.stringify({ ...payload, correction }) });
       } else {
         await apiFetch("/api/admin/blog", token, { method: "POST", body: JSON.stringify(payload) });
       }
@@ -414,6 +415,22 @@ function BlogEditor({
             rows={22}
             className="w-full resize-y font-mono"
           />
+
+          {post && (
+            <div>
+              <label htmlFor="post-correction" className="mb-1 block font-mono text-xs text-cybermuted">
+                Correction (shown at the top of the post with today&apos;s date: what was wrong, and what it says now)
+              </label>
+              <AdminTextarea
+                id="post-correction"
+                value={correction}
+                onChange={(e) => { setCorrection(e.target.value); markDirty(); }}
+                rows={2}
+                maxLength={1000}
+                className="w-full resize-y"
+              />
+            </div>
+          )}
 
           <AdminInput
             type="text"

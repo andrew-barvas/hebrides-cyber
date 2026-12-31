@@ -121,6 +121,7 @@ export type BlogPostFull = BlogPost & {
   author_id: string;
   meta_description: string | null;
   og_image: string | null;
+  correction?: string | null;
 };
 
 export type AuditLog = {
