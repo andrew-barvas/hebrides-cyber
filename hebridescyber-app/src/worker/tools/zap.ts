@@ -10,6 +10,7 @@
 
 import type { Finding } from "../../lib/scanners/index";
 import { outsideGuard } from "../../lib/publicNetwork";
+import { refuseIfPaced } from "../../lib/testPace";
 import { assertNotHalted, currentHalt } from "../../lib/toolHalt";
 import { zapFindings } from "./zapFindings";
 
@@ -141,6 +142,8 @@ export async function runZap(targetUrl: string, options: ZapOptions = {}): Promi
   }
 
   try {
+    // ZAP sends from its own service, where we can't hold it back.
+    refuseIfPaced("zap");
     // --- Spider scan --------------------------------------------------------
     await runZapScan(zapApiUrl, "spider", targetUrl, zapApiKey, ZAP_SPIDER_POLL_MS, ZAP_SPIDER_TIMEOUT_MS);
 

@@ -13,6 +13,8 @@
 //
 // A failed handshake is "don't know" (null), never evidence for or against.
 import { connect as tlsConnect, type ConnectionOptions } from "node:tls";
+import { pacedConnection } from "../testPace";
+import { currentHalt } from "../toolHalt";
 
 export const STAPLING_ATTEMPTS = 6;
 const HANDSHAKE_TIMEOUT_MS = 8_000;
@@ -40,8 +42,10 @@ export type TlsServing = {
 export type ReadCert = (host: string, port: number, sendServerName: boolean) => Promise<CertRead | null>;
 
 /** One handshake. Nothing is sent over the connection afterwards. */
-export const readServedCert: ReadCert = (host, port, sendServerName) =>
-  new Promise((resolve) => {
+export const readServedCert: ReadCert = async (host, port, sendServerName) => {
+  // Asked first so that, with no limit, it connects at once as before.
+  if (currentHalt()?.pace) await pacedConnection(host);
+  return new Promise((resolve) => {
     let stapled = false;
     // requestOCSP is documented for tls.connect() but missing from its type.
     const options: ConnectionOptions & { requestOCSP: boolean } = {
@@ -74,6 +78,7 @@ export const readServedCert: ReadCert = (host, port, sendServerName) =>
     });
     socket.on("error", () => resolve(null));
   });
+};
 
 /**
  * Reads the certificate served with and without a server name. With
