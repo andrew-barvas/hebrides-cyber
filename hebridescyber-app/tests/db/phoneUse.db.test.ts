@@ -1,4 +1,4 @@
-// Migration 193 against real Postgres: people counted once each from the sign-ins
+// Migration 195 against real Postgres: people counted once each from the sign-ins
 // Supabase holds, totals only, and each site's newest scan up to a day.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, asActor, attempt, createTestDb, type TestDb } from "./harness";
