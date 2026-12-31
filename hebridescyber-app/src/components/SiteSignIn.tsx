@@ -199,14 +199,14 @@ export function SiteSignIn({ monitoredTargetId, status, onChange }: { monitoredT
         ))}
       </div>
       {choice === "oauth2" && (
-        <label className="flex min-h-6 items-start gap-2 text-sm text-cybertext">
-          <input type="checkbox" checked={inForm} onChange={(e) => setInForm(e.target.checked)} className="mt-1" />
+        <label className="flex min-h-11 items-center gap-3 text-sm text-cybertext sm:min-h-6">
+          <input type="checkbox" checked={inForm} onChange={(e) => setInForm(e.target.checked)} className="size-5 shrink-0 accent-neon sm:size-4" />
           Send the client ID and secret in the form, not the Authorization header
         </label>
       )}
       {choice === "login" && (
-        <label className="flex min-h-6 items-start gap-2 text-sm text-cybertext">
-          <input type="checkbox" required checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} className="mt-1" />
+        <label className="flex min-h-11 items-center gap-3 text-sm text-cybertext sm:min-h-6">
+          <input type="checkbox" required checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} className="size-5 shrink-0 accent-neon sm:size-4" />
           This is a test account I&apos;m authorised to use for scanning this site, not my personal login or anyone else&apos;s.
         </label>
       )}
