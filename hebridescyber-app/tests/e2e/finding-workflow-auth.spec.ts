@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { signIn, ACCESS_TOKEN, TEST_USER } from "./helpers/session";
 import { mockApi, mockSupabase } from "./helpers/mocks";
 import { SUBSCRIPTION } from "./helpers/fixtures";
+import { phoneProblems } from "./helpers/phone";
 
 // Finding statuses, comments and the board (migration 091,
 // docs/FINDING-WORKFLOW.md), driven by keyboard only: every step below is a
@@ -65,6 +66,7 @@ test("a finding's status changes and a comment is added from the keyboard in the
       comments.push(item);
       return { status: 201, json: { item } };
     },
+    "GET /api/findings/files": { json: { available: true, canAct: true, items: [] } },
     "PUT /api/findings/status": (call) => {
       status = (call.body as { status: string }).status;
       return { json: { item: { targetHost: "a.example", checkId: "headers.hsts", status, since: "2026-12-14T09:00:00Z", stillDetected: false } } };
@@ -160,3 +162,40 @@ test("the list and board link to each other", async ({ page }) => {
   await page.getByRole("link", { name: "List view" }).click();
   await expect(page).toHaveURL(/\/dashboard\/findings$/);
 });
+
+for (const width of [1280, 360]) {
+  for (const theme of ["dark", "light"] as const) {
+    test(`files are attached to a finding at ${width}px in ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript((t) => localStorage.setItem("hc-theme", t), theme);
+      const old = { id: "f1", name: `${"change-request-".repeat(6)}approved.pdf`, size: 1_400_000, createdAt: "2026-12-14T10:00:00Z", addedByEmail: "a-colleague-with-a-long-name@accounts-department.example-holdings-group.co.uk", canDelete: true };
+      const api = await mockApi(page, {
+        "GET /api/findings": { json: listBody([row({})]) },
+        "GET /api/findings/accounts": { json: { accounts: [{ ownerId: TEST_USER.id, email: null, role: "owner", own: true }] } },
+        "GET /api/findings/assign": { json: { available: true, assignees: [] } },
+        "GET /api/findings/comments": { json: { available: true, canAct: true, items: [] } },
+        "GET /api/findings/files": { json: { available: true, canAct: true, items: [old] } },
+        "POST /api/findings/files": (call) => ({ status: 201, json: { item: { ...old, id: "f2", name: (call.body as { name: string }).name, size: 5, addedByEmail: TEST_USER.email } } }),
+        "DELETE /api/findings/files": { json: { deleted: 1 } },
+      });
+      await page.goto("/dashboard/findings");
+      await page.getByRole("button", { name: "Status and comments for Missing HSTS on a.example" }).click();
+      const files = page.getByRole("region", { name: /^Files on Missing HSTS/ });
+
+      // A real picture, redrawn here by the page itself before it is sent.
+      await files.getByLabel("Attach a file").setInputFiles("public/icon-192.png");
+      await expect(files.getByText("File attached.")).toBeVisible();
+      const [sent] = api.to("POST", "/api/findings/files").map((c) => c.body as { name: string; dataUrl: string });
+      expect(sent.name).toBe("icon-192.png");
+      expect(sent.dataUrl).toMatch(/^data:image\/jpeg;base64,\/9j\//);
+
+      await files.getByRole("button", { name: `Delete ${old.name}` }).click();
+      await expect(files.getByRole("button", { name: `Yes, delete ${old.name}` })).toBeVisible();
+      if (width === 360) expect(await phoneProblems(page, "main")).toEqual([]);
+      await files.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/finding-files-${width}-${theme}.png` });
+      await files.getByRole("button", { name: `Yes, delete ${old.name}` }).click();
+      await expect(files.getByText("File deleted.")).toBeVisible();
+    });
+  }
+}

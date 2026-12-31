@@ -119,6 +119,7 @@ Design: [`FINDING-WORKFLOW.md`](FINDING-WORKFLOW.md). Rules in `src/lib/findingS
 | `finding_triage.state` | Gains `not_applicable` (the CHECK is replaced) | Unchanged: owner read, service-role write |
 | `finding_work_status` | Where the fix stands for an open finding: `status` (`in_progress`, `mitigated`, `awaiting_validation`), `set_by`, `set_at`. One row per (owner, target_host, check_id); no row = open. Never written by the scanner | Service role only (RLS on, no policies) |
 | `finding_comments` | Plain-text notes on a finding: `author` (null once the author's account is deleted), `body` (1–2000 characters after trimming), `created_at` | Owner and their team members read (RLS); writes and deletes service role only, through `/api/findings/comments` |
+| `finding_files` (192) | Files attached to a finding: `name`, `content_type`, `size_bytes`, `sha256`, `added_by`, and where the sealed file is (`object_key`, `key_sealed`). The file itself is in the private bucket `finding-files` | Service role only, through `/api/findings/files` |
 
 All cascade from `auth.users` with the owner.
 

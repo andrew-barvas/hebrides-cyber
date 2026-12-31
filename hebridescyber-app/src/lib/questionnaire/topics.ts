@@ -11,6 +11,7 @@
 //     answers it, such as an uploaded document;
 //   - the customer's own self-assessment answers are cited as theirs, at
 //     medium confidence, never as something we checked.
+import { deviceConflict, deviceLines, deviceSupport } from "../deviceAgent/ceEvidence";
 import { AGENT_AVAILABLE } from "../deviceAgent/agentRelease";
 import { CE_QUESTIONS, type CeAnswerValue } from "../ceSelfAssessment";
 import { KIND_LABELS, type DocumentKind } from "../trustDocumentKinds";
@@ -105,12 +106,30 @@ const declaredOf = (facts: EvidenceFacts, key: string) => facts.declared.find((d
 /** The customer's self-assessment answers to `keys`, as a medium-confidence draft, or null. */
 function fromDeclared(facts: EvidenceFacts, keys: string[], extra: EvidenceCitation[] = []): Resolved | null {
   const found = keys.map((k) => declaredOf(facts, k)).filter((a): a is DeclaredAnswer => a !== null);
+  const against = keys.map((k) => deviceConflict(facts.devices?.settings, k)).filter((c): c is string => c !== null);
+  if (against.length) {
+    return draft(`No, not on every device. ${capitalise(against.join(", and "))}.`, "high", [settingsCite(facts, keys), ...found.map(declaredCite), ...extra], found.length ? "This goes by what your devices report, not your self-assessment answer. Fix them, or explain why they don't count." : null);
+  }
   if (!found.length) return null;
   // The weakest answer leads: one "No" among several "Yes" means "No".
   const order: CeAnswerValue[] = ["no", "partial", "yes", "na"];
   found.sort((a, b) => order.indexOf(a.answer) - order.indexOf(b.answer));
   const text = found.length === 1 ? declaredText(found[0]) : `${declaredText(found[0])}${found.slice(1).map((a) => ` ${capitalise(PRACTICE[a.questionKey] ?? "")}: ${DECLARED_WORD[a.answer].toLowerCase()}.`).join("")}`;
-  return draft(text, "medium", [...found.map(declaredCite), ...extra], "From your own self-assessment answers. Hebrides Cyber hasn't checked this.");
+  const agrees = deviceSupport(facts.devices?.settings, keys) !== null;
+  return draft(text, "medium", [...found.map(declaredCite), ...(agrees ? [settingsCite(facts, keys)] : []), ...extra], agrees ? "From your own self-assessment answers. The devices with our agent agree, but you may have others." : "From your own self-assessment answers. Hebrides Cyber hasn't checked this.");
+}
+
+/** Counts, not names: the answer goes to someone else's company. */
+function settingsCite(facts: EvidenceFacts, keys: string[]): EvidenceCitation {
+  const settings = facts.devices!.settings!;
+  return { source: "device_agent", label: `Device agent (${settings.reporting} of ${settings.total} devices reporting)`, detail: `${keys.flatMap((k) => deviceLines(settings, k, { names: false })).map((l) => l.text).join(". ")}.`, date: day(settings.asOf) };
+}
+
+/** What the devices back up, when the customer hasn't answered. Never more than low confidence: they may have others. */
+function fromDevices(facts: EvidenceFacts, keys: string[], what: string): Resolved | null {
+  const seen = deviceSupport(facts.devices?.settings, keys);
+  if (!seen) return null;
+  return draft(`Yes, on ${seen.devices} of our ${seen.total} enrolled device${seen.total === 1 ? "" : "s"}: ${what}.`, "low", [settingsCite(facts, keys)], "The evidence covers devices with our agent only. Confirm the rest before accepting.");
 }
 
 function docsOf(facts: EvidenceFacts, kind: DocumentKind, titleTest?: RegExp): EvidenceCitation[] {
@@ -278,7 +297,7 @@ function firewall(ctx: Ctx): Resolved {
   const checked = facts.sites.filter((s) => s.evaluated.ports);
   const extra = exposed.length ? [gapCite(facts, exposed)] : checked.length ? [scanCite(checked, "No remote access or file-sharing services found open to the internet.")] : [];
   if (exposed.length) return draft(`Not fully. Our latest scan found services open to the internet that a firewall should block: ${titlesOf(exposed).join("; ")}.`, "high", extra);
-  const declared = fromDeclared(facts, keys, extra);
+  const declared = fromDeclared(facts, keys, extra) ?? (keys.length === 1 ? fromDevices(facts, keys, "the firewall is on") : null);
   if (declared) return declared;
   if (checked.length) {
     return draft(
@@ -309,7 +328,7 @@ function adminAccounts({ facts }: Ctx): Resolved {
 
 function malware({ question, facts }: Ctx): Resolved {
   const keys = /updat|signature|definition/i.test(question) ? ["malware.protection", "malware.updates"] : ["malware.protection"];
-  return fromDeclared(facts, keys) ?? needsAnswer("Anti-malware on devices can't be seen from outside. Answer the Cyber Essentials self-assessment, or answer it yourself.");
+  return fromDeclared(facts, keys) ?? fromDevices(facts, keys, "malware protection is running") ?? needsAnswer("Anti-malware on devices can't be seen from outside. Answer the Cyber Essentials self-assessment, or answer it yourself.");
 }
 
 function declaredOnly(keys: string[], missing: string) {

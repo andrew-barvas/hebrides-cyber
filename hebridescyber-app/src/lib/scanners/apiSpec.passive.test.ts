@@ -100,6 +100,13 @@ describe("checkApiSpecPassive", () => {
     expect(canDetectFromResults({ apiSpec: r })({ checkId: "api-spec.excessive-data:/me" })).toBe(false);
   });
 
+  it("asks where the description says the API starts, not at the top of the site", async () => {
+    replies["GET /v2/users"] = () => json({ id: 1 });
+    const row = { target_url: SITE, spec_content: { ...spec({ "/users": { get: op(auth) } }), servers: [{ url: "/v2" }] } };
+    expect((await checkApiSpecPassive(SITE, db([row]), "o1")).findings.map((f) => f.checkId)).toEqual(["api-spec.auth-bypass:GET:/users"]);
+    expect(new Set(sent)).toEqual(new Set(["GET /v2/users", "OPTIONS /v2/users"]));
+  });
+
   it("marks endpoints past the limit as skipped, and bounds what it stores for a huge spec", async () => {
     const r = await scan(Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`/p${i}`, { get: {} }])));
     expect(r.endpointsTested).toBe(20);
@@ -140,6 +147,12 @@ describe("checkApiSpecInjection", () => {
   it("finds a database error, and a reflected script in every parameter", async () => {
     replies["GET /find"] = () => new Response("You have an error in your SQL syntax <script>alert(1)</script>", { status: 500 });
     expect((await inject({ "/find": { get: q("a", "b") } })).findings.map((f) => f.checkId).sort()).toEqual(["a", "b"].flatMap((p) => [`api-spec.sqli:GET:/find:${p}`, `api-spec.xss:GET:/find:${p}`]).sort());
+  });
+
+  it("tests where the description says the API starts", async () => {
+    replies["GET /v1/find"] = () => new Response("You have an error in your SQL syntax", { status: 500 });
+    const row = { target_url: SITE, spec_content: { swagger: "2.0", basePath: "/v1", paths: { "/find": { get: q("a") } } } };
+    expect((await checkApiSpecInjection(SITE, db([row]), "o1")).findings.map((f) => f.checkId)).toEqual(["api-spec.sqli:GET:/find:a"]);
   });
 
   it("closes nothing when the API was down, or for what is past its limits", async () => {

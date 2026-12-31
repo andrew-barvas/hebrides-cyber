@@ -238,6 +238,10 @@ const ID_ELSEWHERE: Case[] = [
   account("findings/assign"),
   account("findings/board"),
   account("findings/comments", { host: HOST, checkId: FINDING.checkId }),
+  account("findings/files", { host: HOST, checkId: FINDING.checkId }),
+  // The owner gets past the check, then stops: there is no file store here.
+  ask("findings/files", (i) => ({ id: i.file, account: ANN }), { owner: 500 }),
+  ask("findings/files", (i) => ({ id: i.file }), { owner: 500 }),
   account("findings/history", { host: HOST, checkId: FINDING.checkId }),
   account("findings/index"),
   account("pulse"),
@@ -290,6 +294,9 @@ const ID_ELSEWHERE: Case[] = [
   send("findings/assign", "PUT", () => ({ items: [{ targetHost: HOST, ...FINDING }], assigneeId: CARL }), { refusals: [400] }),
   { route: "findings/comments", method: "DELETE", query: (i) => ({ id: i.comment, account: ANN }) },
   { route: "findings/comments", method: "DELETE", query: (i) => ({ id: i.comment2 }) },
+  send("findings/files", "POST", () => ({ targetHost: HOST, ...FINDING, name: "a.txt", dataUrl: "data:text/plain;base64,YQ==", account: ANN }), { owner: 500 }),
+  { route: "findings/files", method: "DELETE", query: (i) => ({ id: i.file, account: ANN }), owner: 500 },
+  { route: "findings/files", method: "DELETE", query: (i) => ({ id: i.file }), owner: 500 },
   send("fix-plans/index", "POST", (i) => ({ scanId: i.scan, checkIds: [FINDING.checkId] })),
   send("generate-fix-pr", "POST", (i) => ({ scanId: i.scan, githubRepo: "example/site" }), { owner: 502 }),
   send("run-scan", "POST", (i) => ({ targetUrl: `https://${HOST}`, scanId: i.scan })),
@@ -456,6 +463,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     ids.discovered = await seed("asset_inventory", { owner, target_url: `https://${HOST}`, hostname: `old.${HOST}`, kind: "subdomain", review_state: "candidate" });
     ids.comment = await seed("finding_comments", { owner, target_host: HOST, check_id: FINDING.checkId, author: ANN, body: HOST });
     ids.comment2 = await seed("finding_comments", { owner, target_host: HOST, check_id: FINDING.checkId, author: ANN, body: HOST });
+    ids.file = await seed("finding_files", { owner, target_host: HOST, check_id: FINDING.checkId, added_by: ANN, name: `${HOST}.txt`, content_type: "text/plain; charset=utf-8", size_bytes: 1, sha256: "a".repeat(64), object_key: "file-k", key_sealed: "enc:v1:a:b:c" });
     ids.webhook = await seed("webhooks", { owner, url: `https://${HOST}/hook`, events });
     ids.delivery = await seed("webhook_deliveries", { owner, webhook_id: ids.webhook, event_id: "evt_annsdelivery", event_type: "scan.completed", status: "dead", payload: { host: HOST } });
     ids.key = await seed("api_keys", { owner, name: HOST });

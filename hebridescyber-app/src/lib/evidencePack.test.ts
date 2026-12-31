@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { summariseCeDevices, type CeDeviceRow } from "./deviceAgent/ceEvidence";
 import type { FindingRow } from "./findingsView";
 import { ceReadinessFromRows, insuranceAnswers, renderEvidencePackHtml, type EvidenceInputs } from "./evidencePack";
 
@@ -7,6 +8,44 @@ const row = (checkId: string, over: Partial<FindingRow> = {}): FindingRow =>
 
 const base: EvidenceInputs = { rows: [], scannedSites: [{ host: "a.example", lastScanAt: "2026-11-19T00:00:00Z" }], m365Checked: null, workspaceChecked: null, answers: [] };
 const byId = (input: EvidenceInputs) => Object.fromEntries(insuranceAnswers(input).map((a) => [a.id, a]));
+
+const pc = (name: string, items: Record<string, string>, over: Partial<CeDeviceRow> = {}): CeDeviceRow => ({ name, last_seen_at: "2026-11-26T08:00:00Z", token_expires_at: "2027-06-01T00:00:00Z", patch_status: "passes", posture: { items: Object.entries(items).map(([id, state]) => ({ id, state, detail: null })) }, last_match: { osEol: { state: "supported" } }, ...over });
+const on = { antivirus: "ok", antivirus_current: "ok" };
+const reports = (...rows: CeDeviceRow[]) => summariseCeDevices(rows, new Date("2026-11-27T00:00:00Z"));
+
+describe("what devices add to the pack", () => {
+  const yes = (questionKey: string) => ({ questionKey, answer: "yes" as const });
+
+  it("shows a gap when a device contradicts a declared Yes, as a count and not a name", () => {
+    const devices = reports(pc("ANNA-LAPTOP", { ...on, antivirus: "problem" }, { patch_status: "fails" }), pc("B", on));
+    const input = { ...base, answers: [yes("malware.protection"), yes("updates.patch-window")], devices };
+    const a = byId(input);
+    expect(a.endpoint_protection).toEqual(expect.objectContaining({ source: "gap", answer: "No: not on every device", detail: ["Malware protection isn't running on 1 of your 2 devices (device agent)."] }));
+    expect(a.patching).toMatchObject({ source: "gap", answer: "Partly: some devices are behind" });
+    const ce = ceReadinessFromRows([], input.answers, null, devices);
+    const html = renderEvidencePackHtml({ company: null, generatedAt: "2026-11-27T00:00:00Z", sites: [], ce, insurance: insuranceAnswers(input), fixFirst: [], devices: true });
+    expect(html).toContain("(but malware protection isn&#39;t running on 1 of your 2 devices)");
+    expect(html).toContain("reports from devices with our agent");
+    expect(html).not.toContain("ANNA-LAPTOP");
+  });
+
+  it("evidences protection only on the devices it could check", () => {
+    const a = byId({ ...base, devices: reports(pc("A", on), pc("B", {})) }).endpoint_protection;
+    expect(a).toMatchObject({ source: "evidenced", answer: "Yes, on the 1 device we could check" });
+    expect(a.detail.join(" ")).toContain("not known (1 device)");
+    expect(byId({ ...base, devices: reports(pc("B", {})) }).endpoint_protection.source).toBe("not_evidenced");
+    expect(byId({ ...base, answers: [yes("malware.protection")], devices: reports(pc("A", on)) }).endpoint_protection.source).toBe("declared");
+  });
+
+  it("keeps a late device in view beside other gaps, and when Threat Watch couldn't be read", () => {
+    const devices = reports(pc("A", on, { patch_status: "fails" }));
+    for (const over of [{ rows: [row("eol.unsupported")] }, { threats: "unread" as const }]) {
+      const a = byId({ ...base, ...over, devices }).patching;
+      expect(a.source).toBe("gap");
+      expect(a.detail.join(" ")).toContain("more than 14 days late on 1 of your 1 device");
+    }
+  });
+});
 
 describe("insuranceAnswers", () => {
   it("evidences what a clean scan shows, and never claims what it can't see", () => {

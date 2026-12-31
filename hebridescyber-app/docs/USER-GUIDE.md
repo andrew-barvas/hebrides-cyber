@@ -149,6 +149,14 @@ ISO 27001 controls are those of the 2022 edition. A
 finding with no framework tag means "doesn't genuinely apply to any of the
 three," never a forced mapping.
 
+The **Cyber Essentials** page also asks what a scan can't see. If you have
+computers with our agent (Pro and up), what they report appears beside each
+answer: firewall, malware protection, guest account, screen lock, supported
+operating system, updates within 14 days and how many administrators. It never
+answers for you, because other devices may not have the agent. If a device
+contradicts a "Yes", that answer stops counting as met until you fix it or
+change it. A device that has gone quiet counts as not known.
+
 ### 3.3 Reporting and output
 
 - **Scored report** (0–100, weighted by finding severity) with a plain-
@@ -176,6 +184,9 @@ three," never a forced mapping.
   criticality (and whether a site is production or staging). Accepted,
   false-positive and snoozed findings drop out. Also
   `GET /api/v1/findings?sort=priority`.
+- **Files on a finding** (Pro and up): attach a picture, PDF or text file, such as a
+  change request or a log, under a finding's "Status and comments". Up to 2 MB each
+  and 10 a finding. Stored encrypted, and open to your account and its team.
 - **Search your findings** — type a problem, site or CVE number under Findings.
   Every word must appear. It works with the filters, the CSV export and saved views.
   Give a finding to a colleague, change its status or check it's fixed from the

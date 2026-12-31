@@ -10,6 +10,7 @@
 // (CLAUDE.md rule 7): absent evidence can't produce a "Yes".
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CeAnswerValue } from "../ceSelfAssessment";
+import { summariseCeDevices, type CeDeviceRow, type DeviceCeEvidence } from "../deviceAgent/ceEvidence";
 import { displayStatus } from "../deviceAgent/patchRule";
 import { loadFindingsView, type FindingRow } from "../findingsView";
 import { latestScanOfEachSite } from "../latestScans";
@@ -38,6 +39,8 @@ export type DeviceEvidence = {
   /** Devices whose operating system is past its end of life. */
   unsupportedOs: number;
   lastSeenAt: string | null;
+  /** What their settings say about the self-assessment questions. */
+  settings: DeviceCeEvidence | null;
 };
 
 export type DocumentEvidence = { kind: DocumentKind; title: string; uploadedAt: string; host: string };
@@ -69,13 +72,13 @@ export const EMPTY_FACTS: EvidenceFacts = {
 
 const MAX_SITES = 10;
 
-type DeviceRow = { revoked_at: string | null; last_seen_at: string | null; patch_status: string; last_match: { osEol?: { state?: string } | null } | null };
+type DeviceRow = CeDeviceRow & { revoked_at: string | null };
 
 /** Pure: the device summary from agent_devices rows. Null when no device was ever enrolled. */
 export function summariseDevices(rows: DeviceRow[], now: Date): DeviceEvidence | null {
   const active = rows.filter((r) => !r.revoked_at);
   if (!active.length) return null;
-  const out: DeviceEvidence = { total: active.length, reporting: 0, passes: 0, atRisk: 0, fails: 0, unsupportedOs: 0, lastSeenAt: null };
+  const out: DeviceEvidence = { total: active.length, reporting: 0, passes: 0, atRisk: 0, fails: 0, unsupportedOs: 0, lastSeenAt: null, settings: summariseCeDevices(active, now) };
   for (const r of active) {
     const status = displayStatus(r.patch_status, r.last_seen_at, now);
     if (status === "never_reported" || status === "stale") continue;
@@ -102,7 +105,7 @@ export async function loadEvidenceFacts(supabaseAdmin: SupabaseClient, ownerId: 
     supabaseAdmin.from("m365_tenants").select("last_checked_at").eq("owner", ownerId).order("last_checked_at", { ascending: false }).limit(1).maybeSingle(),
     supabaseAdmin.from("workspace_connections").select("last_checked_at").eq("owner", ownerId).maybeSingle(),
     supabaseAdmin.from("ce_self_assessment").select("question_key, answer, updated_at").eq("owner", ownerId),
-    supabaseAdmin.from("agent_devices").select("revoked_at, last_seen_at, patch_status, last_match").eq("owner", ownerId),
+    supabaseAdmin.from("agent_devices").select("name, revoked_at, last_seen_at, token_expires_at, patch_status, posture, last_match").eq("owner", ownerId),
     supabaseAdmin.from("trust_documents").select("kind, title, uploaded_at, target_host").eq("owner", ownerId).is("deleted_at", null),
     supabaseAdmin.from("security_profiles").select("target_host").eq("owner", ownerId),
   ]);

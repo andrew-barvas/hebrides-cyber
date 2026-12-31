@@ -215,7 +215,7 @@ export async function deleteOwnerBlobs(container: BlobFolder, prefix: string, ow
 }
 
 export type ErasureDeps = {
-  /** Deletes the owner's logos and host screenshots. Throws to stop the erasure. */
+  /** Deletes the owner's logos, host screenshots and files on findings. Throws to stop the erasure. */
   deleteStoredImages?: (ownerId: string) => Promise<number>;
   /** Cancels the Stripe subscription now. Omit to leave billing alone (the operator chose --keep-stripe-subscription). */
   cancelStripeSubscription?: (subscriptionId: string) => Promise<void>;
@@ -245,7 +245,7 @@ export type ErasureResult = {
  *   1. cancel the Stripe subscription (an erased customer must not go on
  *      being billed); if that fails, nothing else has happened yet;
  *   2. delete report PDFs (the scan rows naming them go with the user),
- *      profile documents, logos and host screenshots;
+ *      profile documents, logos, host screenshots and files on findings;
  *   3. clear the person from the audit log, which outlives the account;
  *   4. delete the auth user — the schema's ON DELETE CASCADE removes the rest;
  *   5. clear the audit log again: Stripe's webhook for step 1 can land in
