@@ -14,7 +14,10 @@ describe.skipIf(!DB_TESTS_ENABLED)("quotes for a test (real Postgres)", () => {
     const row = { request_id: request, owner: OWNER, reference: "ENG-1", scan_profile: "exposure", systems: ["a.test"], includes: "A report", days: 1.5, price_pence: 400_000, vat: "extra", valid_until: "2027-02-01", ...over };
     const c = await db.pool.connect();
     try {
-      return await attempt(c, `insert into engagement_quotes (${Object.keys(row).join(", ")}) values (${Object.keys(row).map((_, i) => `$${i + 1}`).join(", ")})`, Object.values(row));
+      await c.query("begin");
+      const r = await attempt(c, `insert into engagement_quotes (${Object.keys(row).join(", ")}) values (${Object.keys(row).map((_, i) => `$${i + 1}`).join(", ")})`, Object.values(row));
+      await c.query("commit");
+      return r;
     } finally {
       c.release();
     }
