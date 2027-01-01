@@ -84,6 +84,7 @@ const UNIQUE: Record<string, string[][]> = {
   pulse_days: [["owner", "day"]],
   threat_follows: [["email", "query"], ["token"]],
   client_sites: [["owner", "host"]],
+  sign_in_checks: [["session_id"]],
   api_idempotency_keys: [["owner", "route", "key_hash"]],
 };
 
