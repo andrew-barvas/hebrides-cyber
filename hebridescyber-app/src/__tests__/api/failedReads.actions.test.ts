@@ -65,7 +65,7 @@ const ASKS: Array<[string, NextApiHandler, Ask, string[]]> = [
   ["GET generate-report for another account", generateReport, { method: "GET", query: { scan_id: "scan-1" }, rows: { scan_results: report("other") } }, ["users"]],
   ["GET fix-plans", fixPlans, { method: "GET", rows: { subscriptions: AGENCY, fix_plans: [PLAN], fix_plan_items: [] } }, ["fix_plan_items"]],
   ["DELETE fix-plans/[id]", fixPlan, { method: "DELETE", query: { id: UUID }, rows: { fix_plans: [] } }, ["fix_plans"]],
-  ["POST keys", keys, { method: "POST", body: { name: "CI" }, rows: { api_keys: { id: "k1", scopes: [] } } }, ["api_keys"]],
+  ["POST keys", keys, { method: "POST", body: { name: "CI" }, rows: { api_keys: [] } }, ["api_keys"]],
   ["POST webhooks", webhooks, { method: "POST", body: { url: "https://hooks.a.example/x" }, rows: { webhooks: { id: "w1" } } }, ["webhooks"]],
   ["POST verify-ownership", verifyOwnership, { method: "POST", body: { targetUrl: SITE }, rows: { verifications: PROVEN } }, ["verifications"]],
   ["GET account/partner-portal", partnerPortal, { method: "GET", rows: { subscriptions: AGENCY, scan_results: [{ score: 70 }] } }, ["subscriptions:brand_name", "monitored_targets", "scans", "scan_results"]],
