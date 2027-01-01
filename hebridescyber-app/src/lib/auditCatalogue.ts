@@ -59,6 +59,8 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "team.invite_cancelled": show("team", "Invitation cancelled"),
   "team.invite_accepted": show("team", "Invitation accepted", ["role"]),
   "team.invite_declined": show("team", "Invitation declined", ["role"]),
+  "team.access_reviewed": show("team", "Team access reviewed", ["people"]),
+  "team.access_review_schedule": show("team", "How often to review team access changed", ["every_months"]),
   "team.two_step_required": show("team", "Two-factor sign-in required for the team", ["from"]),
   "team.two_step_not_required": show("team", "Two-factor sign-in no longer required for the team"),
   "team_member.invited": show("team", "Person added to the team", ["invited_email", "role"]),
