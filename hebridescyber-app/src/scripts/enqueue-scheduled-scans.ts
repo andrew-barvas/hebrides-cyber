@@ -77,7 +77,7 @@ async function main() {
   try {
     const { told, errors } = await sweepSignIns(supabaseAdmin, process.env.NEXT_PUBLIC_SITE_URL || undefined);
     if (told > 0) console.log(`Told ${told} customer(s) about a new sign-in.`);
-    for (const e of errors) console.error(`::warning::${e}`);
+    for (const e of errors) console.error(`::warning::${forPublicLog(e)}`);
   } catch (err) {
     console.error(`::warning::${(err as Error).message}`);
   }
