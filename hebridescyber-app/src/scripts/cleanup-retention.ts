@@ -27,6 +27,7 @@ import { SCREENSHOT_CONTAINER, SCREENSHOT_RETENTION_DAYS } from "../lib/estateSc
 import { applyPhishingRetention } from "../lib/phishing/retention";
 import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
 import { WAITING_DAYS, deleteOldWaiting } from "../lib/siemWaiting";
+import { deleteExpiredPages } from "../lib/oncallWaiting";
 import { isMissingSchemaError } from "../lib/dbErrors";
 import { applyEngagementRetention } from "../lib/engagementHandling";
 import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetention";
@@ -196,6 +197,15 @@ async function main() {
     hadError = true;
   } else {
     console.log(`[retention] deleted ${waiting.deleted} siem_waiting row(s) older than ${WAITING_DAYS} days.`);
+  }
+
+  // Pages an on-call service never accepted (migration 210).
+  const pages = await deleteExpiredPages(supabaseAdmin);
+  if (pages.error) {
+    console.error("[retention] oncall_waiting cleanup failed:", pages.error);
+    hadError = true;
+  } else {
+    console.log(`[retention] deleted ${pages.deleted} expired oncall_waiting row(s).`);
   }
 
   // The notices list in the app (migration 188).

@@ -2,17 +2,27 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-const { authMock, validatePagerDutyKeyMock, validateOpsgenieKeyMock, upsertMock } = vi.hoisted(() => ({
+const { authMock, validatePagerDutyKeyMock, validateOpsgenieKeyMock, upsertMock, open, close, limit, stored, updates } = vi.hoisted(() => ({
   authMock: vi.fn(),
   validatePagerDutyKeyMock: vi.fn(),
   validateOpsgenieKeyMock: vi.fn(),
   upsertMock: vi.fn(),
+  open: vi.fn(),
+  close: vi.fn(),
+  limit: vi.fn(),
+  stored: { row: null as unknown },
+  updates: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("@/lib/oncallIntegrations", () => ({
   validatePagerDutyKey: validatePagerDutyKeyMock,
   validateOpsgenieKey: validateOpsgenieKeyMock,
+  createPagerDutyIncident: open,
+  createOpsgenieAlert: open,
+  resolvePagerDutyIncident: close,
+  resolveOpsgenieAlert: close,
 }));
+vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: limit }));
 vi.mock("@/lib/apiAuth", () => ({
   authenticateApiRequest: authMock,
   supabaseAdmin: {
@@ -21,6 +31,9 @@ vi.mock("@/lib/apiAuth", () => ({
       b.upsert = (row: unknown, opts: unknown) => upsertMock(row, opts);
       b.delete = () => b;
       b.eq = () => b;
+      b.select = () => b;
+      b.update = (patch: Record<string, unknown>) => (updates.push(patch), b);
+      b.maybeSingle = async () => ({ data: stored.row, error: null });
       b.then = (resolve: (v: unknown) => void) => resolve({ error: null });
       return b;
     },
@@ -90,5 +103,50 @@ describe("POST /api/account/oncall-integration — keys stored encrypted", () =>
   it("refuses API-key callers", async () => {
     authMock.mockResolvedValue({ ownerId: "owner-1", via: "api_key" });
     expect((await call("POST", { provider: "pagerduty", routingKey: "k" }))._getStatusCode()).toBe(403);
+  });
+});
+
+describe("PATCH /api/account/oncall-integration: send a test", () => {
+  beforeEach(() => {
+    authMock.mockReset().mockResolvedValue({ ownerId: "owner-1", via: "session" });
+    open.mockReset().mockResolvedValue({ ok: true });
+    close.mockReset().mockResolvedValue(true);
+    limit.mockReset().mockResolvedValue({ allowed: true });
+    stored.row = { id: "c1", provider: "pagerduty", pagerduty_routing_key: "rk", opsgenie_api_key: null, region: null, failing_since: "2026-12-31T10:00:00Z" };
+    updates.length = 0;
+  });
+  const test = () => call("PATCH", { provider: "pagerduty", test: true });
+
+  it("opens a page, closes the same one, and clears the trouble", async () => {
+    const res = await test();
+    expect(res._getJSONData()).toEqual({ ok: true, closed: true });
+    expect(open).toHaveBeenCalledWith("rk", expect.objectContaining({ summary: expect.stringContaining("nothing is wrong"), severity: "low" }));
+    expect(close).toHaveBeenCalledWith("rk", open.mock.calls[0][1].dedupKey);
+    expect(updates).toEqual([{ last_error: null, failing_since: null }]);
+  });
+
+  it("says when it isn't accepted, and keeps when the trouble began", async () => {
+    open.mockResolvedValue({ ok: false, error: "PagerDuty 400" });
+    const res = await test();
+    expect(res._getStatusCode()).toBe(400);
+    expect(res._getJSONData().error).toBe("PagerDuty didn't accept the test: PagerDuty 400");
+    expect(updates).toEqual([{ last_error: "PagerDuty 400", failing_since: "2026-12-31T10:00:00Z" }]);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("says when the page opened but wouldn't close", async () => {
+    close.mockResolvedValue(false);
+    expect((await test())._getJSONData()).toEqual({ ok: true, closed: false });
+  });
+
+  it("contacts nobody when nothing is connected, the key can't be read, or there were too many tests", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stored.row = { ...(stored.row as object), pagerduty_routing_key: "enc:v1:bad:bad:bad" };
+    expect((await test())._getStatusCode()).toBe(409);
+    stored.row = null;
+    expect((await test())._getStatusCode()).toBe(404);
+    limit.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 });
+    expect((await test())._getStatusCode()).toBe(429);
+    expect(open).not.toHaveBeenCalled();
   });
 });
