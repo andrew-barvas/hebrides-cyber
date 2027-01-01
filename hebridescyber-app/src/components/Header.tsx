@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, Menu, Moon, Sun, X } from "lucide-react";
+import { reportSignIn } from "@/lib/browserMark";
 import { mayHaveSupabaseSession } from "@/lib/supabase/sessionHint";
 import { FREE_CHECK_CTA, FREE_CHECK_LINK, SOLUTION_LINKS, isCurrent, productLinks, resourceLinks, type NavLink } from "@/lib/siteNav";
 import { NavMenu } from "@/components/site-nav/NavMenu";
@@ -106,6 +107,7 @@ export default function Header({ showThreats = false, threatWatch = false }: { s
       async function refresh(session: import("@supabase/supabase-js").Session | null) {
         setAuthed(Boolean(session));
         if (!session) { setIsAdmin(false); return; }
+        void reportSignIn(session.access_token);
         const { data } = await supabase.from("users").select("is_admin").eq("id", session.user.id).maybeSingle();
         setIsAdmin(Boolean(data?.is_admin));
       }

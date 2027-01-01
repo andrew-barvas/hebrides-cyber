@@ -31,6 +31,7 @@ import { applyEngagementRetention } from "../lib/engagementHandling";
 import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetention";
 import { DEVICE_HISTORY_RETENTION_DAYS } from "../lib/deviceAgent/history";
 import { SIGN_IN_DAYS } from "../lib/signInAge";
+import { deleteOldSignInChecks, SIGN_IN_CHECK_RETENTION_DAYS } from "../lib/signInChecks";
 import { deleteOldSignIns } from "../lib/signInRetention";
 import { TRIAL_SITE_RETENTION_DAYS, deleteOldTrialSites } from "../lib/trial";
 import { deleteExpiredIdempotencyKeys } from "../lib/idempotency";
@@ -158,6 +159,15 @@ async function main() {
     hadError = true;
   } else {
     console.log(`[retention] removed ${signIns.deleted} sign-in(s) older than ${SIGN_IN_DAYS} days.`);
+  }
+
+  // Which browser each sign-in came from (migration 206).
+  const signInChecks = await deleteOldSignInChecks(supabaseAdmin);
+  if (signInChecks.error) {
+    console.error("[retention] sign_in_checks cleanup failed:", signInChecks.error);
+    hadError = true;
+  } else {
+    console.log(`[retention] deleted ${signInChecks.deleted} sign_in_checks row(s) older than ${SIGN_IN_CHECK_RETENTION_DAYS} days.`);
   }
 
   // Which websites have had a free trial (migration 160).
