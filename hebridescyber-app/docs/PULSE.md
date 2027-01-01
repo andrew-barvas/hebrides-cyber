@@ -126,4 +126,5 @@ flaw is in lines 1 and 6.
 
 ## Not built
 
-Charts of the daily counts, and a view across clients.
+Charts of the daily counts. The Clients page counts what is urgent for each
+client by the same rules (`src/lib/clientSignals.ts`).

@@ -67,9 +67,10 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "team_member.left": show("team", "Person left the team"),
 
   // Keys and connections
-  "api_key.created": show("keys", "API key created", ["name", "key_prefix", "scopes"]),
+  "api_key.created": show("keys", "API key created", ["name", "key_prefix", "scopes", "expires_at"]),
   "api_key.scopes_changed": show("keys", "API key permissions changed", ["from", "to"]),
   "api_key.allowlist_updated": show("keys", "API key allowed addresses changed", ["allowed_cidrs"]),
+  "api_key.end_date_changed": show("keys", "API key end date changed", ["expires_at"]),
   "api_key.revoked": show("keys", "API key revoked"),
   "webhook.created": show("keys", "Webhook added", ["url", "name", "events"]),
   "webhook.events_changed": show("keys", "Webhook events changed", ["events"]),

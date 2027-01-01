@@ -15,13 +15,14 @@ const none = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
 const site = (host: string, over: Partial<SiteSummary> = {}): SiteSummary => ({ host, scanId: "s1", completedAt: "2026-12-20T09:00:00Z", score: 84, counts: none, exploited: 0, stale: false, ...over });
 const ANSWER: ClientsPage = {
   clients: [
-    { report: { frequency: "monthly", recipients: ["a@example.org", "b@example.org"], lastSent: null, nextDue: "2099-02-04T09:00:00Z" }, software: { lists: 12, openParts: 148, exploited: 3, notChecked: 2 }, id: "c1", name: "Example Holdings Group and Partners (Accounts Department)", logo: null, score: 46, counts: { ...none, critical: 2, high: 5, medium: 9 }, exploited: 1, notScanned: 1, outOfDate: 1, sites: [site(LONG, { score: 46, stale: true }), site("new.example.org", { scanId: null, score: null, completedAt: null, stale: true })] },
+    { report: { frequency: "monthly", recipients: ["a@example.org", "b@example.org"], lastSent: null, nextDue: "2099-02-04T09:00:00Z" }, software: { lists: 12, openParts: 148, exploited: 3, notChecked: 2 }, signals: { threats: 2, certsExpired: null, sitesDown: 1, overdue: 4, certsExpiring: null }, id: "c1", name: "Example Holdings Group and Partners (Accounts Department)", logo: null, score: 46, counts: { ...none, critical: 2, high: 5, medium: 9 }, exploited: 1, notScanned: 1, outOfDate: 1, sites: [site(LONG, { score: 46, stale: true }), site("new.example.org", { scanId: null, score: null, completedAt: null, stale: true })] },
     { report: null, software: null, id: "c2", name: "Bakery", logo: "https://files.example.org/bakery.png", score: 84, counts: { ...none, medium: 2 }, exploited: 0, notScanned: 0, outOfDate: 0, sites: [site("bakery.example.com")] },
     { report: null, software: null, id: "c3", name: "Florist", logo: null, score: null, counts: none, exploited: 0, notScanned: 0, outOfDate: 0, sites: [] },
   ],
   archived: [{ id: "c4", name: "Old customer", hosts: [LONG] }],
   unassigned: [site("spare.example.net")],
   softwareKnown: true,
+  signalsUnread: ["certificates"],
 };
 
 test.beforeEach(async ({ context }) => {
@@ -40,6 +41,7 @@ for (const width of [1280, 360]) {
       await page.goto("/dashboard/clients");
       await expect(page.getByRole("heading", { level: 3 })).toHaveText([/Example Holdings/, "Bakery", "Florist"]);
       await expect(page.getByText("1 of 2 sites not scanned yet")).toBeVisible();
+      await expect(page.getByText("4 findings are past their fix deadline")).toBeVisible();
       // A long name fits the question too.
       await page.getByRole("button", { name: /^Edit Example Holdings/ }).click();
       await page.getByRole("button", { name: "Delete client" }).click();
