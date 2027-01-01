@@ -22,7 +22,7 @@ type Handler = (url: string, init?: RequestInit) => ReturnType<typeof reply>;
 function serve(hooks: unknown[], on: Partial<Record<"POST" | "PATCH" | "DELETE", Handler>> = {}) {
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = (init?.method ?? "GET") as "GET" | "POST" | "PATCH" | "DELETE";
-    if (/^\/api\/webhooks(\?|\/test|$)/.test(url) && method !== "GET") return on[method]?.(url, init) ?? reply(200, { ok: true });
+    if (/^\/api\/webhooks(\?|\/test|\/secret|$)/.test(url) && method !== "GET") return on[method]?.(url, init) ?? reply(200, { ok: true });
     if (url.startsWith("/api/webhooks/deliveries")) return reply(200, { deliveries: [] });
     return reply(200, { webhooks: hooks });
   });
@@ -39,6 +39,39 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("replacing a signing secret", () => {
+  const posted = (path: string) => fetchMock.mock.calls.filter(([url]) => url === path).map(([, init]) => JSON.parse(String(init.body)));
+
+  it("makes a new one, shows it once and says it isn't in use yet", async () => {
+    serve([hook("a")], { POST: () => reply(201, { secret: "whsec_new" }) });
+    render(<Webhooks token="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: "New secret" }));
+    expect(await screen.findByText("whsec_new")).toBeInTheDocument();
+    expect(posted("/api/webhooks/secret")).toEqual([{ id: "a", step: "prepare" }]);
+  });
+
+  it("tests, switches or cancels a waiting one", async () => {
+    serve([hook("a", { next_secret_at: "2026-12-30T00:00:00Z" })]);
+    render(<Webhooks token="tok" />);
+    expect(await screen.findByText(/new secret was made on 30\/12\/2026 and isn't in use yet/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New secret" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Send test with the new secret" }));
+    expect(await screen.findByText(/Test sent, signed with the new secret/)).toBeInTheDocument();
+    expect(posted("/api/webhooks/test")).toEqual([{ id: "a", new_secret: true }]);
+    fireEvent.click(screen.getByRole("button", { name: "Switch to the new secret" }));
+    expect(await screen.findByText("Switched. Everything from now on is signed with the new secret.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel the new secret" }));
+    await waitFor(() => expect(posted("/api/webhooks/secret").map((b) => b.step)).toEqual(["switch", "cancel"]));
+  });
+
+  it("isn't offered for a chat channel, whose messages aren't signed", async () => {
+    serve([hook("a", { kind: "slack" })]);
+    render(<Webhooks token="tok" />);
+    await screen.findByText("Slack channel");
+    expect(screen.queryByRole("button", { name: "New secret" })).toBeNull();
+  });
 });
 
 describe("Webhooks", () => {
