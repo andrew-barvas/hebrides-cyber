@@ -182,6 +182,7 @@ required) · **key-or-session** (either credential) · **admin**
 | `account/activity.ts`, `account/audit-export.ts` | session only | — | n/a — the account's own activity log, for its owner and its team's admins and auditors |
 | `account/push.ts` | session only | any paid plan to turn a device on; max 10 | ✅ server: `planGate(…, "basic")`; 503 without our keys. Lists, tests and turns off the caller's own devices only (migration 175). Used by `/dashboard/alerts` |
 | `notices.ts` | session only | — | n/a — lists and marks as read the caller's own notices (migration 188), only for accounts they can still see |
+| `account/sign-in-check.ts` | session only | 60 an hour | n/a — says which browser the caller's own sign-in is in, and emails its owner when it is a new one (migration 206). Never says which it was. A sign-in that skips it is found by the hourly sweep in `enqueue-scheduled-scans.ts` |
 | `account/sessions.ts` | session only | — | n/a — lists and ends the caller's own sign-ins (migration 146). A sign-in stops after 30 days (migration 156) |
 | `account/two-factor.ts` | session only | — | n/a — records a change to the caller's own two-factor sign-in, checked against Supabase |
 | `account/site-alert-history.ts` | session | — | n/a — reads the caller's `site_alert.*` audit entries |
@@ -203,6 +204,8 @@ required) · **key-or-session** (either credential) · **admin**
 | `account/ticket-integration.ts` | session only | — | ❌ no plan gate — not advertised as tier-specific anywhere; not gated by this pass, needs an explicit product decision |
 | `account/target-auth.ts` | session only | Agency (POST only) | ✅ **server** — `planGate(…, "agency")` → 403; DELETE stays available regardless of plan |
 | `account/branding-logo.ts` | session only | Agency | ✅ **server**: `planGate(…, "agency")`. Shows, saves and removes the agency's own logo; PNG or JPEG only, checked by `clientLogos.ts` |
+| `team/invite-domains.ts` | session only | max 10 domains | n/a — the team's owner only (404 for anyone else), any plan: which email domains people can be invited from (migration 205). Checked in `team/members.ts` when inviting and in `team/invites/accept.ts` when joining |
+| `team/access-review.ts` | session only | — | n/a — the team's owner only (404 for anyone else), any plan: who is on the team, confirming it, and how often to be reminded (migration 204). The confirmed list goes in the activity log |
 | `team.ts` / `team/members.ts` | session only | max 25 members; Agency (create/invite only) | ✅ **server** (E-02, fixed) — `team.ts`'s `createTeam` and `team/members.ts`'s `invite` both use `planGate(…, "agency")` (the latter checks the team *owner's* plan, not the caller's, since an admin-role member could invite on an owner's behalf); role changes/removal/viewing stay available regardless of plan. `PATCH /api/team` lets the owner require two-factor sign-in from a date, enforced in `teamTwoStep.ts` and the database (migration 146); it isn't gated by plan. Everyone joins by accepting a one-time link (`team/invites/accept.ts`, which also takes `view` and `decline`), with or without an account already; the plan and the 25-member limit are checked when inviting and again when accepting, and the reply never says whether the address has an account |
 
 ### Billing

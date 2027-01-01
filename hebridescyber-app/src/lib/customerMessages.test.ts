@@ -9,7 +9,9 @@ import { NOT_NOTICES, NOTICE_AREAS, NOTICE_KINDS, noticeLabel } from "./noticeKi
 // customerMessages.ts, or say why a customer doesn't need it there.
 const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/lib/attackSurfaceMonitor.ts": [...ALERT_KINDS],
+  "src/lib/accessReview.ts": ["access-review"],
   "src/lib/apiKeyReminders.ts": ["api-key-ending"],
+  "src/lib/signInChecks.ts": ["new-sign-in"],
   "src/lib/chatAlertHealth.ts": ["chat-broken"],
   "src/lib/deviceAgent/tokenReuse.ts": ["old-device-token"],
   "src/lib/emergingThreatAlerts.ts": ["emerging-threat"],
