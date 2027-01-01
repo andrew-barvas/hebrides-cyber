@@ -65,13 +65,13 @@ export function fullSweepDue(lastFullSweepAt: string | null, now: Date): boolean
 
 export type Staleness = { stale: boolean; lastSuccessAt: string | null; hoursSince: number | null; message: string };
 
-/** The admin's view of the engine run (§10.3 staleness check). */
-export function staleness(lastSuccessAt: string | null, now: Date, limitHours = STALE_AFTER_HOURS): Staleness {
+/** The admin's view of a job's runs (§10.3 staleness check): the engine's, or the one named. */
+export function staleness(lastSuccessAt: string | null, now: Date, limitHours = STALE_AFTER_HOURS, what = "The Threat Watch engine"): Staleness {
   const h = hoursSince(lastSuccessAt, now);
-  if (h === null) return { stale: true, lastSuccessAt: null, hoursSince: null, message: "The Threat Watch engine has never completed a run." };
+  if (h === null) return { stale: true, lastSuccessAt: null, hoursSince: null, message: `${what} has never completed a run.` };
   const rounded = Math.floor(h);
-  if (h >= limitHours) return { stale: true, lastSuccessAt, hoursSince: h, message: `The Threat Watch engine last completed a run ${rounded} hours ago (limit ${limitHours}).` };
-  return { stale: false, lastSuccessAt, hoursSince: h, message: `The Threat Watch engine last completed a run ${rounded < 1 ? "under an hour" : `${rounded} hour${rounded === 1 ? "" : "s"}`} ago.` };
+  if (h >= limitHours) return { stale: true, lastSuccessAt, hoursSince: h, message: `${what} last completed a run ${rounded} hours ago (limit ${limitHours}).` };
+  return { stale: false, lastSuccessAt, hoursSince: h, message: `${what} last completed a run ${rounded < 1 ? "under an hour" : `${rounded} hour${rounded === 1 ? "" : "s"}`} ago.` };
 }
 
 export type RunRow = { job: string; last_success_at: string | null; last_started_at: string | null; last_error: string | null };

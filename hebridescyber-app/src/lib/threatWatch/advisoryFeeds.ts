@@ -156,6 +156,12 @@ export function parseRssItems(xml: string): RssItem[] | null {
     .map((item) => ({ title: text(item.title), link: text(item.link), description: text(item.description), pubDate: text(item.pubDate) }));
 }
 
+/** A vendor's news feed always holds something dated. One that doesn't has changed its format, which isn't "nothing new". */
+const datedItems = (xml: string): RssItem[] | null => {
+  const items = parseRssItems(xml);
+  return items?.some((i) => parseFeedDate(i.pubDate)) ? items : null;
+};
+
 // ---- Microsoft (MSRC CVRF v3.0) ---------------------------------------------------------
 
 export const MSRC_UPDATES_URL = "https://api.msrc.microsoft.com/cvrf/v3.0/updates";
@@ -187,12 +193,16 @@ export function msrcDocumentIds(updates: unknown, now: Date, days = ADVISORY_WIN
     wanted.add(`${d.getUTCFullYear()}-${MONTHS[d.getUTCMonth()]}`);
   }
   const ids: string[] = [];
+  let months = 0;
   for (const entry of updates.value) {
-    if (!isObject(entry) || typeof entry.ID !== "string" || !MSRC_ID_RE.test(entry.ID) || !wanted.has(entry.ID)) continue;
+    if (!isObject(entry) || typeof entry.ID !== "string" || !MSRC_ID_RE.test(entry.ID) || !parseFeedDate(entry.CurrentReleaseDate)) continue;
+    months++;
+    if (!wanted.has(entry.ID)) continue;
     const revised = parseFeedDate(entry.CurrentReleaseDate);
     if (revised && revised >= start) ids.push(entry.ID);
   }
-  return ids.sort();
+  // It lists every month since 2016, so none we can read means the format changed.
+  return months > 0 ? ids.sort() : null;
 }
 
 export type MsrcFacts = {
@@ -280,6 +290,7 @@ export function parseMsrcDocument(doc: unknown, now: Date, days = ADVISORY_WINDO
   const start = windowStart(now, days);
   const products = msrcProducts(doc);
   const candidates: AdvisoryCandidate[] = [];
+  let understood = 0;
   for (const v of doc.Vulnerability) {
     if (!isObject(v) || typeof v.CVE !== "string") continue;
     const cveId = v.CVE.trim().toUpperCase();
@@ -288,6 +299,7 @@ export function parseMsrcDocument(doc: unknown, now: Date, days = ADVISORY_WINDO
       .map((r) => (isObject(r) ? parseFeedDate(r.Date) : null))
       .filter((d): d is Date => d !== null && d.getUTCFullYear() > 1);
     if (revisions.length === 0) continue;
+    understood++;
     const latest = new Date(Math.max(...revisions.map((d) => d.getTime())));
     if (!inWindow(latest, start, now)) continue;
     const first = new Date(Math.min(...revisions.map((d) => d.getTime())));
@@ -349,7 +361,7 @@ export function parseMsrcDocument(doc: unknown, now: Date, days = ADVISORY_WINDO
       },
     });
   }
-  return { candidates, problem: null };
+  return { candidates, problem: doc.Vulnerability.length > 0 && understood === 0 ? "in a format we don't recognise" : null };
 }
 
 // ---- Oracle (security-alerts RSS + CSAF 2.0) ---------------------------------------------
@@ -362,7 +374,7 @@ export type OracleAdvisory = { title: string; url: string; publishedAt: string; 
 
 /** The Oracle advisories published in the window, newest first. Null when the RSS can't be read. */
 export function parseOracleRss(xml: string, now: Date, days = ADVISORY_WINDOW_DAYS): { advisories: OracleAdvisory[]; skipped: string[] } | null {
-  const items = parseRssItems(xml);
+  const items = datedItems(xml);
   if (!items) return null;
   const start = windowStart(now, days);
   const advisories: OracleAdvisory[] = [];
@@ -491,7 +503,7 @@ export function ncscSlug(url: string): string | null {
 
 /** The candidates in the NCSC news feed, or null when it can't be read. */
 export function parseNcscRss(xml: string, now: Date, days = ADVISORY_WINDOW_DAYS): { candidates: AdvisoryCandidate[]; skipped: string[] } | null {
-  const items = parseRssItems(xml);
+  const items = datedItems(xml);
   if (!items) return null;
   const start = windowStart(now, days);
   const candidates: AdvisoryCandidate[] = [];

@@ -90,7 +90,6 @@ export async function scanTarget(targetUrl: string): Promise<string[]> {
     graphql,
     crawl,
     jsSecrets,
-    zap: NOT_RUN,
   } as unknown as ScanResults;
 
   const { findings } = summariseResults(results);

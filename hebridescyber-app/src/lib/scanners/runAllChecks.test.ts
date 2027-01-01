@@ -1,6 +1,6 @@
 // @vitest-environment node
 // How runAllChecks fits its checks together. The checks themselves are stubbed.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const c = vi.hoisted(() => ({ results: {} as Record<string, (...args: unknown[]) => unknown>, calls: [] as string[] }));
 const stub = vi.hoisted(() => (names: string[]) => async (original: () => Promise<Record<string, unknown>>) => ({
@@ -55,6 +55,11 @@ beforeEach(() => {
   c.calls = [];
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
 describe("runAllChecks", () => {
   it("gives every check's result its own place", async () => {
     const own: Record<string, string> = {
@@ -66,6 +71,15 @@ describe("runAllChecks", () => {
     for (const name of Object.keys(own)) c.results[name] = () => ({ status: "error", note: name });
     const results = (await runAllChecks(SITE)) as unknown as Record<string, { note?: string }>;
     expect(Object.fromEntries(Object.entries(own).map(([name, key]) => [name, results[key].note]))).toEqual(Object.fromEntries(Object.keys(own).map((n) => [n, n])));
+  });
+
+  it("starts nothing in ZAP, which is the deep scan's job: this suite runs for the safe profile too", async () => {
+    vi.stubEnv("ZAP_API_URL", "http://zap.test");
+    vi.stubEnv("ZAP_API_KEY", "k");
+    const fetched = vi.fn(async () => ({ ok: true, json: async () => ({ scan: "1" }) }));
+    vi.stubGlobal("fetch", fetched);
+    expect(await runAllChecks(SITE)).not.toHaveProperty("zap");
+    expect(fetched).not.toHaveBeenCalled();
   });
 
   it("gets on with the slow checks while crt.sh is still being tried, then uses its list", async () => {

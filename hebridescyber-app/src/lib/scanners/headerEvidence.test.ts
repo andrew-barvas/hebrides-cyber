@@ -30,7 +30,6 @@ function results(headers: ScanResults["headers"]): ScanResults {
     softwareCveDb: err as unknown as ScanResults["softwareCveDb"],
     businessLogic: err as ScanResults["businessLogic"],
     apiSpec: { status: "not_configured", findings: [], endpointsTested: 0, specSource: "none" } as unknown as ScanResults["apiSpec"],
-    zap: { status: "not_configured", note: "x" } as ScanResults["zap"],
   };
 }
 

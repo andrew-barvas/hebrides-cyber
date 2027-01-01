@@ -151,6 +151,19 @@ export async function loadKev(now: number = Date.now()): Promise<KevIndex | null
 }
 
 /**
+ * loadKev for a scheduled job, where one bad download would otherwise wait for
+ * the next run, hours later: three tries. It is cached, so later loadKev calls
+ * in the same job reuse it. Not for a page request, which can't wait.
+ */
+export async function loadKevForJob(now: number = Date.now(), pause: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<KevIndex | null> {
+  for (let i = 1; ; i++) {
+    const kev = await loadKev(now);
+    if (kev || i === 3) return kev;
+    await pause(5_000 * i);
+  }
+}
+
+/**
  * Pure: CVE id -> Exploit-DB ids from the index CSV. Reads only the header to
  * find the `id` and `codes` columns, and splits rows with a quote-aware
  * scanner (descriptions contain commas and quotes).

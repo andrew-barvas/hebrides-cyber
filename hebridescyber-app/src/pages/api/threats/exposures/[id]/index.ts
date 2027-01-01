@@ -10,6 +10,7 @@
 // the caller can't see is 404.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { tellAssignee } from "@/lib/threatWatch/assignedNotice";
 import { exposureUpdateSchema, updateExposure } from "@/lib/threatWatch/exposureUpdate";
 import { respondFailure, threatBoardOpen, threatExposureAccess } from "@/lib/threatWatch/http";
 import { loadTracker } from "@/lib/threatWatch/tracker";
@@ -35,6 +36,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       source: "dashboard",
     });
     if (!result.ok) return respondFailure(res, ROUTE, result);
+    if (result.assignedTo) await tellAssignee(supabaseAdmin, { ownerId: access.ownerId, actorId: access.callerId, assigneeId: result.assignedTo, count: 1 });
   }
 
   const loaded = await loadTracker(supabaseAdmin, { exposureId: access.exposure.id, ownerId: access.ownerId, callerId: access.callerId, role: access.role, canAct: access.canAct });

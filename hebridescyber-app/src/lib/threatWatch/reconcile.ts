@@ -73,6 +73,9 @@ function patchDisproved(existing: ExposureRow, a: Assessment): boolean {
   return a.evidence.observedAt !== null && Date.parse(a.evidence.observedAt) > Date.parse(existing.last_changed_at);
 }
 
+/** Possibly exposed, with an affected version in front of us. The other reasons mean we couldn't see the version. */
+const AFFECTED_VERSION: ReadonlySet<Reason> = new Set<Reason>(["in_range_unconfirmed", "conditional_range", "condition_unknown", "condition_not_met_now", "distro_packaged"]);
+
 export function planExposure(existing: ExposureRow | null, assessment: Assessment, now: string): ExposurePlan {
   const a = withheld(existing, assessment);
   const version = a.evidence.catalogueVersion;
@@ -114,7 +117,7 @@ export function planExposure(existing: ExposureRow | null, assessment: Assessmen
   // One threat can name several products: a safe version of one says nothing about the one that raised this.
   const raisedBy = (existing.evidence as Partial<Evidence>).ruleId;
   const fixEvidence = a.fixEvidence && !(raisedBy && a.unfixedRuleIds?.includes(raisedBy));
-  const t = transitionExposure(existing.status, { type: "assessment", verdict: a.verdict, fixEvidence, patchDisproved: disproved, evidenceChanged: existing.evidence_hash !== a.evidenceHash });
+  const t = transitionExposure(existing.status, { type: "assessment", verdict: a.verdict, fixEvidence, patchDisproved: disproved, evidenceChanged: existing.evidence_hash !== a.evidenceHash, affectedVersion: AFFECTED_VERSION.has(a.reason) });
   const nextStatus = t.ok ? t.status : existing.status;
   const verdictChanged = existing.verdict !== a.verdict;
   const hashChanged = existing.evidence_hash !== a.evidenceHash;

@@ -38,7 +38,7 @@ import { runEmergingThreatCheck } from "../lib/emergingThreatAlerts";
 import { runKitWatchCheck } from "../lib/kitWatch/job";
 import { objectCveIndexStore } from "../lib/cveIndexObjects";
 import { cveIndexObjectStore } from "../lib/objectStore";
-import { loadEpss, loadExploitDb, loadKev, loadPocIndex } from "../lib/scanners/threatIntel";
+import { loadEpss, loadExploitDb, loadKev, loadKevForJob, loadPocIndex } from "../lib/scanners/threatIntel";
 import { threatWatchEnabled } from "../lib/threatWatch/config";
 import { runThreatCatalogue } from "../lib/threatWatch/job";
 import { kevLookbackDays, readRun, recordRun, RUN_JOBS, succeededRecently } from "../lib/threatWatch/watermark";
@@ -69,6 +69,8 @@ async function main() {
   // E-79 kill switch: KEV_RECHECK_ENABLED=false goes back to alerting on the
   // last scan straight away, without a same-day recheck.
   const recheckSites = process.env.KEV_RECHECK_ENABLED !== "false";
+  // Every step below reads this list; here it is tried more than once, and kept.
+  await loadKevForJob(startedAt.getTime());
   const summary = await runEmergingThreatCheck(supabaseAdmin, {
     dryRun,
     lookbackDays,

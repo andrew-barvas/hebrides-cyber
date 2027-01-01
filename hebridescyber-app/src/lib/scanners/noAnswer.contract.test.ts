@@ -446,7 +446,6 @@ const ELSEWHERE: Record<string, string> = {
   checkRecon: "incompleteChecks (recon.test.ts)",
   checkCrawl: "\"partial\" when pages are missed (crawler.test.ts)",
   checkPlaywrightPageLoad: "one page load: an error result when it fails (playwright.test.ts)",
-  checkZap: "runs in ZAP, not here",
   checkApiSpecPassive: "incompleteChecks (apiSpec.passive.test.ts)",
   checkScriptInventory: "\"partial\" without the browser (scriptInventory.test.ts)",
 };

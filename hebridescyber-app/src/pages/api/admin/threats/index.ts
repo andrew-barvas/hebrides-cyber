@@ -16,19 +16,14 @@ import { parseBody } from "@/lib/validate";
 import { threatDraftSchema } from "@/lib/threatWatch/catalogue";
 import { THREAT_SWITCHES, THREAT_SWITCH_LABELS, readThreatSwitches, threatWatchEnabled } from "@/lib/threatWatch/config";
 import { createDraft, listThreatsForAdmin } from "@/lib/threatWatch/store";
-import { readRun, RUN_JOBS, staleness, type Staleness } from "@/lib/threatWatch/watermark";
+import { loadRunHealth, type RunHealth } from "@/lib/threatWatch/sourceFreshness";
 
 const createSchema = z.object({ draft: threatDraftSchema }).strict();
 
-/** The exposure engine's last successful run (§10.3), or null when it can't be read (before migration 093). */
-async function engineStatus(): Promise<(Staleness & { lastError: string | null }) | null> {
-  try {
-    const run = await readRun(supabaseAdmin, RUN_JOBS.engine);
-    if (run.migrationPending) return null;
-    return { ...staleness(run.row?.last_success_at ?? null, new Date()), lastError: run.row?.last_error ?? null };
-  } catch {
-    return null;
-  }
+/** The last run that worked of the exposure engine and of each source (§10.3), or null when it can't be read (before migration 093). */
+async function runHealth(): Promise<{ engine: RunHealth | null; sources: RunHealth[] | null }> {
+  const health = await loadRunHealth(supabaseAdmin).catch(() => null);
+  return { engine: health?.find((h) => h.key === "answers") ?? null, sources: health?.filter((h) => h.key !== "answers") ?? null };
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -45,7 +40,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       switchesReadable: off !== null,
       threats: listed.threats,
       factsNote: listed.factsNote,
-      engine: await engineStatus(),
+      ...(await runHealth()),
     });
   }
 

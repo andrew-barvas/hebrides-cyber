@@ -1811,7 +1811,9 @@ the internal report across clients is under "Every client together" below.
   after it falls due. If its view is deleted it waits until someone chooses
   another. Audited as `threat_report.scheduled` and `threat_report.sent`.
 - `GET /api/threats/trends` returns `{ trends }`, the last six months: `month`,
-  `partial` (the current month), `fixed` (confirmed fixes only), `fixedInTime`,
+  `partial` (the current month), `opened` (one that comes back counts again),
+  `fixed` (confirmed fixes only), `settledOther` (no longer seen or not
+  affected; an accepted risk stays open), `fixedInTime`,
   `percentInTime` (`null` with no fixes), `medianTimeToFixMs` and
   `openExposedAtEnd`. A history that can't be read is `500`, never zeros.
 
