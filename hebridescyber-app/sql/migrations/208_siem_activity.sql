@@ -1,4 +1,4 @@
--- Migration 207: an account's activity log, sent to its own monitoring system.
+-- Migration 208: an account's activity log, sent to its own monitoring system.
 --
 --   siem_integrations.activity_from    when the owner turned it on, and where
 --                                      it starts. Null is off, as it is until

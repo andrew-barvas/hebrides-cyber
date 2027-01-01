@@ -387,7 +387,7 @@ readiness (Sprint 15+); the library layer is complete and tested.
 
 | Module | What it does | Code path | Tests |
 |---|---|---|---|
-| SIEM integration | Sends completed scans, Threat Watch alerts and, once the owner turns it on, the activity log to a customer's own system over HTTPS, as JSON, CEF or LEEF. The activity log is sent again after a failure; the others go once. No syslog. Agency | `src/lib/siemIntegration.ts`, `siemActivity.ts`, `api/account/siem-integration.ts`, `SiemConnections.tsx`, migration 207 | ✅ unit, API, database and browser tests |
+| SIEM integration | Sends completed scans, Threat Watch alerts and, once the owner turns it on, the activity log to a customer's own system over HTTPS, as JSON, CEF or LEEF. The activity log is sent again after a failure; the others go once. No syslog. Agency | `src/lib/siemIntegration.ts`, `siemActivity.ts`, `api/account/siem-integration.ts`, `SiemConnections.tsx`, migration 208 | ✅ unit, API, database and browser tests |
 | CI/CD SDK | Pipeline configuration generation, threshold-based gating, multi-provider support | `src/lib/cicdSdk.ts` | **Deleted** — confirmed gone from `src/` entirely, same as `ssoSaml.ts`/`orgModel.ts` above. The real, live CI/CD integration is `public/ci/hebrides-scan.sh` + per-system templates + `/docs/ci` (see CLAUDE.md "CI templates") — don't confuse the two. |
 | ServiceNow tickets | Incident create/get/close/comment via Table API, Basic auth | `src/lib/ticketProviders.ts` | ✅ `ticketProviders.test.ts` (11 tests, shared with GitHub Issues) |
 | GitHub Issues tickets | Issue create/get/close/comment via REST API | `src/lib/ticketProviders.ts` | ✅ (same test file) |
