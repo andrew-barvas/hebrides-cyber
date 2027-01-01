@@ -7,6 +7,7 @@ vi.mock("./planAccess", async (o) => ({ ...(await o<typeof import("./planAccess"
 import { createFakeDb, type FakeDb } from "./assetRegister/testFakeDb";
 import type { FindingRow } from "./findingsView";
 import { attentionList, countCertificates, countFindings, countSites, countThreats, countUptime, loadPulse, type PulseParts } from "./pulse";
+import type { PulseScope } from "./pulseTags";
 
 const now = new Date("2026-12-24T09:00:00Z");
 const daysFrom = (n: number) => new Date(now.getTime() + n * 86_400_000).toISOString();
@@ -178,6 +179,42 @@ describe("loadPulse", () => {
       const { change } = await loadPulse(history().client, ME, now);
       expect(change).toMatchObject({ since: daysFrom(-7), found: 1, fixed: 1 });
       expect(change!.events.map((e) => [e.kind, e.checkId])).toEqual([["found", "new"], ["fixed", "fixed-this-week"]]);
+    });
+
+    describe("findings that came back after a fix", () => {
+      const back = (check_id: string, found: number, over: Record<string, unknown> = {}, item: Record<string, unknown> = {}) => ({
+        id: `log-${check_id}-${found}`, owner: ME, action: "finding.reopened", created_at: daysFrom(found),
+        metadata: { count: 1, items: [{ owner: ME, host: "shop.example", check_id, first_seen_at: daysFrom(-20), resolved_at: daysFrom(found - 2), found_at: daysFrom(found), ...item }] }, ...over,
+      });
+      const world = (...logs: Record<string, unknown>[]) => {
+        const db = history();
+        db.tables.audit_logs = logs;
+        return db;
+      };
+
+      it("counts each one still open once, with when it went and when it was back", async () => {
+        const { cameBack, change } = await loadPulse(world(back("old", -6), back("old", -2)).client, ME, now);
+        expect(cameBack).toEqual({ count: 1, items: [{ host: "shop.example", checkId: "old", severity: "high", title: "old", goneAt: daysFrom(-4), backAt: daysFrom(-2) }] });
+        expect(change).toMatchObject({ found: 1, fixed: 1 });
+      });
+
+      it("leaves out one fixed since, a false positive, an old return, another account's and anything else in the log", async () => {
+        const db = world(back("fixed-this-week", -5), back("wrong", -1), back("old", -9), back("new", -1, { owner: "other" }), back("new", -1, { action: "finding.triaged" }), back("new", -1, {}, { owner: "other" }));
+        expect((await loadPulse(db.client, ME, now)).cameBack).toEqual({ count: 0, items: [] });
+      });
+
+      it("looks back as far as the rest of the change does, and keeps to the tag", async () => {
+        const db = world(back("old", -9));
+        expect((await loadPulse(db.client, ME, now, { changeDays: 30 })).cameBack?.count).toBe(1);
+        const scope = { hasHost: () => false, hasAsset: () => false, hasThreatAsset: () => false } as unknown as PulseScope;
+        expect((await loadPulse(db.client, ME, now, { changeDays: 30, scope })).cameBack?.count).toBe(0);
+      });
+
+      it("is named when the log can't be read, and the rest of the change still shows", async () => {
+        const db = world(back("old", -2));
+        db.failures.audit_logs = { message: "down" };
+        expect(await loadPulse(db.client, ME, now)).toMatchObject({ cameBack: null, couldNotCheck: ["cameBack"], change: { found: 1, fixed: 1 } });
+      });
     });
 
     it("gives the median days to fix over the last 90 days", async () => {

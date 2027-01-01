@@ -393,6 +393,12 @@ does.
   straight away, or in 7, 14 or 30 days. After that, a member without an
   authenticator can't see the team's scans and reports until they set one up.
   Their own account isn't affected. The owner needs two-factor sign-in first.
+- **Team access review.** On Account, the owner can go through everyone on the
+  team: their role, whether they use two-factor sign-in, and the day they were
+  last here. Tick each person who still needs access, after removing or changing
+  anyone who doesn't, then confirm. The activity log keeps who was confirmed and
+  when for 12 months, and can be downloaded for an auditor. We can remind you
+  every 3, 6 or 12 months.
 
 ### 3.8 Content
 
@@ -474,7 +480,8 @@ management — gated behind `is_admin`, server-side.
 
 ### 4.5 Developer, CI integration
 
-1. Create an API key in Account settings.
+1. Create an API key in Account settings and choose when it stops working. We
+   email you 14 days before it does, so you can put a new one in your build.
 2. Add the packaged GitHub Action to a workflow, pointing at a staging or
    production URL, with a `fail-on` severity threshold.
 3. Every PR runs a scan; the Action fails the build only on **newly

@@ -6,7 +6,8 @@ import type { Pulse, PulseSection } from "./pulse";
 import type { PulseTrend } from "./pulseHistory";
 
 export const SUMMARY_SECTIONS = ["sites", "findings", "deadlines", "certificates", "uptime", "threats", "tests", "change", "time_to_fix", "assets", "trend"] as const;
-const sectionName = (s: PulseSection) => (s === "timeToFix" ? "time_to_fix" : s);
+// cameBack is on the screen and the PDF only, so the API never names it.
+const sectionName = (s: Exclude<PulseSection, "cameBack">) => (s === "timeToFix" ? "time_to_fix" : s);
 
 /** `trend` is "error" when it couldn't be read, null when there isn't a week of it yet. */
 export function apiSummary(p: Pulse, trend: PulseTrend | null | "error") {
@@ -34,6 +35,6 @@ export function apiSummary(p: Pulse, trend: PulseTrend | null | "error") {
     assets: p.assets && { known: p.assets.known, by_kind: p.assets.byKind.map((k) => ({ kind: k.kind, known: k.known, seen_recently: k.seenRecently })) },
     trend: trend === "error" ? null : trend && { since: trend.since, open: trend.open, critical: trend.critical },
     attention: p.attention.map((a) => ({ key: a.key, count: a.count, text: a.text })),
-    could_not_check: [...p.couldNotCheck.map(sectionName), ...(trend === "error" ? ["trend" as const] : [])],
+    could_not_check: [...p.couldNotCheck.flatMap((s) => (s === "cameBack" ? [] : [sectionName(s)])), ...(trend === "error" ? ["trend" as const] : [])],
   };
 }

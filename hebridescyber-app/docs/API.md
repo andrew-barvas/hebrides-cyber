@@ -32,6 +32,18 @@ Keys can't create or revoke other keys. That's deliberate: a leaked CI secret
 should not be able to mint permanent replacements that survive revoking the
 original. Key management requires a logged-in session.
 
+### End dates
+
+A key can stop working by itself after 30, 90, 180 or 365 days, chosen when it
+is made or later: **Dashboard → Integrations → API keys → End date**. A key
+with no end date works until it is revoked, which includes every key made
+before end dates existed.
+
+We email the account owner 14 days before a key ends and again when it has.
+From then on it gets the same `401` as an invalid key. A key that has ended
+can't be turned back on, so to replace one without a gap, make the new key
+first, move your tools to it, then revoke the old one.
+
 ### IP allowlists
 
 Each key can be restricted to a list of addresses and CIDR ranges, IPv4 or
@@ -1382,6 +1394,24 @@ def verify(secret: str, raw_body: bytes, header: str, tolerance_seconds: int = 3
 Checking the timestamp matters as much as checking the signature — without it,
 a captured request/signature pair could be replayed indefinitely. Reject
 anything older than a few minutes.
+
+### Replacing the secret
+
+A webhook's secret can be replaced without missing an event: **Dashboard →
+Integrations → Webhooks → New secret**.
+
+1. **New secret** shows a new secret, once. Events are still signed with the
+   old one.
+2. Set your endpoint to accept a request that verifies with either secret.
+3. **Send test with the new secret** sends a `webhook.test` signed with it.
+4. **Switch to the new secret** signs everything from then on with the new one,
+   retries included, and forgets the old one. Then take the old secret out of
+   your endpoint.
+
+If the old secret has leaked, switch straight away: your endpoint refuses our
+events until it has the new one. `hc-signature` always holds one signature.
+From a session: `POST /api/webhooks/secret { id, step }`, where `step` is
+`prepare`, `switch` or `cancel`, and `POST /api/webhooks/test { id, new_secret: true }`.
 
 ### Delivery and failure handling
 
