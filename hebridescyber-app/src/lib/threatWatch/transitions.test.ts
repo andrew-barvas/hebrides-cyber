@@ -40,7 +40,8 @@ describe("transitionExposure: engine edges", () => {
     for (const s of OPENISH) expect(transitionExposure(s, assess("possibly_exposed"))).toMatchObject({ status: s });
   });
 
-  it("reopens a verified fix only on Exposed", () => {
+  it("reopens a verified fix on Exposed, or when an affected version is back", () => {
+    expect(transitionExposure("verified_fixed", { ...assess("possibly_exposed"), affectedVersion: true })).toMatchObject({ status: "open", event: { kind: "reopened" } });
     expect(transitionExposure("verified_fixed", assess("exposed"))).toEqual({ ok: true, status: "open", event: { kind: "reopened", from: "verified_fixed", to: "open" } });
     expect(transitionExposure("verified_fixed", assess("possibly_exposed"))).toMatchObject({ status: "verified_fixed" });
     expect(transitionExposure("verified_fixed", assess("not_seen"))).toMatchObject({ status: "verified_fixed" });

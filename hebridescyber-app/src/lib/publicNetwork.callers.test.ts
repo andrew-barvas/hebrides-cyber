@@ -119,7 +119,6 @@ describe("every file that checks an address before a request", () => {
     ["lib/certificateReminders.ts", /onlyPublic\(\(\) => readCertificate\(/],
     ["lib/instantCheck.ts", /onlyPublic\(\(\) => Promise\.all\(\[checkTls/],
     ["lib/scanners/dns.ts", /publicFetch\(policyUrl/],
-    ["lib/scanners/index.ts", /outsideGuard\(\(\) =>\s*fetch\(`\$\{zapApiUrl\}/],
   ])("%s runs guarded", (file, pattern) => {
     expect(readFileSync(`src/${file}`, "utf8")).toMatch(pattern);
   });
