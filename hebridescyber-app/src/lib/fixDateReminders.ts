@@ -1,9 +1,6 @@
-// Dates in a penetration test the customer would otherwise have to go and look
-// for, once each (engagement_reminders, migration 203). Run daily by
-// send-due-reminders.ts.
+// Dates agreed after a penetration test, told once each (engagement_reminders,
+// migration 203). Run daily by send-due-reminders.ts.
 //
-//   - testing starts tomorrow
-//   - the last 14 days to ask for a retest, while something is left to test
 //   - an agreed fix date is a week away, and then that it has passed
 //   - a risk they accepted is due for another look
 //
@@ -13,26 +10,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
 import { loadFixDates, type FindingFixDate } from "./engagementFixDates";
 import { notifyOwner } from "./engagementNotify";
-import { retestTerms } from "./engagementRetestRules";
 import { loadRisks, type FindingRisk } from "./engagementRisks";
 import type { EngagementState } from "./exploitability/types";
 import { recordNotice } from "./notices";
 import { readAllRows } from "./pagedRead";
 import { forPublicLog } from "./publicLog";
 
-const RETEST_DAYS = 14;
 const WEEK = 7;
 const DAY_MS = 86_400_000;
 
 export type ReminderFacts = {
-  state: EngagementState;
-  windowStart: string | null;
-  included: number;
-  days: number;
-  /** When the report was published, or null. */
-  publishedAt: string | null;
-  /** Each retest's status. */
-  retests: string[];
   fixDates: Array<Pick<FindingFixDate, "id" | "fixed"> & { agreed: { dueOn: string; late: boolean } | null }>;
   risks: Array<Pick<FindingRisk, "id" | "fixed"> & { accepted: { reviewOn: string } | null }>;
 };
@@ -47,14 +34,6 @@ const byDay = (days: string[]) => [...new Set(days)].sort().map((day) => ({ day,
 export function dueReminders(f: ReminderFacts, now: Date): DueReminder[] {
   const day = (offset: number) => new Date(now.getTime() + offset * DAY_MS).toISOString().slice(0, 10);
   const out: DueReminder[] = [];
-  if (f.state === "authorised" && f.windowStart && new Date(f.windowStart).toISOString().slice(0, 10) === day(1)) {
-    out.push({ key: `start:${day(1)}`, what: `testing starts on ${words(day(1))}`, line: `Testing starts on ${words(day(1))}. The agreed times, the systems and the button that stops all testing are on your engagement page.` });
-  }
-  const terms = retestTerms({ state: f.state, included: f.included, days: f.days, publishedAt: f.publishedAt, statuses: f.retests, now });
-  if (terms.problem === null && terms.askBefore && Date.parse(terms.askBefore) - now.getTime() <= RETEST_DAYS * DAY_MS && f.risks.some((r) => !r.fixed)) {
-    const until = terms.askBefore.slice(0, 10);
-    out.push({ key: `retest:${until}`, what: `ask for a retest by ${words(until)}`, line: `You have ${terms.left} retest${terms.left === 1 ? "" : "s"} left and can ask until ${words(until)}. Some findings haven't been shown to be fixed yet.` });
-  }
   const accepted = new Set(f.risks.filter((r) => r.accepted).map((r) => r.id));
   const agreed = f.fixDates.flatMap((d) => (d.agreed && !d.fixed && !accepted.has(d.id) ? [d.agreed] : []));
   for (const { day: due, n } of byDay(agreed.filter((a) => a.dueOn >= day(0) && a.dueOn <= day(WEEK)).map((a) => a.dueOn))) {
@@ -69,12 +48,12 @@ export function dueReminders(f: ReminderFacts, now: Date): DueReminder[] {
   return out;
 }
 
-type Engagement = { id: string; owner: string; reference: string; state: EngagementState; window_start: string | null; retests_included: number; retest_days: number };
+type Engagement = { id: string; owner: string; reference: string; state: EngagementState };
 export type ReminderResult = { tests: number; sent: number; errors: string[] };
 
-export async function sendEngagementReminders(db: SupabaseClient, now: Date = new Date()): Promise<ReminderResult> {
+export async function sendFixDateReminders(db: SupabaseClient, now: Date = new Date()): Promise<ReminderResult> {
   const out: ReminderResult = { tests: 0, sent: 0, errors: [] };
-  const read = await readAllRows<Engagement>(() => db.from("engagements").select("id, owner, reference, state, window_start, retests_included, retest_days").in("state", ["authorised", "in_window", "reported", "closed"]));
+  const read = await readAllRows<Engagement>(() => db.from("engagements").select("id, owner, reference, state").in("state", ["authorised", "in_window", "reported", "closed"]));
   if (!read.ok) throw new Error(`Could not read the engagements: ${read.error.message}`);
   for (const e of read.rows) {
     out.tests++;
@@ -88,26 +67,10 @@ export async function sendEngagementReminders(db: SupabaseClient, now: Date = ne
 }
 
 async function remind(db: SupabaseClient, e: Engagement, now: Date): Promise<boolean> {
-  const [report, retests, fixDates, risks] = await Promise.all([
-    db.from("engagement_reports").select("status, published_at").eq("engagement_id", e.id).maybeSingle(),
-    db.from("engagement_retests").select("status").eq("engagement_id", e.id),
-    loadFixDates(db, e, now),
-    loadRisks(db, e),
-  ]);
-  const failed = report.error ?? retests.error;
-  if (failed) throw new Error(failed.message);
+  const [fixDates, risks] = await Promise.all([loadFixDates(db, e, now), loadRisks(db, e)]);
   if (!fixDates.ok) throw new Error(fixDates.error.message);
   if (!risks.ok) throw new Error(risks.error.message);
-  const r = report.data as { status: string; published_at: string | null } | null;
-  const due = dueReminders(
-    {
-      state: e.state, windowStart: e.window_start, included: e.retests_included, days: e.retest_days,
-      publishedAt: r && r.status !== "draft" ? r.published_at : null,
-      retests: ((retests.data ?? []) as Array<{ status: string }>).map((x) => x.status),
-      fixDates: fixDates.data, risks: risks.data,
-    },
-    now,
-  );
+  const due = dueReminders({ fixDates: fixDates.data, risks: risks.data }, now);
 
   // Claimed before sending, so two runs can't both send it; given back if it doesn't go.
   const claimed: DueReminder[] = [];
@@ -129,7 +92,7 @@ async function remind(db: SupabaseClient, e: Engagement, now: Date): Promise<boo
   } finally {
     if (!sent && claimed.length > 0) {
       const undo = await db.from("engagement_reminders").delete().eq("engagement_id", e.id).in("about", claimed.map((d) => d.key));
-      if (undo.error) console.error("[engagement-reminders] a reminder that wasn't sent is marked as sent:", forPublicLog(undo.error.message));
+      if (undo.error) console.error("[fix-date-reminders] a reminder that wasn't sent is marked as sent:", forPublicLog(undo.error.message));
     }
   }
 }

@@ -1,6 +1,7 @@
 -- Migration 203: where new threats for a saved search are sent
--- (src/lib/threatWatch/threatSearchChannels.ts), and which dates in a
--- penetration test the customer was reminded of (src/lib/engagementReminders.ts).
+-- (src/lib/threatWatch/threatSearchChannels.ts), and which of the
+-- dates agreed after a penetration test the customer was reminded of
+-- (src/lib/fixDateReminders.ts).
 --
 --   threat_searches.send_to   email, as every search is today, or a channel the
 --                             account has connected.
@@ -27,8 +28,8 @@ create table if not exists public.engagement_reminders (
   id uuid primary key default gen_random_uuid(),
   engagement_id uuid not null references public.engagements (id) on delete cascade,
   owner uuid not null references auth.users (id) on delete cascade,
-  -- What it was about and for which day, such as "retest:2027-01-19".
-  about text not null check (about ~ '^(start|retest|fix|late|risk):\d{4}-\d{2}-\d{2}$'),
+  -- What it was about and for which day, such as "fix:2027-01-19".
+  about text not null check (about ~ '^(fix|late|risk):\d{4}-\d{2}-\d{2}$'),
   created_at timestamptz not null default now(),
   unique (engagement_id, about)
 );

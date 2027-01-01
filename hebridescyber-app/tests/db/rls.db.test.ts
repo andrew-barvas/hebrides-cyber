@@ -515,12 +515,12 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         async (eng) => {
           await db.pool.query(WORK, [eng, A, "manual:1", "fixed"]);
           await db.pool.query(RETURNED, [eng, A]);
-          await db.pool.query(REMINDED, [eng, A, "retest:2027-01-19"]);
+          await db.pool.query(REMINDED, [eng, A, "fix:2027-01-19"]);
         },
         async (eng) => {
           await expectServiceRoleOnly(["engagement_finding_work", "engagement_finding_returns", "engagement_reminders"]);
           // Reminded of each date once, and of nothing but a date.
-          expect(await asActor(db, service, (c) => attempt(c, REMINDED, [eng, A, "retest:2027-01-19"]))).toMatchObject({ ok: false, code: "23505" });
+          expect(await asActor(db, service, (c) => attempt(c, REMINDED, [eng, A, "fix:2027-01-19"]))).toMatchObject({ ok: false, code: "23505" });
           expect(await asActor(db, service, (c) => attempt(c, REMINDED, [eng, A, "a.example"]))).toMatchObject({ ok: false, code: "23514" });
           // Told once each time it comes back.
           expect(await asActor(db, service, (c) => attempt(c, RETURNED, [eng, A]))).toMatchObject({ ok: false, code: "23505" });

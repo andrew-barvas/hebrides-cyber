@@ -6,33 +6,15 @@ vi.mock("./engagementNotify", () => ({ notifyOwner: m.notify }));
 vi.mock("./engagementRisks", () => ({ loadRisks: m.risks }));
 vi.mock("./engagementFixDates", () => ({ loadFixDates: m.dates }));
 
-import { dueReminders, sendEngagementReminders, type ReminderFacts } from "./engagementReminders";
+import { dueReminders, sendFixDateReminders, type ReminderFacts } from "./fixDateReminders";
 
 const NOW = new Date("2027-01-10T07:52:00Z");
-const facts = (over: Partial<ReminderFacts> = {}): ReminderFacts => ({ state: "reported", windowStart: null, included: 2, days: 60, publishedAt: null, retests: [], fixDates: [], risks: [], ...over });
+const facts = (over: Partial<ReminderFacts> = {}): ReminderFacts => ({ fixDates: [], risks: [], ...over });
 const keys = (over: Partial<ReminderFacts>, now = NOW) => dueReminders(facts(over), now).map((d) => d.key);
 const fix = (dueOn: string, over: object = {}) => ({ id: "f1", fixed: false, agreed: { dueOn, late: dueOn < "2027-01-10" }, ...over });
 const risk = (reviewOn: string | null, over: object = {}) => ({ id: "f1", fixed: false, accepted: reviewOn ? { reviewOn } : null, ...over });
 
 describe("dueReminders", () => {
-  it("says testing starts, the day before and only when it is authorised", () => {
-    expect(keys({ state: "authorised", windowStart: "2027-01-11T09:00:00Z" })).toEqual(["start:2027-01-11"]);
-    expect(keys({ state: "authorised", windowStart: "2027-01-12T09:00:00Z" })).toEqual([]);
-    expect(keys({ state: "authorised", windowStart: "2027-01-10T01:00:00Z" })).toEqual([]);
-    expect(keys({ state: "scoped", windowStart: "2027-01-11T09:00:00Z" })).toEqual([]);
-  });
-
-  it("says a retest is running out in its last 14 days, while there is something left to test", () => {
-    const open = { publishedAt: "2026-11-20T09:00:00Z", risks: [risk(null)] }; // until 19 January
-    expect(keys(open)).toEqual(["retest:2027-01-19"]);
-    expect(keys(open, new Date("2027-01-04T07:00:00Z"))).toEqual([]);
-    expect(keys(open, new Date("2027-01-20T07:00:00Z"))).toEqual([]);
-    expect(keys({ ...open, risks: [risk(null, { fixed: true })] })).toEqual([]);
-    expect(keys({ ...open, retests: ["requested"] })).toEqual([]);
-    expect(keys({ ...open, retests: ["done", "done"] })).toEqual([]);
-    expect(keys({ ...open, included: 0 })).toEqual([]);
-  });
-
   it("says an agreed fix date is a week away, and then that it has passed", () => {
     expect(keys({ fixDates: [fix("2027-01-17"), fix("2027-01-18", { id: "f2" })] })).toEqual(["fix:2027-01-17"]);
     expect(keys({ fixDates: [fix("2027-01-09")] })).toEqual(["late:2027-01-09"]);
@@ -49,19 +31,19 @@ describe("dueReminders", () => {
   });
 });
 
-describe("sendEngagementReminders", () => {
+describe("sendFixDateReminders", () => {
   let d: MemoryDb;
-  const run = () => sendEngagementReminders(d.client, NOW);
+  const run = () => sendFixDateReminders(d.client, NOW);
   beforeEach(() => {
     m.notify.mockReset().mockResolvedValue(true);
     m.risks.mockReset().mockResolvedValue({ ok: true, data: [risk("2027-01-15", { title: "Secret detail", host: "app.example" })] });
     m.dates.mockReset().mockResolvedValue({ ok: true, data: [fix("2027-01-12", { id: "f2" })] });
     d = memoryDb({
       engagements: [
-        { id: "e", owner: "o", reference: "HC-1", state: "reported", window_start: null, retests_included: 0, retest_days: 60 },
-        { id: "x", owner: "o", reference: "HC-2", state: "aborted", window_start: null, retests_included: 0, retest_days: 60 },
+        { id: "e", owner: "o", reference: "HC-1", state: "reported" },
+        { id: "x", owner: "o", reference: "HC-2", state: "aborted" },
       ],
-      engagement_reports: [], engagement_retests: [], engagement_reminders: [], notices: [],
+      engagement_reminders: [], notices: [],
     });
   });
 
