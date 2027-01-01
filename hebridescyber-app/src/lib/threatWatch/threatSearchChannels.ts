@@ -1,5 +1,5 @@
 // Sending new threats for a saved search to Slack, Teams or webhooks instead of
-// email (migration 201). Pro and up, like the other chat and webhook alerts.
+// email (migration 202). Pro and up, like the other chat and webhook alerts.
 //
 //   - A search goes to one place. Email is one a day at most; the rest post
 //     after each update of the list, as a channel isn't an inbox.
