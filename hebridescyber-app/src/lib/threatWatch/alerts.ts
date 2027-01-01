@@ -71,10 +71,23 @@ export const FIRST_RUN_LOOKBACK_DAYS = 7;
 export const LEASE_MINUTES = 20;
 export const EVENT_PAGE = 1000;
 export const MAX_EVENTS_PER_RUN = 10_000;
-export const MAX_SEND_ATTEMPTS = 5;
+/**
+ * When each try at sending an alert is due, in hours after the alert was made.
+ * The gaps grow, so an outage of a day or two at the email provider delays an
+ * alert rather than losing it.
+ */
+export const RETRY_AFTER_HOURS = [0, 1, 2, 4, 8, 16, 32, 48, 72] as const;
+export const MAX_SEND_ATTEMPTS = RETRY_AFTER_HOURS.length;
+/** The hourly run doesn't start on the minute: one a little early still counts. */
+const RETRY_EARLY_MS = 10 * 60_000;
 export const UNSENT_MAX_DAYS = 14;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
+
+/** Is the next try at sending this due? The first always is. */
+export function retryDue(attempts: number, createdAt: string, now: Date): boolean {
+  return attempts === 0 || now.getTime() >= Date.parse(createdAt) + RETRY_AFTER_HOURS[Math.min(attempts, MAX_SEND_ATTEMPTS - 1)] * HOUR_MS - RETRY_EARLY_MS;
+}
 
 /** Events that make a change worth a threat.exposure.changed. */
 const CHANGE_KINDS = new Set(["verdict_changed", "status_changed", "risk_requested", "risk_accepted", "risk_rejected", "acceptance_expired", "reopened", "not_affected_requested", "not_affected_approved", "not_affected_rejected"]);
@@ -236,10 +249,12 @@ export async function emailsOf(supabase: SupabaseClient, ids: string[]): Promise
 
 // ---- Message copy ---------------------------------------------------------------------------
 
-export const threatPath = (slug: string) => `/dashboard/threats/${encodeURIComponent(slug)}` as const;
+/** A page of ours, opened on the account it is about: whoever reads the message may only be on its team. */
+export const onAccount = <P extends `/${string}`>(path: P, owner: string) => `${path}?account=${encodeURIComponent(owner)}` as const;
+export const threatPath = (slug: string, owner: string) => onAccount(`/dashboard/threats/${encodeURIComponent(slug)}`, owner);
 
-export function threatLink(siteUrl: string, slug: string): string {
-  return `${siteUrl}${threatPath(slug)}`;
+export function threatLink(siteUrl: string, slug: string, owner: string): string {
+  return `${siteUrl}${threatPath(slug, owner)}`;
 }
 
 export function alertTitle(route: AlertRoute, threat: ThreatMeta, assetCount: number): string {
@@ -257,32 +272,32 @@ export function alertLines(views: ExposureView[]): string[] {
 const ACCOUNT_FOOTER = "You get this because Threat Watch alerts are on for your account. Change where they go under Integrations, Threat Watch alerts.";
 const RESPONSIBLE_FOOTER = "You get this because you're down as responsible for these assets. The account owner can change that in the asset register, or turn these emails off.";
 
-export function alertEmail(route: AlertRoute, threat: ThreatMeta, views: ExposureView[], siteUrl: string, agentAvailable = AGENT_AVAILABLE, footer = ACCOUNT_FOOTER): { subject: string; html: string } {
+export function alertEmail(route: AlertRoute, threat: ThreatMeta, views: ExposureView[], siteUrl: string, owner: string, agentAvailable = AGENT_AVAILABLE, footer = ACCOUNT_FOOTER): { subject: string; html: string } {
   const subject = alertTitle(route, threat, views.length);
   const intro = route === "possibly"
     ? `We can see software affected by this threat, but not whether it has the fix. Check the version on each of these${agentAvailable ? ", or install the device agent so we can tell you" : ""}.`
     : "We saw a version this threat's fix doesn't cover. Apply the vendor's fix, then we'll confirm it on the next check.";
   const why = threat.kev ? "<p>This flaw is on CISA's list of vulnerabilities that are being exploited now.</p>" : "";
   const items = alertLines(views).map((l) => `<li>${escapeHtml(l)}</li>`).join("");
-  const link = threatLink(siteUrl, threat.slug);
+  const link = threatLink(siteUrl, threat.slug, owner);
   const html = `<p>${escapeHtml(intro)}</p>${why}<ul>${items}</ul><p><a href="${escapeHtml(link)}">See the fix and every affected asset</a></p><p style="color:#666;font-size:12px">${escapeHtml(footer)}</p>`;
   return { subject, html };
 }
 
-export function escalationEmail(level: 1 | 2, threat: ThreatMeta, views: ExposureView[], hours: number, siteUrl: string): { subject: string; html: string } {
+export function escalationEmail(level: 1 | 2, threat: ThreatMeta, views: ExposureView[], hours: number, siteUrl: string, owner: string): { subject: string; html: string } {
   const age = hours >= 48 ? `${Math.round(hours / 24)} days` : `${hours} hours`;
   const subject = `${level === 2 ? "Still open" : "Not picked up yet"}: ${threat.name} (${views.length === 1 ? "1 asset" : `${views.length} assets`})`;
   const lead = level === 2
     ? `These assets have been exposed to ${threat.name} for ${age} and are still open.`
     : `These assets have been exposed to ${threat.name} for ${age} and nobody has picked them up yet.`;
   const items = alertLines(views).map((l) => `<li>${escapeHtml(l)}</li>`).join("");
-  const link = threatLink(siteUrl, threat.slug);
+  const link = threatLink(siteUrl, threat.slug, owner);
   const html = `<p>${escapeHtml(lead)} Assign someone and apply the fix.</p><ul>${items}</ul><p><a href="${escapeHtml(link)}">Open the threat</a></p>`;
   return { subject, html };
 }
 
 /** The webhook and SIEM body for one exposure (§7.3). No raw evidence: the reason in words. */
-export function threatEventBody(type: ThreatEventType, eventId: string, createdAt: string, threat: ThreatMeta, view: ExposureView, siteUrl: string, previous: { verdict?: string | null; status?: string | null } = {}): ThreatEventBody {
+export function threatEventBody(type: ThreatEventType, eventId: string, createdAt: string, threat: ThreatMeta, view: ExposureView, siteUrl: string, owner: string, previous: { verdict?: string | null; status?: string | null } = {}): ThreatEventBody {
   return {
     id: eventId,
     event: type,
@@ -302,7 +317,7 @@ export function threatEventBody(type: ThreatEventType, eventId: string, createdA
         first_seen_at: view.firstSeenAt,
         last_changed_at: view.lastChangedAt,
       },
-      links: { exposure: threatLink(siteUrl, threat.slug) },
+      links: { exposure: threatLink(siteUrl, threat.slug, owner) },
     },
   };
 }
@@ -393,6 +408,38 @@ async function readEvents(supabase: SupabaseClient, watermark: number | null, no
   return out;
 }
 
+/** How long an evaluation may take to write an exposure's history after the exposure itself. */
+const SETTLE_MS = HOUR_MS;
+
+/**
+ * Open exposures that were never alerted, as if they had just opened. An
+ * exposure is saved before its history, and only the history leads here: when
+ * that write fails, the next evaluation sees nothing new, so without this
+ * nobody would ever be told.
+ */
+async function unalerted(supabase: SupabaseClient, owners: Map<string, OwnerContext>, now: Date): Promise<ExposureChange[]> {
+  type Open = Pick<ExposureRow, "id" | "owner" | "verdict" | "last_changed_at">;
+  const open = await readAllRows<Open>(() =>
+    supabase
+      .from("threat_exposures")
+      .select("id, owner, verdict, last_changed_at")
+      .eq("status", "open")
+      .in("verdict", ["exposed", "possibly_exposed"])
+      .gte("last_changed_at", new Date(now.getTime() - FIRST_RUN_LOOKBACK_DAYS * DAY_MS).toISOString())
+      .lt("last_changed_at", new Date(now.getTime() - SETTLE_MS).toISOString())
+  );
+  if (!open.ok) throw new Error(`Could not look for exposures nobody was told about: ${open.error.message}`);
+  const mine = open.rows.filter((e) => owners.has(e.owner));
+  const told = new Map<string, number>();
+  for (const l of await selectIn<Pick<LedgerRow, "exposure_id" | "verdict_rank">>(supabase, "threat_alerts", "exposure_id, verdict_rank", "exposure_id", mine.map((e) => e.id))) {
+    told.set(l.exposure_id, Math.max(told.get(l.exposure_id) ?? 0, l.verdict_rank));
+  }
+  return mine
+    .filter((e) => (told.get(e.id) ?? 0) < verdictRank(e.verdict)!)
+    // No event to number it by: the time it changed stays the same if this has to be tried again.
+    .map((e) => ({ exposureId: e.id, maxEventId: Date.parse(e.last_changed_at), kinds: new Set(["opened"]), firstFrom: { verdict: null, status: null } }));
+}
+
 function emptySummary(): AlertRunSummary {
   return { skipped: null, migrationPending: false, eventsRead: 0, watermark: null, ledgerAdded: 0, ledgerCleared: 0, machineEvents: 0, messagesSent: 0, alertsNotified: 0, gaveUp: 0, escalations: 0, errors: [] };
 }
@@ -425,6 +472,12 @@ export async function runThreatAlerts(supabase: SupabaseClient, opts: AlertRunOp
     const events = await readEvents(supabase, mark.id, now);
     summary.eventsRead = events.length;
     const changes = foldEvents(events.filter((e) => owners.has(e.owner)));
+    try {
+      for (const c of await unalerted(supabase, owners, now)) if (!changes.has(c.exposureId)) changes.set(c.exposureId, c);
+    } catch (err) {
+      // The alerts we do know about still go.
+      summary.errors.push((err as Error).message);
+    }
     let stepError = false;
     if (changes.size > 0) {
       try {
@@ -558,7 +611,7 @@ async function applyChanges(
       if (!channels.webhooks && !channels.siem) continue;
       const eventId = eventIdFor(`${exposure.id}:${plan.machine.type}:${change.maxEventId}`);
       const previous = plan.machine.type === "threat.exposure.opened" ? {} : { verdict: change.firstFrom.verdict, status: change.firstFrom.status };
-      const body = threatEventBody(plan.machine.type, eventId, now.toISOString(), threat, view, siteUrl, previous);
+      const body = threatEventBody(plan.machine.type, eventId, now.toISOString(), threat, view, siteUrl, exposure.owner, previous);
       if (channels.webhooks) {
         const q = await deps.enqueueWebhook(supabase, exposure.owner, { id: eventId, type: plan.machine.type, body: body as unknown as Record<string, unknown> });
         if (q.error) {
@@ -582,6 +635,8 @@ async function applyChanges(
   }
   return out;
 }
+
+const ROUTE_ORDER: readonly AlertRoute[] = ["urgent", "exposed", "possibly"];
 
 type Group = { owner: string; threatId: string; route: AlertRoute; rows: LedgerRow[] };
 
@@ -607,7 +662,10 @@ async function sendUnsent(
   // All of them: alerts for accounts that have left stay on this list, and would fill a first page for good.
   const unsent = await readAllRows<LedgerRow>(() => supabase.from("threat_alerts").select(LEDGER_SELECT).is("notified_at", null).is("gave_up_at", null));
   if (!unsent.ok) throw new Error(`Could not read unsent alerts: ${unsent.error.message}`);
-  const rows = unsent.rows.filter((r) => owners.has(r.owner)).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  // The most serious first, then the longest waiting: a run that stops early leaves the least important.
+  const rows = unsent.rows
+    .filter((r) => owners.has(r.owner) && retryDue(r.attempts, r.created_at, now))
+    .sort((a, b) => ROUTE_ORDER.indexOf(a.route) - ROUTE_ORDER.indexOf(b.route) || a.created_at.localeCompare(b.created_at));
   if (rows.length === 0) return out;
 
   const nowIso = now.toISOString();
@@ -656,7 +714,7 @@ async function sendUnsent(
       continue;
     }
     // Once, on the first try: a retry is for a channel that failed.
-    if (g.route === "urgent" && threat.kev && g.rows.some((r) => r.attempts === 0)) await deps.push(supabase, g.owner, `/dashboard/threats/${encodeURIComponent(threat.slug)}`);
+    if (g.route === "urgent" && threat.kev && g.rows.some((r) => r.attempts === 0)) await deps.push(supabase, g.owner, threatPath(threat.slug, g.owner));
     const needed = peopleChannels(g.route, s.routing, access, {
       email: emails.length > 0,
       slack: Boolean(owner.slackWebhookUrl),
@@ -672,7 +730,7 @@ async function sendUnsent(
     }
     // Also once for each asset.
     const firstTry = g.rows.filter((r) => r.attempts === 0).length;
-    if (firstTry > 0) await recordNotice(supabase, { owner: g.owner, people, kind: "threat-exposure", title: alertTitle(g.route, threat, firstTry), path: threatPath(threat.slug) });
+    if (firstTry > 0) await recordNotice(supabase, { owner: g.owner, people, kind: "threat-exposure", title: alertTitle(g.route, threat, firstTry), path: threatPath(threat.slug, g.owner) });
     const sentNow = new Map<string, Set<string>>(g.rows.map((r) => [r.id, new Set(r.channels_sent ?? [])]));
     const failures: string[] = [];
 
@@ -681,10 +739,10 @@ async function sendUnsent(
       const lackingViews = lacking.map((r) => views.get(r.exposure_id)).filter((v): v is ExposureView => Boolean(v));
       if (lacking.length === 0 || lackingViews.length === 0) continue;
       const title = alertTitle(g.route, threat, lackingViews.length);
-      const link = threatLink(siteUrl, threat.slug);
+      const link = threatLink(siteUrl, threat.slug, g.owner);
       try {
         if (channel === "email") {
-          const { subject, html } = alertEmail(g.route, threat, lackingViews, siteUrl);
+          const { subject, html } = alertEmail(g.route, threat, lackingViews, siteUrl, g.owner);
           const r = await deps.sendEmail({ to: emails, subject, html });
           if (!r.ok) throw new Error(r.error ?? "the email provider refused it");
         } else if (channel === "slack") {
@@ -708,11 +766,11 @@ async function sendUnsent(
       try {
         const to = await emailsOf(supabase, [who]);
         if (to.length > 0) {
-          const { subject, html } = alertEmail(g.route, threat, theirViews, siteUrl, AGENT_AVAILABLE, RESPONSIBLE_FOOTER);
+          const { subject, html } = alertEmail(g.route, threat, theirViews, siteUrl, g.owner, AGENT_AVAILABLE, RESPONSIBLE_FOOTER);
           const r = await deps.sendEmail({ to, subject, html });
           if (!r.ok) throw new Error(r.error ?? "the email provider refused it");
           out.messages++;
-          await recordNotice(supabase, { owner: g.owner, people: [who], kind: "threat-exposure", title: subject, path: threatPath(threat.slug) });
+          await recordNotice(supabase, { owner: g.owner, people: [who], kind: "threat-exposure", title: subject, path: threatPath(threat.slug, g.owner) });
         }
         for (const r of theirs) sentNow.get(r.id)!.add(key);
       } catch (err) {
@@ -770,17 +828,20 @@ async function escalate(
 ): Promise<{ escalations: number; errors: string[] }> {
   const out = { escalations: 0, errors: [] as string[] };
   const minAge = new Date(now.getTime() - HOUR_MS).toISOString();
+  // One whose channels haven't all worked counts from when it was made: a dead
+  // chat link mustn't stop an urgent exposure being chased.
+  const since = (r: LedgerRow) => r.notified_at ?? r.created_at;
   // All of them: one whose exposure was fixed in time is never escalated, so it stays on this list.
   const waiting = await readAllRows<LedgerRow>(() =>
-    supabase.from("threat_alerts").select(LEDGER_SELECT).eq("route", "urgent").is("escalated_second_at", null).lt("notified_at", minAge)
+    supabase.from("threat_alerts").select(LEDGER_SELECT).eq("route", "urgent").is("escalated_second_at", null).lt("created_at", minAge)
   );
   if (!waiting.ok) throw new Error(`Could not read alerts to escalate: ${waiting.error.message}`);
   const rows = waiting.rows
     .filter((r) => {
       const o = owners.get(r.owner);
-      return Boolean(o && accessFor(o).escalation && r.notified_at);
+      return Boolean(o && accessFor(o).escalation && since(r) < minAge);
     })
-    .sort((a, b) => a.notified_at!.localeCompare(b.notified_at!));
+    .sort((a, b) => since(a).localeCompare(since(b)));
   if (rows.length === 0) return out;
 
   const exposures = new Map((await selectIn<ExposureRow>(supabase, "threat_exposures", EXPOSURE_SELECT, "id", rows.map((r) => r.exposure_id))).map((e) => [e.id, e]));
@@ -792,7 +853,7 @@ async function escalate(
     const e = exposures.get(r.exposure_id);
     if (!e || e.status !== "open") continue;
     const s = settingsFor(settings, r.owner);
-    const ageH = (now.getTime() - Date.parse(r.notified_at!)) / HOUR_MS;
+    const ageH = (now.getTime() - Date.parse(since(r))) / HOUR_MS;
     if (ageH >= s.secondHours) due.push({ row: r, level: 2 });
     else if (!r.escalated_first_at && !e.assignee && ageH >= s.firstHours) due.push({ row: r, level: 1 });
   }
@@ -826,7 +887,7 @@ async function escalate(
     let delivered = false;
     const errors: string[] = [];
     if (emails.length > 0) {
-      const { subject, html } = escalationEmail(level, threat, groupViews, hours, siteUrl);
+      const { subject, html } = escalationEmail(level, threat, groupViews, hours, siteUrl, owner);
       const r = await deps.sendEmail({ to: emails, subject, html });
       if (r.ok) delivered = true;
       else errors.push(`email: ${r.error ?? "refused"}`);
@@ -836,7 +897,7 @@ async function escalate(
       summary: `${level === 2 ? "Still open" : "Not picked up"}: ${threat.name} (${groupViews.length} asset${groupViews.length === 1 ? "" : "s"})`,
       description: alertLines(groupViews).join("\n"),
       severity: "critical",
-      detailsUrl: threatLink(siteUrl, threat.slug),
+      detailsUrl: threatLink(siteUrl, threat.slug, owner),
     });
     if (oncall.sent > 0) delivered = true;
     errors.push(...oncall.errors);
@@ -844,7 +905,7 @@ async function escalate(
       if (errors.length > 0) out.errors.push(`${owner} ${threat.slug}: escalation not delivered: ${errors.join("; ")}`);
       continue;
     }
-    await recordNotice(supabase, { owner, people, kind: "threat-exposure", title: `${level === 2 ? "Still open" : "Not picked up"}: ${threat.name} (${groupViews.length} asset${groupViews.length === 1 ? "" : "s"})`, path: threatPath(threat.slug) });
+    await recordNotice(supabase, { owner, people, kind: "threat-exposure", title: `${level === 2 ? "Still open" : "Not picked up"}: ${threat.name} (${groupViews.length} asset${groupViews.length === 1 ? "" : "s"})`, path: threatPath(threat.slug, owner) });
     const nowIso = now.toISOString();
     const patch = level === 2 ? { escalated_second_at: nowIso } : { escalated_first_at: nowIso };
     const ids = items.map((d) => d.row.id);

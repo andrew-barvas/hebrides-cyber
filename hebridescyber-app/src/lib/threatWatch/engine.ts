@@ -305,12 +305,12 @@ export function stronger(a: Outcome, b: Outcome): boolean {
   return CONF_RANK[a.confidence] > CONF_RANK[b.confidence];
 }
 
-function assemble(asset: ObservedAsset, outcome: Outcome, catalogueVersion: number): Assessment {
+function assemble(asset: ObservedAsset, outcome: Outcome, catalogueVersion: number, inconclusive = asset.inconclusive): Assessment {
   const evidence: Evidence = { source: SOURCE_NAME[asset.kind], observed: outcome.observed, ruleId: outcome.ruleId, catalogueVersion, observedAt: asset.observedAt };
   // The hash leaves out times and the catalogue version: a rescan that saw the
   // same thing, or a republish with the same rules, is not a change.
   const evidenceHash = sha256(stableJson({ v: outcome.verdict, r: outcome.reason, c: outcome.confidence, f: outcome.fixEvidence, rule: outcome.ruleId, o: outcome.observed })).slice(0, 32);
-  return { assetKind: asset.kind, assetKey: asset.key, verdict: outcome.verdict, confidence: outcome.confidence, reason: outcome.reason, fixEvidence: outcome.fixEvidence, evidence, evidenceHash, ...(asset.inconclusive && outcome.verdict === "not_seen" && !outcome.fixEvidence ? { inconclusive: asset.inconclusive } : {}) };
+  return { assetKind: asset.kind, assetKey: asset.key, verdict: outcome.verdict, confidence: outcome.confidence, reason: outcome.reason, fixEvidence: outcome.fixEvidence, evidence, evidenceHash, ...(inconclusive && outcome.verdict === "not_seen" && !outcome.fixEvidence ? { inconclusive } : {}) };
 }
 
 /**
@@ -336,7 +336,9 @@ export function evaluateThreat(snapshot: Pick<ThreatSnapshot, "version" | "rules
       if (!winner || stronger(o, winner)) winner = o;
     }
     if (REASONS[winner!.reason] !== winner!.verdict) throw new Error(`engine: reason ${winner!.reason} doesn't belong to verdict ${winner!.verdict}`);
-    out.push({ ...assemble(asset, winner!, snapshot.version), ...(winner!.fixEvidence && unfixed.length > 0 ? { unfixedRuleIds: unfixed } : {}) });
+    const unread = rules.some((r) => r.source === "web_tech" && asset.unreadTech?.some((t) => t.toLowerCase() === r.product.toLowerCase()));
+    const inconclusive = asset.inconclusive ?? (unread ? `the last scan of ${asset.label} couldn't read all of the site's scripts` : undefined);
+    out.push({ ...assemble(asset, winner!, snapshot.version, inconclusive), ...(winner!.fixEvidence && unfixed.length > 0 ? { unfixedRuleIds: unfixed } : {}) });
   }
   return out;
 }
