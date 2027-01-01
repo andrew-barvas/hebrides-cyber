@@ -71,6 +71,7 @@ describe("encryptExistingSecrets", () => {
       ] as Row[],
       uptime_integrations: [{ id: "u1", provider: "uptimerobot", api_key: "ur-plain" }] as Row[],
       workspace_connections: [{ id: "w1", owner: "o1", refresh_token: "1//plain-refresh" }] as Row[],
+      siem_integrations: [{ id: "s1", name: "SIEM", auth_header: "Splunk plain-token" }] as Row[],
       cloud_credentials: [
         { id: "c1", provider: "aws", credentials_encrypted: { accessKeyId: "AKIA", secretAccessKey: "s" } },
         { id: "c2", provider: "azure", credentials_encrypted: encryptCredentials({ clientSecret: "x" }) },
@@ -91,9 +92,11 @@ describe("encryptExistingSecrets", () => {
       { table: "engagement_secrets", scanned: 0, rewritten: 0, alreadySecure: 0, failed: 0 },
       { table: "engagement_screenshots", scanned: 0, rewritten: 0, alreadySecure: 0, failed: 0 },
       { table: "finding_files", scanned: 0, rewritten: 0, alreadySecure: 0, failed: 0 },
+      { table: "siem_integrations", scanned: 1, rewritten: 1, alreadySecure: 0, failed: 0 },
       { table: "cloud_credentials", scanned: 2, rewritten: 1, alreadySecure: 1, failed: 0 },
     ]);
     expect(decryptSecret(tables.uptime_integrations[0].api_key as string)).toBe("ur-plain");
+    expect(decryptSecret(tables.siem_integrations[0].auth_header as string)).toBe("Splunk plain-token");
     expect(decryptSecret(tables.workspace_connections[0].refresh_token as string)).toBe("1//plain-refresh");
 
     expect(isEncryptedSecret(tables.ticket_integrations[0].github_token)).toBe(true);
@@ -129,7 +132,7 @@ describe("encryptExistingSecrets", () => {
     const report = await encryptExistingSecrets(db, { dryRun: true });
     expect(updates).toHaveLength(0);
     expect(JSON.stringify(tables)).toBe(before);
-    expect(report.map((r) => r.rewritten)).toEqual([2, 2, 1, 1, 0, 0, 0, 1]);
+    expect(report.map((r) => r.rewritten)).toEqual([2, 2, 1, 1, 0, 0, 0, 1, 1]);
   });
 
   it("keeps going past a row it cannot update and counts it as failed", async () => {
