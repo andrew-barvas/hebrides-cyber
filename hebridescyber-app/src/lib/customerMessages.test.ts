@@ -25,6 +25,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/lib/scanAlerts.ts": ["urgent-finding"],
   "src/lib/scanCompletionEmail.ts": ["scan-finished"],
   "src/lib/scanFailureEmail.ts": ["scan-failed"],
+  "src/lib/siemWaiting.ts": ["siem-failing"],
   "src/lib/siteLimits.ts": ["billing"],
   "src/lib/slaAlerts.ts": ["fix-deadline"],
   "src/lib/testFindingReturns.ts": ["test-finding-back"],
