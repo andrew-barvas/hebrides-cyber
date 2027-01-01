@@ -46,6 +46,10 @@ describe.skipIf(!enabled)("Pulse against real PostgREST + Postgres", () => {
       );
       await q("insert into assets (owner, kind, asset_key, label, status) values ($1, 'web_host', 'shop.test', 'shop.test', 'active'), ($1, 'web_host', 'gone.test', 'gone.test', 'retired')", [owner]);
     }
+    for (const owner of [OWNER, OTHER]) {
+      const items = [{ owner, host: "shop.test", check_id: "c.new", first_seen_at: new Date().toISOString(), resolved_at: new Date(Date.now() - 3 * 86_400_000).toISOString(), found_at: new Date(Date.now() - 86_400_000).toISOString() }];
+      await q("insert into audit_logs (owner, action, resource_type, metadata) values ($1, 'finding.reopened', 'finding', $2)", [owner, JSON.stringify({ count: 1, items })]);
+    }
     postgrest = await startPostgrest(db, PORT);
     client = postgrest.client;
   }, 120_000);
@@ -64,6 +68,7 @@ describe.skipIf(!enabled)("Pulse against real PostgREST + Postgres", () => {
     expect(pulse.findings).not.toBeNull();
     expect(pulse.threats).toEqual({ exposed: 0, unsettled: 0 });
     expect(pulse.change).toMatchObject({ found: 1, fixed: 1 });
+    expect(pulse.cameBack).toMatchObject({ count: 1, items: [{ checkId: "c.new" }] });
     expect(pulse.timeToFix).toMatchObject({ cases: 1 });
     expect(pulse.timeToFix?.medianDays).toBeCloseTo(10, 2);
     expect(pulse.assets).toEqual({ known: 1, byKind: [{ kind: "web_host", known: 1, seenRecently: 1 }] });

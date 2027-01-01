@@ -5,7 +5,7 @@ import { escapeHtml as e } from "./email";
 import { REPORT_MUTED, REPORT_TEXT } from "./executiveReport";
 import { CERT_EXPIRING_DAYS, RECENT_CHECK_DAYS, type Pulse } from "./pulse";
 import type { PulseTrend } from "./pulseHistory";
-import { SECTION_WORDS, SHARED_NOTE, coverageLines, dayWords, trendWords } from "./pulseText";
+import { SECTION_WORDS, SHARED_NOTE, cameBackWords, coverageLines, dayWords, trendWords } from "./pulseText";
 
 export const SUMMARY_CHANGE_DAYS = 30;
 const TOP = 3;
@@ -43,6 +43,7 @@ export function renderPulseSummaryHtml({ pulse: p, trend, company }: PulseSummar
   const more = p.attention.length - first.length;
   const changed = [
     p.change && `In the last ${SUMMARY_CHANGE_DAYS} days, ${p.change.found} found and ${p.change.fixed} fixed, not counting those for information only.`,
+    p.cameBack && p.cameBack.count > 0 ? `${cameBackWords(p.cameBack.count, SUMMARY_CHANGE_DAYS)} and ${p.cameBack.count === 1 ? "is" : "are"} still open.` : null,
     trend && f?.complete ? trendWords(f.open, trend) : null,
   ].filter(Boolean);
   const missing = [

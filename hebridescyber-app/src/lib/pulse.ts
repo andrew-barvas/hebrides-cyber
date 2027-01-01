@@ -18,7 +18,8 @@ import { assetRegisterEnabled, assetRegisterGate, visibleKinds } from "./assetRe
 import type { AssetKind } from "./assetRegister/keys";
 import { STALE_DAYS } from "./assetRegister/sync";
 import { isMissingSchemaError } from "./dbErrors";
-import { driftEvents, loadFindingHistory, type DriftEvent } from "./estateDrift";
+import { driftEvents, loadFindingHistory, type DriftEvent, type DriftLifecycleRow } from "./estateDrift";
+import type { TriageIndex } from "./findingTriage";
 import { applyFilters, DEFAULT_FILTERS, loadFindingsView, type FindingRow } from "./findingsView";
 import { hostOf } from "./findingLifecycle";
 import { inScope, type PulseScope } from "./pulseTags";
@@ -39,7 +40,7 @@ export const UPTIME_FRESH_HOURS = 6;
 export const MAX_CHANGE_EVENTS = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type PulseSection = "sites" | "findings" | "deadlines" | "certificates" | "uptime" | "threats" | "tests" | "change" | "timeToFix" | "assets";
+export type PulseSection = "sites" | "findings" | "deadlines" | "certificates" | "uptime" | "threats" | "tests" | "change" | "cameBack" | "timeToFix" | "assets";
 
 export type PulseSites = {
   /** Distinct hosts on the monitored list. */
@@ -81,6 +82,9 @@ export type PulseChange = {
   /** The newest of the findings counted above. */
   events: DriftEvent[];
 };
+export type CameBackItem = { host: string; checkId: string; severity: string; title: string; goneAt: string; backAt: string };
+/** Findings a scan stopped seeing and then saw again, in the same window as the change, and still open. */
+export type PulseCameBack = { count: number; items: CameBackItem[] };
 export type PulseTimeToFix = TimeToFix & { days: number };
 export type PulseAssets = {
   /** Everything in the asset register this account can see and hasn't retired. */
@@ -101,6 +105,7 @@ export type Pulse = {
   threats: PulseThreats | null;
   tests: PulseTests | null;
   change: PulseChange | null;
+  cameBack?: PulseCameBack | null;
   timeToFix: PulseTimeToFix | null;
   assets: PulseAssets | null;
   /** Most urgent first; the order is fixed and documented. */
@@ -166,6 +171,24 @@ export function countCertificates(monitored: ReadonlySet<string>, expiresAt: Rea
     else if (at - now.getTime() <= CERT_EXPIRING_DAYS * DAY_MS) out.expiringSoon++;
   }
   return out;
+}
+
+type ReopenedLog = { id: string; metadata: { items?: Array<{ owner?: string; host?: string; check_id?: string; resolved_at?: string; found_at?: string }> } | null };
+
+/** Pure: each open finding once, by its latest return. The same findings are left out as from the change. */
+export function countCameBack(logs: readonly ReopenedLog[], ownerId: string, history: { lifecycle: readonly DriftLifecycleRow[]; triage: TriageIndex }, since: Date): PulseCameBack {
+  const key = (host: string, checkId: string) => `${host} ${checkId}`;
+  const open = new Map(history.lifecycle.filter((r) => !r.resolved_at && r.severity !== "info" && history.triage.get(r.target_host, r.check_id)?.state !== "false_positive").map((r) => [key(r.target_host, r.check_id), r]));
+  const latest = new Map<string, CameBackItem>();
+  for (const item of logs.flatMap((l) => l.metadata?.items ?? [])) {
+    if (item.owner !== ownerId || !item.host || !item.check_id || !item.resolved_at || !item.found_at || !(Date.parse(item.found_at) >= since.getTime())) continue;
+    const k = key(item.host, item.check_id);
+    const row = open.get(k);
+    if (!row || Date.parse(latest.get(k)?.backAt ?? "") >= Date.parse(item.found_at)) continue;
+    latest.set(k, { host: item.host, checkId: item.check_id, severity: row.severity, title: row.title, goneAt: item.resolved_at, backAt: item.found_at });
+  }
+  const items = [...latest.values()].sort((a, b) => Date.parse(b.backAt) - Date.parse(a.backAt));
+  return { count: items.length, items: items.slice(0, MAX_CHANGE_EVENTS) };
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -240,7 +263,7 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
   })();
   history.catch(() => {}); // reported by each section that needs it
 
-  const [sites, findings, certificates, uptime, threats, tests, change, fixTime, assets] = await Promise.all([
+  const [sites, findings, certificates, uptime, threats, tests, change, cameBack, fixTime, assets] = await Promise.all([
     attempt("sites", async () => {
       const { monitored, newest } = await estate;
       const found = await readAllRows<{ id: string; hostname: string }>(() => sb.from("asset_inventory").select("id, hostname").eq("owner", ownerId).neq("review_state", "rejected"));
@@ -310,6 +333,15 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
       const found = events.filter((e) => e.kind === "found").length;
       return { since: since.toISOString(), found, fixed: events.length - found, events: events.slice(0, MAX_CHANGE_EVENTS) };
     }),
+    attempt("cameBack", async () => {
+      const h = await history.catch(() => null); // already reported by the change
+      if (!h) return null;
+      const since = new Date(now.getTime() - changeDays * DAY_MS);
+      // The row forgets it was ever fixed once a finding returns; the log keeps it (findingLifecycle.ts).
+      const logs = await readAllRows<ReopenedLog>(() => sb.from("audit_logs").select("id, metadata").eq("owner", ownerId).eq("action", "finding.reopened").gte("created_at", since.toISOString()));
+      if (!logs.ok) return fail(logs.error);
+      return countCameBack(logs.rows, ownerId, h, since);
+    }),
     attempt("timeToFix", async () => {
       const h = await history;
       if (!h) return null;
@@ -333,6 +365,6 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
     }),
   ]);
 
-  const parts: PulseParts = { sites, findings, certificates, uptime, threats, tests, change, timeToFix: fixTime, assets, couldNotCheck };
+  const parts: PulseParts = { sites, findings, certificates, uptime, threats, tests, change, cameBack, timeToFix: fixTime, assets, couldNotCheck };
   return { generatedAt: now.toISOString(), ...parts, attention: attentionList(parts), ...(shared && { shared: true as const }), ...(scope && { filtered: true as const }) };
 }
