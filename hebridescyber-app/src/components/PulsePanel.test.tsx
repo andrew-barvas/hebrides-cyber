@@ -194,6 +194,22 @@ describe("PulsePanel", () => {
     expect(screen.getByText("1 not seen recently")).toBeInTheDocument();
   });
 
+  it("names each finding that came back, even in a week when nothing was found or fixed", async () => {
+    const item = { host: "shop.example", checkId: "a", severity: "high", title: "Old TLS version", goneAt: "2026-12-20T09:00:00Z", backAt: "2026-12-22T09:00:00Z" };
+    answer(pulse({ change: { since: "2026-12-17T09:00:00Z", found: 0, fixed: 0, events: [] }, cameBack: { count: 3, items: [item] } }));
+    render(<PulsePanel token="tok" />);
+    expect(await screen.findByText("3 findings that looked fixed have come back in the last 7 days")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Came back" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["Old TLS version (high), shop.example: gone on 20 December, back on 22 December"]);
+    expect(screen.getByText("And 2 more.")).toBeInTheDocument();
+  });
+
+  it("says nothing about findings coming back when none did", async () => {
+    answer(pulse({ cameBack: { count: 0, items: [] } }));
+    render(<PulsePanel token="tok" />);
+    await screen.findByText("Nothing urgent in what we checked.");
+    expect(screen.queryByText(/come back/)).not.toBeInTheDocument();
+  });
+
   it("says nothing changed, and gives no time to fix when nothing was fixed", async () => {
     const none = { cases: 0, medianDays: null };
     answer(pulse({ change: { since: "2026-12-17T09:00:00Z", found: 0, fixed: 0, events: [] }, timeToFix: { days: 90, ...none, bySeverity: { critical: none, high: none, medium: none, low: none } } }));

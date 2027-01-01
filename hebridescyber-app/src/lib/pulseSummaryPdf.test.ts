@@ -51,6 +51,12 @@ describe("the one-page summary", () => {
     expect(page).not.toContain("then, 31 now");
   });
 
+  it("says how many findings came back, only when some did", () => {
+    expect(html({ cameBack: { count: 2, items: [] } })).toContain("2 findings that looked fixed have come back in the last 30 days and are still open.");
+    expect(html({ cameBack: { count: 1, items: [] } })).toContain("1 finding that looked fixed has come back in the last 30 days and is still open.");
+    expect(html({ cameBack: { count: 0, items: [] } })).not.toContain("come back");
+  });
+
   it("puts another account's name in the file name, so two can't be mixed up", () => {
     expect(summaryFileName("2026-12-26T09:00:00Z")).toBe("security-summary-2026-12-26.pdf");
     expect(summaryFileName("2026-12-26T09:00:00Z", 'Ann & "Co" Ltd')).toBe("security-summary-ann-co-ltd-2026-12-26.pdf");

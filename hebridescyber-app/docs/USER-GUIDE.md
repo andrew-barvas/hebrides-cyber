@@ -474,7 +474,8 @@ management — gated behind `is_admin`, server-side.
 
 ### 4.5 Developer, CI integration
 
-1. Create an API key in Account settings.
+1. Create an API key in Account settings and choose when it stops working. We
+   email you 14 days before it does, so you can put a new one in your build.
 2. Add the packaged GitHub Action to a workflow, pointing at a staging or
    production URL, with a `fail-on` severity threshold.
 3. Every PR runs a scan; the Action fails the build only on **newly
