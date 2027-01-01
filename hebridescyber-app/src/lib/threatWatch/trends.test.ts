@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { memoryDb } from "./testDb";
-import { fixTimeText, loadTrendEvents, monthlyTrends, type TrendEvent } from "./trends";
+import { balanceText, fixTimeText, loadTrendEvents, monthlyTrends, type TrendEvent } from "./trends";
 
 const NOW = new Date("2026-12-17T12:00:00.000Z");
 const ev = (exposure_id: string, at: string, kind: string, to_value: string | null = null): TrendEvent => ({ exposure_id, at, kind, to_value });
@@ -47,6 +47,27 @@ describe("monthlyTrends", () => {
     expect(t.map((m) => m.openExposedAtEnd)).toEqual([2, 2, 1]);
   });
 
+  it("counts what opened each month, and what was settled without a fix", () => {
+    // October: e1, e2. November: e3, e4, e5. An accepted risk (e3) isn't settled; "not affected" (e5) is.
+    expect(t.map((m) => [m.opened, m.settledOther])).toEqual([[2, 0], [3, 0], [0, 1]]);
+  });
+
+  it("counts one that comes back again, and one no longer seen once", () => {
+    const [nov, dec] = monthlyTrends(
+      [
+        ev("e6", "2026-11-01T00:00:00Z", "opened", "open"),
+        ev("e6", "2026-11-05T00:00:00Z", "closed", "no_longer_seen"),
+        ev("e6", "2026-11-06T00:00:00Z", "status_changed", "no_longer_seen"),
+        ev("e6", "2026-12-01T00:00:00Z", "reopened", "open"),
+        ev("e6", "2026-12-03T00:00:00Z", "verified", "verified_fixed"),
+      ],
+      NOW,
+      2
+    );
+    expect(nov).toMatchObject({ opened: 1, fixed: 0, settledOther: 1 });
+    expect(dec).toMatchObject({ opened: 1, fixed: 1, settledOther: 0 });
+  });
+
   it("is all zeros with no history, and ignores events it can't date", () => {
     expect(monthlyTrends([ev("x", "not a date", "verified", "verified_fixed")], NOW, 2).every((m) => m.fixed === 0 && m.openExposedAtEnd === 0)).toBe(true);
   });
@@ -54,6 +75,17 @@ describe("monthlyTrends", () => {
   it("a fix whose opening is older than the history still counts, without a time", () => {
     const m = monthlyTrends([ev("e9", "2026-12-03T00:00:00Z", "verified", "verified_fixed")], NOW, 1)[0];
     expect(m).toMatchObject({ fixed: 1, fixedInTime: 1, medianTimeToFixMs: null });
+  });
+});
+
+describe("balanceText", () => {
+  const month = (opened: number, fixed: number, settledOther: number) => ({ opened, fixed, settledOther });
+
+  it("says whether more opened than were settled", () => {
+    expect(balanceText(month(5, 2, 1))).toBe("5 opened and 3 were settled: 2 more to deal with.");
+    expect(balanceText(month(1, 3, 1))).toBe("1 opened and 4 were settled: 3 fewer to deal with.");
+    expect(balanceText(month(1, 1, 0))).toBe("1 opened and 1 was settled: no change.");
+    expect(balanceText(month(0, 0, 0))).toBe("None opened and none were settled.");
   });
 });
 

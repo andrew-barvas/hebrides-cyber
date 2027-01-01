@@ -1949,8 +1949,8 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     never makes the job install Chromium. The job runs on GitHub's schedule,
     so the page promises "the first run after it falls due", not a time
     (OT-87).
-  - **Trends** (`trends.ts`, on the board and the reports page): by month, the
-    share of confirmed fixes made within their deadline, the median time to
+  - **Trends** (`trends.ts`, on the board and the reports page): by month,
+    how many opened and how many were settled without a fix, the share of confirmed fixes made within their deadline, the median time to
     fix and how many exposures were open and Exposed at the month's end,
     replayed from `threat_exposure_events`. A report whose view was cut at
     its row limit has no trends rather than partial ones.
