@@ -992,8 +992,10 @@ workflows can be skipped or delayed without warning. So:
   cron lines alone don't give the cadence. A schedule watchdog (E-83)
   dispatches the workflow when no run has started in the last 3 hours.
 - A **staleness check** in the existing daily `db-size-guard` style emails the
-  admin when `last_success_at` is older than 12 hours, and the admin panel
-  shows it. Customers see it too (TW-12): past the same limit the board and
+  admin when `last_success_at` is older than 12 hours, for the engine, the
+  exploited-flaws list and the vendor advisories alike (not the advisories
+  while they are switched off), and the admin panel shows each with its last
+  error (`loadRunHealth`). Customers see it too (TW-12): past the same limit the board and
   each threat's page carry a "running late" notice, and "not checked yet"
   always says when the last complete check was.
 
@@ -2012,7 +2014,9 @@ All three are machine-readable and need no account or key. Each was read on
 
 The **window** is the last 14 days: the latest revision date for MSRC, and
 the item's publication date for Oracle and NCSC. A gap of several days
-between runs therefore loses nothing. And a Microsoft CVE whose status turns
+between runs therefore loses nothing. Each download that times out or meets a
+busy server is tried three times before the run counts it as failed
+(`withRetries`), and so is CISA's list (`loadKevForJob`). And a Microsoft CVE whose status turns
 to "Exploited: Yes" in a later revision qualifies on that revision.
 
 ### 20.3 What becomes a draft

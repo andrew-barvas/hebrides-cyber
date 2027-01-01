@@ -386,6 +386,9 @@ does.
 - **Penetration-test report for a board.** On a test's page, "Board summary
   (PDF)" gives the short version: the summary, how many findings are fixed and
   open, and why each open one matters. "Download PDF" is the full report.
+- **New sign-ins.** We email you when your account is signed in to from a browser
+  we haven't seen you use before, with when and which browser. You'll also get one
+  after clearing your browser's data or using a private window.
 - **Where you're signed in.** Account lists each browser you're signed in on.
   Sign out one, or everything but the one you're using. It loses access straight
   away.
@@ -393,6 +396,17 @@ does.
   straight away, or in 7, 14 or 30 days. After that, a member without an
   authenticator can't see the team's scans and reports until they set one up.
   Their own account isn't affected. The owner needs two-factor sign-in first.
+- **Who can join a team.** The owner can list the email domains the team takes
+  people from, such as example.com. Nobody else can be invited, even by an admin,
+  and an invitation already sent to another address stops working. Each domain
+  is exact: example.com doesn't cover mail.example.com. People already on the
+  team stay until they are removed.
+- **Team access review.** On Account, the owner can go through everyone on the
+  team: their role, whether they use two-factor sign-in, and the day they were
+  last here. Tick each person who still needs access, after removing or changing
+  anyone who doesn't, then confirm. The activity log keeps who was confirmed and
+  when for 12 months, and can be downloaded for an auditor. We can remind you
+  every 3, 6 or 12 months.
 
 ### 3.8 Content
 
@@ -474,7 +488,8 @@ management — gated behind `is_admin`, server-side.
 
 ### 4.5 Developer, CI integration
 
-1. Create an API key in Account settings.
+1. Create an API key in Account settings and choose when it stops working. We
+   email you 14 days before it does, so you can put a new one in your build.
 2. Add the packaged GitHub Action to a workflow, pointing at a staging or
    production URL, with a `fail-on` severity threshold.
 3. Every PR runs a scan; the Action fails the build only on **newly

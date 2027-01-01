@@ -8,11 +8,12 @@ import { fakeDb } from "@/__tests__/helpers/fakeDb";
 
 const h = vi.hoisted(() => {
   const db: { current: null | { from: (t: string) => unknown; rpc: (n: string, a: Record<string, unknown>) => unknown } } = { current: null };
-  return { auth: vi.fn(), requireAdmin: vi.fn(), audit: vi.fn(), email: vi.fn(), proved: vi.fn(), db, client: { from: (t: string) => db.current!.from(t), rpc: (n: string, a: Record<string, unknown>) => db.current!.rpc(n, a) } };
+  return { tickets: vi.fn(), auth: vi.fn(), requireAdmin: vi.fn(), audit: vi.fn(), email: vi.fn(), proved: vi.fn(), db, client: { from: (t: string) => db.current!.from(t), rpc: (n: string, a: Record<string, unknown>) => db.current!.rpc(n, a) } };
 });
 vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: h.auth, supabaseAdmin: h.client }));
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: h.requireAdmin, supabaseAdmin: h.client }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: h.audit }));
+vi.mock("@/lib/engagementTickets", () => ({ followTestTicketsNow: h.tickets }));
 vi.mock("@/lib/email", async (original) => ({ ...(await original<typeof import("@/lib/email")>()), sendEmail: h.email }));
 
 vi.mock("@/lib/ownership", async (original) => ({ ...(await original<typeof import("@/lib/ownership")>()), isDomainVerifiedByOwner: h.proved }));
@@ -186,6 +187,7 @@ describe("recording a retest", () => {
     expect((await record(json.id)).status).toBe(200);
     expect(itemRow(HIGH)).toMatchObject({ retest_status: "fixed", retested_at: expect.any(String) });
     expect(itemRow(LOW).retest_status).toBe("still_present");
+    expect(h.tickets).toHaveBeenLastCalledWith(expect.anything(), EID, "results");
     expect(h.email.mock.calls.at(-1)![0].to).toBe("customer@example.test");
     const after = (await call(retests, "GET")).json;
     expect(after.terms.left).toBe(1);
