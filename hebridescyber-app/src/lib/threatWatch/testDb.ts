@@ -85,6 +85,7 @@ const UNIQUE: Record<string, string[][]> = {
   threat_follows: [["email", "query"], ["token"]],
   client_sites: [["owner", "host"]],
   sign_in_checks: [["session_id"]],
+  siem_integrations: [["owner", "name"]],
   api_idempotency_keys: [["owner", "route", "key_hash"]],
 };
 
