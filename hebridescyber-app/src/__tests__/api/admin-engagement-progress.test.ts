@@ -6,9 +6,10 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { addEngagementFunctions } from "@/__tests__/helpers/engagementFunctions";
 import { fakeDb, type FakeDb } from "@/__tests__/helpers/fakeDb";
 
-const h = vi.hoisted(() => ({ requireAdmin: vi.fn(), audit: vi.fn(), db: { current: null as unknown } }));
+const h = vi.hoisted(() => ({ tickets: vi.fn(), requireAdmin: vi.fn(), audit: vi.fn(), db: { current: null as unknown } }));
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: h.requireAdmin, supabaseAdmin: { from: (t: string) => (h.db.current as FakeDb).from(t), rpc: (name: string, args: Record<string, unknown>) => (h.db.current as FakeDb).rpc(name, args) } }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: h.audit }));
+vi.mock("@/lib/engagementTickets", () => ({ followTestTicketsNow: h.tickets }));
 
 import handler from "@/pages/api/admin/engagement-progress";
 
@@ -21,6 +22,7 @@ let db: ReturnType<typeof fakeDb>;
 beforeEach(() => {
   h.requireAdmin.mockReset().mockResolvedValue("admin-1");
   h.audit.mockReset();
+  h.tickets.mockReset();
   db = fakeDb(
     {
       engagements: [{ id: EID, owner: "o1", state: "in_window", window_start: "2026-12-01T00:00:00Z", window_end: "2026-12-14T00:00:00Z" }],
@@ -45,6 +47,15 @@ async function send(method: "GET" | "POST" | "PUT", body?: unknown, query: Recor
 }
 const post = (action: string, body: object = {}) => send("POST", { engagementId: EID, action, ...body });
 const FINDING = { host: "A.example", title: "Weak lock-out", severity: "high", area: "ATHN", cvssVector: "cvss:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N" };
+
+describe("the customer's own ticket", () => {
+  it("is asked for when a finding is confirmed, and not when a draft is edited", async () => {
+    await post("edit_finding", { findingId: FID, changes: { title: "Reworded" } });
+    expect(h.tickets).not.toHaveBeenCalled();
+    expect((await post("edit_finding", { findingId: FID, status: "confirmed" })).status).toBe(200);
+    expect(h.tickets).toHaveBeenCalledWith(expect.anything(), EID, "make");
+  });
+});
 
 describe("the webhook event for a confirmed finding", () => {
   const confirm = () => post("edit_finding", { findingId: FID, status: "confirmed" });
