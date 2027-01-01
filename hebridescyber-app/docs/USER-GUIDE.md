@@ -393,6 +393,11 @@ does.
   straight away, or in 7, 14 or 30 days. After that, a member without an
   authenticator can't see the team's scans and reports until they set one up.
   Their own account isn't affected. The owner needs two-factor sign-in first.
+- **Who can join a team.** The owner can list the email domains the team takes
+  people from, such as example.com. Nobody else can be invited, even by an admin,
+  and an invitation already sent to another address stops working. Each domain
+  is exact: example.com doesn't cover mail.example.com. People already on the
+  team stay until they are removed.
 - **Team access review.** On Account, the owner can go through everyone on the
   team: their role, whether they use two-factor sign-in, and the day they were
   last here. Tick each person who still needs access, after removing or changing

@@ -10,6 +10,7 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
+import { invitable, readInviteDomains } from "@/lib/inviteDomains";
 import { planGate } from "@/lib/planAccess";
 import { hasTwoStep, type TwoStepTeam } from "@/lib/teamTwoStep";
 import { MAX_TEAM_MEMBERS, acceptProblem, hashInviteToken, isInviteToken, type InviteRow } from "@/lib/teamInvites";
@@ -54,6 +55,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!team) return res.status(404).json({ error: "That team no longer exists." });
   const { name: teamName, owner_id: ownerId } = team as { name: string; owner_id: string };
 
+  if (body.action !== "decline") {
+    // The team may have chosen its domains after this invitation was sent.
+    let domains: string[];
+    try {
+      domains = await readInviteDomains(supabaseAdmin, invite.team_id);
+    } catch (err) {
+      return respondInternalError(res, "team/invites/accept", err as Error);
+    }
+    if (!invitable(invite.email, domains)) return res.status(403).json({ error: "This team only takes people with certain email addresses, and yours isn't one. Ask the person who invited you." });
+  }
   if (body.action === "view") return res.status(200).json({ teamName, role: invite.role, ...(await twoStep(team as TwoStepTeam, caller.ownerId)) });
   if (body.action === "decline") {
     const { error } = await supabaseAdmin.from("team_invites").delete().eq("id", invite.id).is("accepted_at", null);

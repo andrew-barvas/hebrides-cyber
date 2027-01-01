@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import TeamAccessReview from "@/components/TeamAccessReview";
+import TeamInviteDomains from "@/components/TeamInviteDomains";
 import TeamTwoStep from "@/components/TeamTwoStep";
 
 type TeamRole = "admin" | "developer" | "auditor" | "member";
@@ -199,6 +200,7 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
                   aria-label="Email to invite"
+                  aria-describedby="invite-sees"
                   placeholder="colleague@example.com"
                   className="min-w-0 w-full sm:min-w-[200px] flex-1 rounded-md border border-cyberborder bg-cyberbg px-3 py-2 text-sm text-cybertext placeholder-cybertext/30 focus:border-neon focus:outline-hidden transition-colors"
                 />
@@ -219,6 +221,9 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
                   {inviting ? "Inviting…" : "Invite"}
                 </button>
               </form>
+              <p id="invite-sees" className="-mt-2 mb-4 text-xs text-cybermuted">
+                Everyone you invite can see every site on this account. To share results with one client, send them a report instead.
+              </p>
               {inviteLink && (
                 <div className="mb-4 rounded-md border border-neon/30 bg-neon/10 p-3 text-sm">
                   <p className="text-cybertext">
@@ -280,6 +285,7 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
                   ))}
                 </ul>
               )}
+              <TeamInviteDomains token={token} emails={ownedTeam.members.map((m) => m.email)} />
               <TeamTwoStep token={token} readAt={readAt} from={ownedTeam.two_step_required_from ?? null} waiting={ownedTeam.members.filter((m) => m.two_step === false).length} onChange={load} />
               <TeamAccessReview token={token} team={ownedTeam.members.map((m) => `${m.user_id}:${m.role}:${m.two_step}`).join()} />
             </div>
