@@ -28,6 +28,8 @@ const base: TrackerView = {
   recheck: { kind: "scan", available: true, description: "Reads the server version.", nextReportAt: null, latest: null },
   people: [{ id: ME, email: "me@example.test", role: "owner" }, { id: OTHER, email: "other@example.test", role: "admin" }],
   mitigations: { available: true, active: [], canEdit: true },
+  notes: { available: true, items: [] },
+  tests: [],
   canAct: true,
 };
 const view = (over: Partial<TrackerView> = {}): TrackerView => ({ ...base, ...over });
@@ -66,6 +68,25 @@ describe("FixTracker", () => {
     expect(screen.getByText(/Fixed within 14 days of us finding it: Still inside 14 days\./)).toBeInTheDocument();
     expect(screen.getByText(/guidance, not proof that the system is clean/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/\bsafe\b/i);
+  });
+
+  it("adds a note, and offers to delete only your own", async () => {
+    const user = userEvent.setup();
+    const note = (id: string, over = {}) => ({ id, body: `Note ${id}`, by: OTHER, at: "2026-12-15T09:00:00.000Z", mine: false, ...over });
+    await open(view({ notes: { available: true, items: [note("one"), note("two", { by: ME, mine: true }), note("three", { by: null })] } }));
+    expect(screen.getAllByRole("button", { name: /Delete your note/ })).toHaveLength(1);
+    expect(screen.getByText(/Someone no longer on the account/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled();
+    await user.type(screen.getByLabelText("Add a note"), "  Asked the host  ");
+    await user.click(screen.getByRole("button", { name: "Add note" }));
+    await waitFor(() => expect(sent()).toEqual([["POST", "/notes", { body: "Asked the host" }]]));
+    await waitFor(() => expect(screen.getByLabelText("Add a note")).toHaveValue(""));
+  });
+
+  it("notes are read-only for an auditor, and hidden when there are none for them or no server support", async () => {
+    await open(view({ canAct: false, notes: { available: true, items: [{ id: "n", body: "Looked", by: ME, at: "2026-12-15T09:00:00.000Z", mine: true }] } }));
+    expect(screen.getByText("Looked")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /note/i })).toBeNull();
   });
 
   it("starts work, assigns it, and tells the row", async () => {

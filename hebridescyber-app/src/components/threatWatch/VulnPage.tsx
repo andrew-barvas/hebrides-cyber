@@ -31,17 +31,17 @@ export default function VulnPage({ vuln: v }: { vuln: PublicVuln }) {
   return (
     <div className="bg-slatelight dark:bg-cyberbg min-h-screen">
       <article className="mx-auto max-w-3xl px-6 pt-14 pb-16">
-        <Link href="/threats" className="mb-6 inline-flex font-mono text-xs text-slatedark/70 hover:text-atlantic dark:text-cybertext/60 dark:hover:text-neon">
+        <Link href="/threats" className="mb-6 inline-flex font-mono text-xs text-slatedark/80 hover:text-atlantic dark:text-cybertext/60 dark:hover:text-neon">
           ← all threat advisories
         </Link>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {v.exploited && <span className={cn(PILL, "border-danger/40 text-danger")}>{cisa ? `Known exploited (CISA, ${advisoryDate(v.date)})` : "Being exploited"}</span>}
           {v.ransomware && <span className={cn(PILL, "border-danger/40 text-danger")}>Used in ransomware</span>}
           {v.score !== null && <span className={cn(PILL, "border-warning/40 text-warning")}>Severity {v.score.toFixed(1)}</span>}
-          <span className={cn(PILL, "border-slate-300 text-slatedark/70 dark:border-cyberborder dark:text-cybermuted")}>Automatic, from {from}</span>
+          <span className={cn(PILL, "border-slate-300 text-slatedark/80 dark:border-cyberborder dark:text-cybermuted")}>Automatic, from {from}</span>
         </div>
         <h1 className="mt-3 break-words text-3xl font-bold leading-tight text-slatedark dark:text-cybertext sm:text-4xl">{v.name}</h1>
-        <p className="mt-3 font-mono text-sm text-slatedark/70 dark:text-cybermuted">
+        <p className="mt-3 font-mono text-sm text-slatedark/80 dark:text-cybermuted">
           {v.cveId}
           {!cisa && `, published ${advisoryDate(v.date)}`}
         </p>
@@ -129,7 +129,7 @@ export default function VulnPage({ vuln: v }: { vuln: PublicVuln }) {
             )}
           </ul>
         </section>
-        <p className="mt-8 text-sm text-slatedark/70 dark:text-cybermuted">This page was made automatically from the sources above. We haven&apos;t reviewed it.{v.sources.includes("nvd") && ` ${NVD_NOTICE}`}</p>
+        <p className="mt-8 text-sm text-slatedark/80 dark:text-cybermuted">This page was made automatically from the sources above. We haven&apos;t reviewed it.{v.sources.includes("nvd") && ` ${NVD_NOTICE}`}</p>
 
         <section aria-labelledby="vuln-cta" className="mt-10 rounded-lg border border-slate-200 p-6 dark:border-cyberborder">
           <h2 id="vuln-cta" className={H2}>
