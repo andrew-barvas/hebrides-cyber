@@ -62,7 +62,7 @@ const OSV_TIMEOUT_MS = 10_000;
 const USER_AGENT = "HebridesCyberBot/1.0 (+https://www.hebridescyber.co.uk)";
 /** NVD allows 5 requests per rolling 30 s without a key, 50 with one. */
 export const NVD_DELAY_MS = { withoutKey: 6_500, withKey: 700 } as const;
-/** One retry after NVD's rate limiter (403/429), a 503, a timeout or a network error. */
+/** One retry after NVD's rate limiter (403/429), a server error, a timeout or a network error. */
 const NVD_RETRY_DELAY_MS = 30_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** GHSA aliases followed per CVE — a CVE rarely has more than one or two. */
@@ -89,7 +89,7 @@ export async function fetchNvdCve(cveId: string, apiKey: string | undefined, sle
       await sleep(NVD_RETRY_DELAY_MS);
       res = await get();
     }
-    if (res.status === 403 || res.status === 429 || res.status === 503) {
+    if (res.status === 403 || res.status === 429 || res.status >= 500) {
       await sleep(NVD_RETRY_DELAY_MS);
       res = await get();
     }
