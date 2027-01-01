@@ -5,13 +5,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, attempt, createTestDb, type TestDb } from "./harness";
 
 const OWNER = "aaaaaaaa-0000-0000-0000-000000000001";
+/** Has no account any more. */
+const ADMIN = "aaaaaaaa-0000-0000-0000-000000000009";
 
 describe.skipIf(!DB_TESTS_ENABLED)("quotes for a test (real Postgres)", () => {
   let db: TestDb;
   let request: string;
   const q = async (sql: string, args: unknown[] = []) => (await db.pool.query(sql, args)).rows;
   const add = async (over: Record<string, unknown> = {}) => {
-    const row = { request_id: request, owner: OWNER, reference: "ENG-1", scan_profile: "exposure", systems: ["a.test"], includes: "A report", days: 1.5, price_pence: 400_000, vat: "extra", valid_until: "2027-02-01", ...over };
+    const row = { request_id: request, owner: OWNER, reference: "ENG-1", scan_profile: "exposure", systems: ["a.test"], includes: "A report", days: 1.5, price_pence: 400_000, vat: "extra", valid_until: "2027-02-01", sent_by: ADMIN, ...over };
     const c = await db.pool.connect();
     try {
       await c.query("begin");
@@ -49,6 +51,13 @@ describe.skipIf(!DB_TESTS_ENABLED)("quotes for a test (real Postgres)", () => {
   it("refuses a quote that makes no sense", async () => {
     for (const over of [{ price_pence: 0 }, { days: 0 }, { days: 101 }, { vat: "some" }, { systems: [] }, { includes: "" }, { status: "accepted" }, { scan_profile: "all" }, { status: "accepted", accepted_name: "Sam" }])
       expect(await add(over), JSON.stringify(over)).toMatchObject({ ok: false, code: "23514" });
+  });
+
+  it("always says who sent it, even once their account has gone, so it can still be booked", async () => {
+    expect(await add({ sent_by: null })).toMatchObject({ ok: false, code: "23502" });
+    expect(await add()).toMatchObject({ ok: true });
+    await q("insert into engagements (owner, reference, scan_profile, created_by) select owner, reference, scan_profile, sent_by from engagement_quotes");
+    expect(await q("select created_by, state from engagements")).toEqual([{ created_by: ADMIN, state: "booked" }]);
   });
 
   it("goes with its request, and with the account", async () => {

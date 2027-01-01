@@ -26,7 +26,8 @@ export type Quote = {
   vat: Vat;
   valid_until: string;
   sent_at: string;
-  sent_by: string | null;
+  /** Becomes the engagement's created_by. */
+  sent_by: string;
   answered_at: string | null;
   accepted_name: string | null;
   decline_reason: string;

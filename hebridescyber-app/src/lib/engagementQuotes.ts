@@ -13,8 +13,12 @@ const COLUMNS = "id, request_id, owner, status, reference, scan_profile, systems
 /** The newest quote on each of these requests. */
 export async function latestQuotes(admin: SupabaseClient, requestIds: readonly string[]): Promise<Loaded<Map<string, Quote>>> {
   if (requestIds.length === 0) return { ok: true, data: new Map() };
-  const { data, error } = await admin.from(TABLE).select(COLUMNS).in("request_id", requestIds as string[]).order("sent_at", { ascending: true }).limit(requestIds.length * MAX_QUOTES_A_REQUEST);
-  return error ? { ok: false, error } : { ok: true, data: new Map(((data ?? []) as Quote[]).map((q) => [q.request_id, q])) };
+  const { data, error } = await admin.from(TABLE).select(COLUMNS).in("request_id", requestIds as string[]).order("sent_at", { ascending: false }).limit(requestIds.length * MAX_QUOTES_A_REQUEST);
+  if (error) return { ok: false, error };
+  // Newest first, so a list cut short only loses old ones.
+  const newest = new Map<string, Quote>();
+  for (const q of (data ?? []) as Quote[]) if (!newest.has(q.request_id)) newest.set(q.request_id, q);
+  return { ok: true, data: newest };
 }
 
 /** Accepted ones, newest first, so there is something to invoice from. */

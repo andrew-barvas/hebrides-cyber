@@ -114,8 +114,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const undone = await reopenQuote(supabaseAdmin, quote.id);
       if (booked.status === "gone") return res.status(409).json({ error: "That request has already been answered or cancelled." });
       console.error("[engagement-requests] an accepted quote could not be booked:", booked.status === "error" ? booked.message : "the reference is in use");
-      await notifyTeam(quote.reference, undone && booked.reopened ? "A customer tried to accept a quote, and we couldn't book it" : "A customer accepted a quote, and we couldn't book it or undo it. Check it by hand");
-      return res.status(500).json({ error: "We couldn't book it, so nothing has been agreed. We've told our team, and they'll be in touch." });
+      const clean = undone && booked.reopened;
+      await notifyTeam(quote.reference, clean ? "A customer tried to accept a quote, and we couldn't book it" : "A customer accepted a quote, and we couldn't book it or undo it. Check it by hand");
+      return res.status(500).json({ error: `We couldn't book it${clean ? ", so nothing has been agreed" : ""}. We've told our team, and they'll be in touch.` });
     }
     await auditQuote(quote.id, "engagement_quote.accepted", { engagement_id: booked.engagementId, price_pence: quote.price_pence, vat: quote.vat });
     await notifyTeam(quote.reference, "A customer has accepted a quote");

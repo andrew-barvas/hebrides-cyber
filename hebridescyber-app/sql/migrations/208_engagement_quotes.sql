@@ -24,7 +24,9 @@ create table if not exists public.engagement_quotes (
   vat text not null check (vat in ('none', 'extra', 'included')),
   valid_until date not null,
   sent_at timestamptz not null default now(),
-  sent_by uuid references auth.users (id) on delete set null,
+  -- No link to auth.users, as engagements.created_by, which this becomes: it has
+  -- to outlast the admin's account, or the quote could no longer be accepted.
+  sent_by uuid not null,
   answered_at timestamptz,
   answered_by uuid references auth.users (id) on delete set null,
   accepted_name text check (length(accepted_name) between 1 and 200),

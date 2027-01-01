@@ -80,6 +80,8 @@ describe("sending a quote", () => {
     const first = await send();
     const second = await send({ pricePence: 500_000 });
     expect(quotes().map((q) => q.status)).toEqual(["withdrawn", "sent"]);
+    Object.assign(quotes()[0], { sent_at: "2026-01-01T00:00:00Z" });
+    expect((await as("o1", "GET")).json.requests[0].quote.id).toBe(second);
     expect((await accept(first)).status).toBe(409);
     expect(db.tables.engagements).toHaveLength(0);
     expect((await accept(second)).status).toBe(201);
@@ -173,6 +175,22 @@ describe("accepting a quote", () => {
     expect(quotes()[0]).toMatchObject({ status: "sent", accepted_name: null });
     expect(db.tables.engagement_requests[0].status).toBe("open");
     expect(emails()).toMatchObject([{ to: "team@example.test" }]);
+  });
+
+  it("doesn't say nothing was agreed when it couldn't be undone", async () => {
+    const quoteId = await send();
+    h.email.mockClear();
+    // The engagement fails, and from then on so does putting the request back.
+    const from = db.from;
+    db.from = (table) => {
+      if (table === "engagements") db.failing.engagement_requests = { message: "down" };
+      return from(table);
+    };
+    db.failing.engagements = { message: "down" };
+    const r = await accept(quoteId);
+    expect(r.status).toBe(500);
+    expect(r.json.error).not.toMatch(/agreed/);
+    expect(emails()[0].subject).toMatch(/Check it by hand/);
   });
 
   it("is refused once the request is closed", async () => {

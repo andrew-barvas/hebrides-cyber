@@ -11,7 +11,7 @@ type Booking = {
   /** Who is booking it. */
   actorId: string;
   /** The admin who set the details, for the check that two people authorise a test. */
-  createdBy: string | null;
+  createdBy: string;
   reference: string;
   scanProfile: "safe" | "exposure" | "offensive";
   /** Only this account's request. */

@@ -676,7 +676,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         "ref-talk",
         async (eng) => {
           await db.pool.query("insert into engagement_requests (owner, organisation, systems, goal) values ($1, 'Acme', '{a.example}', 'G')", [A]);
-          await db.pool.query("insert into engagement_quotes (request_id, owner, reference, scan_profile, systems, includes, days, price_pence, vat, valid_until) select id, owner, 'R', 'safe', systems, 'I', 1, 100, 'none', current_date from engagement_requests where owner = $1", [A]);
+          await db.pool.query("insert into engagement_quotes (request_id, owner, reference, scan_profile, systems, includes, days, price_pence, vat, valid_until, sent_by) select id, owner, 'R', 'safe', systems, 'I', 1, 100, 'none', current_date, owner from engagement_requests where owner = $1", [A]);
           await db.pool.query("insert into engagement_messages (engagement_id, owner, from_team, body) values ($1, $2, false, 'Hello')", [eng, A]);
           await db.pool.query("insert into engagement_alerts (engagement_id, owner, event) values ($1, $2, 'stopped')", [eng, A]);
         },
