@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import ClientsPanel, { softwareLine } from "./ClientsPanel";
+import ClientsPanel, { signalLines, softwareLine } from "./ClientsPanel";
 
 const none = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
 const site = (host: string, over: object = {}) => ({ host, scanId: `scan-${host}`, completedAt: "2026-12-20T00:00:00Z", score: 80, counts: none, exploited: 0, stale: false, ...over });
@@ -52,6 +52,27 @@ describe("ClientsPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Download report for Bakery" }));
     await waitFor(() => expect(calls.map((c) => c.url)).toContain("/api/portfolio-report?client=c-bakery&account=o1"));
     expect(calls.every((c) => c.url.includes("account=o1"))).toBe(true);
+  });
+
+  describe("what is urgent today", () => {
+    const quiet = { threats: 0, certsExpired: 0, sitesDown: 0, overdue: 0, certsExpiring: 0 };
+    it("is on the client's card, most urgent first, and says nothing for a zero or a part that isn't known", async () => {
+      replies["GET /api/clients"] = { body: { ...ANSWER, clients: [{ ...BAKERY, signals: { threats: 2, certsExpired: 1, sitesDown: 1, overdue: 3, certsExpiring: 1 } }, { ...GARAGE, signals: { ...quiet, threats: null } }] } };
+      render(<ClientsPanel token="t" />);
+      expect(within(await card("Bakery")).getAllByRole("listitem").slice(0, 5).map((l) => l.textContent)).toEqual([
+        "2 exposures to tracked threats still to fix", "1 certificate has expired", "1 site is down", "3 findings are past their fix deadline", "1 certificate expires within 30 days",
+      ]);
+      expect(await card("Garage")).not.toHaveTextContent(/threat|certificate|is down|deadline/);
+      expect(screen.queryByText(/We couldn't check/)).toBeNull();
+      expect(signalLines(undefined)).toEqual([]);
+    });
+
+    it("says what couldn't be read, and what a team member isn't shown", async () => {
+      replies["GET /api/clients?account=o1"] = { body: { ...ANSWER, signalsUnread: ["certificates", "fix deadlines"] } };
+      render(<ClientsPanel token="t" account="o1" />);
+      expect(await screen.findByText(/We couldn't check certificates, fix deadlines just now/)).toBeInTheDocument();
+      expect(screen.getByText("Sites that are down are shown only to the account's owner.")).toBeInTheDocument();
+    });
   });
 
   describe("a client's software parts lists", () => {
