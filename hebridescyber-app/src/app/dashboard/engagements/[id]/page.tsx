@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { useAppSession } from "@/components/app-shell/AppShell";
+import { AddToCalendar } from "@/components/engagements/AddToCalendar";
 import { FixDates } from "@/components/engagements/FixDates";
 import { MessageThread } from "@/components/engagements/MessageThread";
 import { ReadinessList } from "@/components/engagements/ReadinessList";
@@ -144,6 +145,7 @@ export default function EngagementStatusPage() {
           <p className="text-lg font-semibold">{label.title}</p>
           <CardDescription>{label.detail}</CardDescription>
           <p className={`mt-3 text-sm ${now.allowed ? "font-semibold text-warning" : "text-cybermuted"}`}>{now.allowed ? "Testing may be running now." : `Not testing now: ${now.why}.`}</p>
+          {accessToken && engagement.state !== "aborted" && <AddToCalendar engagementId={engagement.id} accessToken={accessToken} />}
         </Card>
 
         <Card>

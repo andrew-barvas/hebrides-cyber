@@ -13,6 +13,7 @@ import { planAssetEdit, type AssetEdit, type EditableAsset } from "./edit";
 import { cursorFilter, cursorFor, decodeCursor, effectiveStatuses, internetFacingFilter, likePrefix, PAGE_SIZE, quoteValue, sortOrder, type RegisterQuery } from "./filters";
 import { effectiveInternetFacing, type EffectiveInternetFacing } from "./internetFacing";
 import type { AssetKind } from "./keys";
+import { loadLastTests, type LastTest } from "./lastTests";
 import { isOffLimits, ownershipState, type KnownSites, type OwnershipMark, type OwnershipState } from "./ownershipState";
 import { loadKnownSites } from "./ownershipStore";
 import { mirrorTargetContext } from "./store";
@@ -75,7 +76,9 @@ export function responsibleLabel(row: Pick<AssetListRow, "responsible_user" | "r
   return row.responsible_name;
 }
 
-export type ListedAsset = AssetListRow & { seen_by: SourceKind[]; internet_facing: EffectiveInternetFacing; ownership: OwnershipState | null; responsible_label: string | null };
+/** A website's last penetration test with us. Null when there is none, and for anything but a website; "unread" when we couldn't tell. */
+export type ListedTest = Pick<LastTest, "on" | "retestedOn"> | "unread" | null;
+export type ListedAsset = AssetListRow & { seen_by: SourceKind[]; internet_facing: EffectiveInternetFacing; ownership: OwnershipState | null; responsible_label: string | null; last_test: ListedTest };
 export type RegisterSummary = { byKind: Partial<Record<AssetKind, number>>; unknown: number; unassigned: number; noCriticality: number };
 export type RegisterList = { assets: ListedAsset[]; nextCursor: string | null; summary: RegisterSummary | null; kinds: AssetKind[] };
 
@@ -149,12 +152,22 @@ export async function listAssets(
   const page = rows.slice(0, pageSize);
   const nextCursor = rows.length > pageSize ? cursorFor(query.sort, page[page.length - 1]) : null;
 
-  const people = page.some((r) => r.responsible_user) ? await loadTeamPeople(sb, ownerId) : [];
+  const [people, tests] = await Promise.all([
+    page.some((r) => r.responsible_user) ? loadTeamPeople(sb, ownerId) : [],
+    page.some((r) => r.kind === "web_host") ? loadLastTests(sb, ownerId) : null,
+  ]);
+  const testOf = (r: AssetListRow): ListedTest => {
+    if (r.kind !== "web_host" || !tests) return null;
+    if (!tests.ok) return "unread";
+    const test = tests.byHost.get(r.asset_key);
+    return test ? { on: test.on, retestedOn: test.retestedOn } : null;
+  };
   const assets = page.map((r) => ({
     ...r,
     internet_facing: effectiveInternetFacing({ derived: r.internet_facing_derived, derivedAt: r.internet_facing_derived_at, manual: r.internet_facing_manual }, now),
     ownership: ownershipOf(r, known.sites),
     responsible_label: responsibleLabel(r, people),
+    last_test: testOf(r),
   }));
 
   const summary = query.cursor || input.pageSize ? null : await loadSummary(sb, ownerId, input.kinds);
@@ -189,6 +202,8 @@ export type AssetDetail = {
   /** Null for anything but a website. */
   ownership: OwnershipState | null;
   responsible_label: string | null;
+  /** As in the list, and which test it was when the caller may open it. */
+  last_test: (Pick<LastTest, "on" | "retestedOn"> & Partial<Pick<LastTest, "reference" | "engagementId">>) | "unread" | null;
   sources: AssetSourceView[];
   events: AssetEventView[];
   /** What the caller may change. */
@@ -217,15 +232,17 @@ export async function loadAssetDetail(
   const asset = read.value;
   if (!asset || !canViewKind(input.role, asset.kind) || !input.kinds.includes(asset.kind)) return { ok: false, status: 404, error: "Asset not found." };
 
-  const [sources, events, known] = await Promise.all([
+  const [sources, events, known, tests] = await Promise.all([
     sb.from("asset_sources").select("source, source_name, discovered_via, first_linked_at, last_seen_at, removed_at, removed_reason").eq("owner", input.ownerId).eq("asset_id", asset.id).order("first_linked_at", { ascending: true }),
     sb.from("asset_events").select("id, at, kind, from_value, to_value, actor, detail").eq("owner", input.ownerId).eq("asset_id", asset.id).order("at", { ascending: false }).limit(EVENT_LIMIT),
     loadKnownSites(sb, input.ownerId, input.now),
+    asset.kind === "web_host" ? loadLastTests(sb, input.ownerId) : null,
   ]);
   if (!known.ok) return { ok: false, status: 500, error: "sites", cause: known.error };
   if (sources.error) return { ok: false, status: 500, error: "sources", cause: sources.error };
   if (events.error) return { ok: false, status: 500, error: "events", cause: events.error };
 
+  const test = tests?.ok ? (tests.byHost.get(asset.asset_key) ?? null) : null;
   const editable = editableFields(input.role);
   const needPeople = Boolean(asset.responsible_user) || editable.includes("responsible");
   const people = needPeople ? await loadTeamPeople(sb, input.ownerId) : null;
@@ -237,6 +254,8 @@ export async function loadAssetDetail(
       internet_facing: effectiveInternetFacing({ derived: asset.internet_facing_derived, derivedAt: asset.internet_facing_derived_at, manual: asset.internet_facing_manual }, input.now),
       ownership: ownershipOf(asset, known.sites),
       responsible_label: responsibleLabel(asset, people),
+      // Only the account's owner can open a test, so only they are told which one.
+      last_test: tests && !tests.ok ? "unread" : test && { on: test.on, retestedOn: test.retestedOn, ...(input.role === "owner" ? { reference: test.reference, engagementId: test.engagementId } : {}) },
       sources: (sources.data ?? []) as AssetSourceView[],
       events: (events.data ?? []) as AssetEventView[],
       editable,
