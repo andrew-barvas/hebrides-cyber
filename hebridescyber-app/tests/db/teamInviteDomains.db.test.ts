@@ -1,10 +1,10 @@
 // @vitest-environment node
-// Migration 197: teams already there take anyone, and a list holds at most ten.
+// Migration 205: teams already there take anyone, and a list holds at most ten.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, createTestDb, listMigrations, readMigration, type TestDb } from "./harness";
 
 const A = "aaaaaaaa-0000-4000-8000-0000000003e1";
-const THIS = "197_team_invite_domains.sql";
+const THIS = "205_team_invite_domains.sql";
 
 describe.skipIf(!DB_TESTS_ENABLED)("the email domains a team takes people from (real Postgres)", () => {
   let db: TestDb;

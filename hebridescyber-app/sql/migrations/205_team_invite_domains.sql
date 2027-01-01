@@ -1,4 +1,4 @@
--- Migration 197: the email domains a team takes people from.
+-- Migration 205: the email domains a team takes people from.
 --
 --   teams.invite_domains   lowercase, exact, at most 10. Empty: anyone can be
 --                          invited, as before.

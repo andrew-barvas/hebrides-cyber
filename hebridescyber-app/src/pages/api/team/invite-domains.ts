@@ -1,4 +1,4 @@
-// The email domains people can be invited to the team from (migration 197).
+// The email domains people can be invited to the team from (migration 205).
 //   GET                 { domains }, empty for anyone
 //   PUT { domains }     replaces the list
 // Session only, and only for the team's owner: an admin who can invite must not
@@ -28,7 +28,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const { data, error } = await supabaseAdmin.from("teams").select("id, invite_domains").eq("owner_id", owner).maybeSingle();
   if (error) {
-    if (isMissingSchemaError(error)) return res.status(503).json({ error: "Choosing email domains isn't enabled on this server yet (database migration 197 pending)." });
+    if (isMissingSchemaError(error)) return res.status(503).json({ error: "Choosing email domains isn't enabled on this server yet (database migration 205 pending)." });
     return respondInternalError(res, ROUTE, error);
   }
   if (!data) return res.status(404).json({ error: "You don't have a team yet." });

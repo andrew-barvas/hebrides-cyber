@@ -1,4 +1,4 @@
-// The email domains a team takes people from (migration 197). An empty list
+// The email domains a team takes people from (migration 205). An empty list
 // means anyone, as it was before there was a list.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
@@ -16,7 +16,7 @@ export function invitable(email: string, domains: readonly string[]): boolean {
 export async function readInviteDomains(db: SupabaseClient, teamId: string): Promise<string[]> {
   const { data, error } = await db.from("teams").select("invite_domains").eq("id", teamId).maybeSingle();
   if (error) {
-    if (isMissingSchemaError(error)) return []; // before migration 197
+    if (isMissingSchemaError(error)) return []; // before migration 205
     throw new Error(error.message);
   }
   return (data as { invite_domains?: string[] } | null)?.invite_domains ?? [];
