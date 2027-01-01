@@ -12,6 +12,7 @@
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... RESEND_API_KEY=... npm run reminders:due
 import { sendAccessReviewReminders } from "../lib/accessReview";
 import { sendApiKeyReminders } from "../lib/apiKeyReminders";
+import { sendCeRenewalReminders } from "../lib/ceRenewalReminders";
 import { sendCertificateReminders } from "../lib/certificateReminders";
 import { sendQuietDeviceNotices } from "../lib/deviceAgent/quietDevices";
 import { sendPostureAlerts } from "../lib/deviceAgent/postureAlerts";
@@ -26,7 +27,7 @@ async function main() {
   const db = createScriptSupabase();
   // Each on its own, so one failing doesn't stop the others.
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
-  const [certs, sla, returned, quiet, posture, keys, reviews] = await Promise.allSettled([sendCertificateReminders(db, { siteUrl }), sendDailySlaAlerts(db), alertReturnedFindings(db), sendQuietDeviceNotices(db, { siteUrl }), sendPostureAlerts(db, { siteUrl }), sendApiKeyReminders(db, { siteUrl }), sendAccessReviewReminders(db, { siteUrl })]);
+  const [certs, sla, returned, quiet, posture, keys, reviews, renewals] = await Promise.allSettled([sendCertificateReminders(db, { siteUrl }), sendDailySlaAlerts(db), alertReturnedFindings(db), sendQuietDeviceNotices(db, { siteUrl }), sendPostureAlerts(db, { siteUrl }), sendApiKeyReminders(db, { siteUrl }), sendAccessReviewReminders(db, { siteUrl }), sendCeRenewalReminders(db, { siteUrl })]);
   const errors: string[] = [];
   if (certs.status === "fulfilled") {
     console.log(`Certificates: ${certs.value.sites} sites, ${certs.value.unanswered} didn't answer, ${certs.value.sent} accounts reminded.`);
@@ -56,6 +57,10 @@ async function main() {
     console.log(`Team access reviews: ${reviews.value.due} due, ${reviews.value.sent} accounts told.`);
     errors.push(...reviews.value.errors);
   } else errors.push(`Team access reviews: ${(reviews.reason as Error).message}`);
+  if (renewals.status === "fulfilled") {
+    console.log(`Cyber Essentials renewals: ${renewals.value.due} due, ${renewals.value.sent} accounts told.`);
+    errors.push(...renewals.value.errors);
+  } else errors.push(`Cyber Essentials renewals: ${(renewals.reason as Error).message}`);
   for (const e of errors) console.error(forPublicLog(e));
   if (errors.length > 0) process.exit(1);
 }

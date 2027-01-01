@@ -141,3 +141,43 @@ describe("combineReadiness", () => {
     expect(report.recommendation).toContain("remaining");
   });
 });
+
+describe("the April 2026 rules", () => {
+  const FAILS_ALONE = ["user-access.mfa", "user-access.mfa-admins", "updates.patch-window", "updates.patch-window-apps"];
+  const withAnswer = (key: string, answer: CeAnswer["answer"]) => allAnswers("yes").map((a) => (a.questionKey === key ? { ...a, answer } : a));
+
+  it("marks the questions that fail the whole assessment by themselves", () => {
+    expect(CE_QUESTIONS.filter((q) => q.failsAlone).map((q) => q.key)).toEqual(FAILS_ALONE);
+  });
+
+  it.each(FAILS_ALONE)("isn't ready when %s is only partly in place, and names it first", (key) => {
+    const report = combineReadiness(scanReport("pass"), withAnswer(key, "partial"));
+    expect(report.overall_status).toBe("not-ready");
+    expect(report.automaticFails).toEqual([CE_QUESTIONS.find((q) => q.key === key)!.prompt]);
+    expect(report.recommendation).toMatch(/^1 answer would fail the whole assessment/);
+  });
+
+  it("has nothing to fail on when they're met, not answered or don't apply", () => {
+    expect(combineReadiness(scanReport("pass"), allAnswers("yes")).automaticFails).toEqual([]);
+    expect(combineReadiness(scanReport("pass"), allAnswers("na")).automaticFails).toEqual([]);
+    expect(combineReadiness(scanReport("pass"), []).automaticFails).toEqual([]);
+  });
+
+  it("goes by the list of cloud services over a Yes, and over no answer", () => {
+    const cloud = [{ name: "Xero", mfa: "admins" as const }];
+    for (const answers of [allAnswers("yes"), []]) {
+      const report = combineReadiness(scanReport("pass"), answers, null, cloud);
+      const question = report.controls.flatMap((c) => c.questions).find((q) => q.key === "user-access.mfa")!;
+      expect(question).toMatchObject({ status: "gap", cloudGap: "MFA isn't on for everyone who uses Xero" });
+      expect(report.automaticFails).toEqual([question.prompt]);
+      expect(report.controls.find((c) => c.control === "User access control")!.gaps).toContain(`MFA isn't on for everyone who uses Xero: ${question.prompt}`);
+    }
+  });
+
+  it("keeps a device's contradiction as something to check, not an automatic fail", () => {
+    const late = summariseCeDevices([{ name: "A", last_seen_at: "2027-01-01T00:00:00Z", token_expires_at: "2028-01-01T00:00:00Z", patch_status: "fails", posture: null, last_match: null }], new Date("2027-01-01T01:00:00Z"));
+    const report = combineReadiness(scanReport("pass"), allAnswers("yes"), late);
+    expect(report.automaticFails).toEqual([]);
+    expect(report.overall_status).toBe("partial");
+  });
+});
