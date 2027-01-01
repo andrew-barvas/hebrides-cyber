@@ -10,6 +10,7 @@ import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { clientReportsOf, type ClientsPage } from "@/lib/clientReports";
 import { createClient, keptClients, loadClients, summariseClients } from "@/lib/clients";
+import { loadClientSignals } from "@/lib/clientSignals";
 import { clientName, requireAgency, respondClientFailure } from "@/lib/clientsHttp";
 import { loadPortfolioInput } from "@/lib/portfolioData";
 import { softwareByClient } from "@/lib/softwareListClients";
@@ -43,8 +44,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const [input, known, scheduled, software] = await Promise.all([loadPortfolioInput(supabaseAdmin, ownerId), loadClients(supabaseAdmin, ownerId), clientReportsOf(supabaseAdmin, ownerId), softwareByClient(supabaseAdmin, ownerId)]);
     if (!known.ok) return respondClientFailure(res, known);
     if (!scheduled.ok) return respondClientFailure(res, scheduled);
-    const answer = summariseClients(input, known.clients, known.clientOf);
-    const page: ClientsPage = { ...answer, clients: answer.clients.map((c) => ({ ...c, report: scheduled.reports.get(c.id) ?? null, software: software?.get(c.id) ?? null })), softwareKnown: software !== null };
+    const signals = await loadClientSignals(supabaseAdmin, ownerId, input, known.clientOf, { shared: ownerId !== actorId });
+    const answer = summariseClients(input, known.clients, known.clientOf, signals.byClient);
+    const page: ClientsPage = { ...answer, clients: answer.clients.map((c) => ({ ...c, report: scheduled.reports.get(c.id) ?? null, software: software?.get(c.id) ?? null, signals: signals.byClient.get(c.id) })), softwareKnown: software !== null, signalsUnread: signals.couldNotCheck };
     return res.status(200).json(page);
   } catch (err) {
     return respondInternalError(res, "clients", err as Error, { publicMessage: "Could not load your clients. Try again." });

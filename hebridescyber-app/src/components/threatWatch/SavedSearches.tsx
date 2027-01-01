@@ -102,7 +102,7 @@ export default function SavedSearches({ filter }: { filter: VulnFilter }) {
       )}
       {searches.length > 0 && (
         <>
-          <p className="text-slatedark/70 dark:text-cybermuted">We email you when something new matches:</p>
+          <p className="text-slatedark/80 dark:text-cybermuted">We email you when something new matches:</p>
           <ul>
             {searches.map((s) => (
               <li key={s.id} className="flex flex-wrap items-center gap-x-3">

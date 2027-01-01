@@ -3,10 +3,7 @@ import Link from "next/link";
 import { BUILD_KEYS } from "@/lib/apiScopes";
 import { CI_SCRIPT, CI_TEMPLATES, ciFileSha256, readCiFile } from "@/lib/ciTemplates";
 
-// Built once at deploy time: the page shows the files exactly as /ci/<file>
-// serves them, and their checksum.
-export const dynamic = "force-static";
-
+// Shows the files exactly as /ci/<file> serves them, and their checksum.
 export const metadata: Metadata = {
   title: "CI/CD security scans: GitHub, GitLab, Jenkins, Azure DevOps, Bitbucket — Hebrides Cyber",
   description:

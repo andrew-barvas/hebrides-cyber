@@ -15,6 +15,7 @@ const baseKey = {
   allowed_cidrs: [] as string[],
   last_blocked_ip: null as string | null,
   last_blocked_at: null as string | null,
+  expires_at: null as string | null,
 };
 
 /** Routes by URL + method so call order inside effects doesn't matter. */
@@ -51,7 +52,7 @@ describe("keys for a build", () => {
     expect(choice).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByText(/more than our build checks need/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Create key" }));
-    await waitFor(() => expect(sent("POST")).toEqual({ name: "GitHub Actions", scopes: ["scans:read", "scans:write"] }));
+    await waitFor(() => expect(sent("POST")).toEqual({ name: "GitHub Actions", scopes: ["scans:read", "scans:write"], expires_in_days: 365 }));
   });
 
   it("points out a broad build key already made, and narrows it", async () => {
@@ -62,6 +63,59 @@ describe("keys for a build", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Check dependencies" })[1]);
     fireEvent.click(screen.getByRole("button", { name: "Save scopes" }));
     await waitFor(() => expect(sent("PATCH")).toEqual({ id: "k1", scopes: ["scans:read"] }));
+  });
+});
+
+describe("a key's end date", () => {
+  const sent = (method: string) => JSON.parse(String(fetchMock.mock.calls.find(([, init]) => init?.method === method)![1].body));
+  const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+
+  it("is a year unless another is chosen", async () => {
+    serve([]);
+    render(<ApiKeys token="tok" />);
+    await screen.findByText("No active keys.");
+    fireEvent.change(screen.getByPlaceholderText(/Key name/), { target: { value: "Reports" } });
+    const choice = screen.getByLabelText("Stops working after");
+    expect(choice).toHaveValue("365");
+    fireEvent.change(choice, { target: { value: "90" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+    await waitFor(() => expect(sent("POST")).toMatchObject({ name: "Reports", expires_in_days: 90 }));
+  });
+
+  it("can be none", async () => {
+    serve([]);
+    render(<ApiKeys token="tok" />);
+    await screen.findByText("No active keys.");
+    fireEvent.change(screen.getByPlaceholderText(/Key name/), { target: { value: "Reports" } });
+    fireEvent.change(screen.getByLabelText("Stops working after"), { target: { value: "none" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+    await waitFor(() => expect(sent("POST")).toMatchObject({ expires_in_days: null }));
+  });
+
+  it("shows on each key, and an ended key can only be removed", async () => {
+    serve([
+      { ...baseKey, id: "a", name: "Never" },
+      { ...baseKey, id: "b", name: "Later", expires_at: inDays(60) },
+      { ...baseKey, id: "c", name: "Soon", expires_at: inDays(5) },
+      { ...baseKey, id: "d", name: "Gone", expires_at: inDays(-5) },
+    ]);
+    render(<ApiKeys token="tok" />);
+    const item = async (name: string) => within((await screen.findByText(name)).closest("li")!);
+    expect((await item("Never")).getByText("No end date")).toBeInTheDocument();
+    expect((await item("Later")).getByText(/^Stops working on /)).not.toHaveClass("text-warning");
+    expect((await item("Soon")).getByText(/^Stops working on /)).toHaveClass("text-warning");
+    const gone = await item("Gone");
+    expect(gone.getByText(/^Stopped working on .* Make a new key to replace it\.$/)).toBeInTheDocument();
+    expect(gone.getAllByRole("button").map((x) => x.textContent)).toEqual(["Revoke"]);
+  });
+
+  it("changes on a working key", async () => {
+    serve([{ ...baseKey, expires_at: inDays(5) }]);
+    render(<ApiKeys token="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: "End date" }));
+    fireEvent.change(screen.getByLabelText("Stops working, counted from today"), { target: { value: "180" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save end date" }));
+    await waitFor(() => expect(sent("PATCH")).toEqual({ id: "k1", expires_in_days: 180 }));
   });
 });
 
@@ -170,7 +224,7 @@ describe("ApiKeys scopes, create and revoke", () => {
     for (const label of ["Read scans", "Run scans", "Read findings"]) fireEvent.click(within(form).getByLabelText(label));
     fireEvent.click(screen.getByRole("button", { name: "Create key" }));
     expect(await screen.findByText("hc_live_fresh")).toBeInTheDocument();
-    expect(sent("POST")).toEqual({ name: "Threat bot", scopes: ["threats:read"] });
+    expect(sent("POST")).toEqual({ name: "Threat bot", scopes: ["threats:read"], expires_in_days: 365 });
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("hc_live_fresh"));
     fireEvent.click(screen.getByRole("button", { name: /dismiss/ }));

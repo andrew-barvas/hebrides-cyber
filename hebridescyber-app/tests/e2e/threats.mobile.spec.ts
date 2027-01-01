@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signIn } from "./helpers/session";
 import { mockApi, mockSupabase } from "./helpers/mocks";
+import { accessibilityProblems } from "./helpers/accessibility";
 import { phoneProblems } from "./helpers/phone";
 import { SUBSCRIPTION } from "./helpers/fixtures";
 import { PORTFOLIO, PORTFOLIO_METRICS } from "./helpers/threatPortfolio";
@@ -121,6 +122,7 @@ test("a threat's page puts the fix before its history, and the fix tracker is us
   await panel.getByText("History", { exact: true }).click();
   await shot(page, "tracker-360");
   expect(await phoneProblems(page, "main")).toEqual([]);
+  expect.soft(await accessibilityProblems(page)).toEqual([]);
 });
 
 test("the exposures page filters, opens a row and acts on a selection by thumb", async ({ page }) => {
@@ -129,12 +131,14 @@ test("the exposures page filters, opens a row and acts on a selection by thumb",
   await expect(page.getByText("2 exposures")).toBeVisible();
   await shot(page, "exposures-360");
   expect.soft(await phoneProblems(page, "main")).toEqual([]);
+  expect.soft(await accessibilityProblems(page)).toEqual([]);
 
   await page.getByRole("button", { name: "Filters" }).click();
   const form = page.getByRole("form", { name: "Filters" });
   await form.getByText("Possibly exposed", { exact: true }).click();
   await shot(page, "exposures-filters-360");
   expect.soft(await phoneProblems(page, "main")).toEqual([]);
+  expect.soft(await accessibilityProblems(page)).toEqual([]);
   const asked = page.waitForRequest((r) => r.url().includes("verdict=possibly_exposed"));
   await form.getByRole("button", { name: "Apply filters" }).click();
   await asked;
@@ -149,6 +153,7 @@ test("the exposures page filters, opens a row and acts on a selection by thumb",
   await expect(bar.getByText("That person isn't on the account.")).toBeVisible();
   await shot(page, "exposures-bulk-360");
   expect.soft(await phoneProblems(page, "main")).toEqual([]);
+  expect.soft(await accessibilityProblems(page)).toEqual([]);
 });
 
 test("every client's threats stack into cards on a phone", async ({ page }) => {
@@ -161,6 +166,7 @@ test("every client's threats stack into cards on a phone", async ({ page }) => {
   expect(await page.locator('td[data-label="Overdue"]').first().evaluate((el) => getComputedStyle(el, "::before").content)).toBe('"Overdue"');
   await shot(page, "portfolio-360");
   expect(await phoneProblems(page, "main")).toEqual([]);
+  expect.soft(await accessibilityProblems(page)).toEqual([]);
 });
 
 test("the alert settings stack on a phone, with the whole line as the target", async ({ page }) => {

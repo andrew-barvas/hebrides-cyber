@@ -41,7 +41,7 @@ export default function TrustPage() {
       <div className="relative mx-auto max-w-3xl px-6 py-16">
         <Link
           href="/"
-          className="mb-8 inline-block font-mono text-xs text-slatedark/50 hover:text-atlantic dark:text-cybermuted dark:hover:text-neon transition-colors"
+          className="mb-8 inline-block font-mono text-xs text-slatedark/80 hover:text-atlantic dark:text-cybermuted dark:hover:text-neon transition-colors"
         >
           ← Back to home
         </Link>
@@ -49,7 +49,7 @@ export default function TrustPage() {
         <div className="mb-10">
           <p className="font-mono text-xs text-neon mb-2" aria-hidden="true">// trust.md</p>
           <h1 className="text-3xl font-bold text-slatedark dark:text-cybertext">Trust</h1>
-          <p className="mt-2 text-sm text-slatedark/50 dark:text-cybermuted">Last updated: {LAST_UPDATED}</p>
+          <p className="mt-2 text-sm text-slatedark/80 dark:text-cybermuted">Last updated: {LAST_UPDATED}</p>
         </div>
 
         <div className="prose prose-slate max-w-none dark:prose-invert dark:prose-headings:text-neon dark:prose-a:text-neon dark:prose-strong:text-cybertext">

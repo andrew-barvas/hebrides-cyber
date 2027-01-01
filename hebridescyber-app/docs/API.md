@@ -32,6 +32,18 @@ Keys can't create or revoke other keys. That's deliberate: a leaked CI secret
 should not be able to mint permanent replacements that survive revoking the
 original. Key management requires a logged-in session.
 
+### End dates
+
+A key can stop working by itself after 30, 90, 180 or 365 days, chosen when it
+is made or later: **Dashboard → Integrations → API keys → End date**. A key
+with no end date works until it is revoked, which includes every key made
+before end dates existed.
+
+We email the account owner 14 days before a key ends and again when it has.
+From then on it gets the same `401` as an invalid key. A key that has ended
+can't be turned back on, so to replace one without a gap, make the new key
+first, move your tools to it, then revoke the old one.
+
 ### IP allowlists
 
 Each key can be restricted to a list of addresses and CIDR ranges, IPv4 or
@@ -1898,14 +1910,16 @@ while the board is paused, and 600 requests an hour per account (`429` with
 
 - `GET /PUT /api/threats/alert-routes` (account owner, every paid plan, `404`
   while Threat Watch is off). `GET` returns `{ routing, defaults,
-  extra_recipients, escalate_first_hours, escalate_second_hours, team, plan }`.
+  extra_recipients, escalate_first_hours, escalate_second_hours, change_alerts,
+  email_responsible, team, plan }`.
   `PUT { channels?, extra_recipients?, escalate_first_hours?,
-  escalate_second_hours? }`: `channels` is `{ urgent | exposed | possibly:
+  escalate_second_hours?, change_alerts?, email_responsible? }`: `channels` is `{ urgent | exposed | possibly:
   { email?, slack?, teams?, webhooks?, siem? } }`, and extra recipients must
   be team members (`400 { "code": "invalid_recipient" }`). A channel the plan
   doesn't include is kept but never sent: email on every paid plan, Slack,
   Teams, webhooks and escalation on Pro and up, SIEM on Agency and up.
-  Audited as `threat_alert_route.updated`.
+  `email_responsible` (Pro and up) also emails the team member responsible for
+  each asset. Audited as `threat_alert_route.updated`.
 - `GET /api/account/activity?area=&from=&to=&cursor=&account=` →
   `{ events, next_cursor, check }`: the **activity log** on `/account/activity`, 50
   events at a time, newest first. Each has `created_at`, `action`, `area`,
