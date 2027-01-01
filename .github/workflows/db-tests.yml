@@ -19,6 +19,11 @@ on:
       # Who may open what (secondAccount.db.test.ts), new routes included.
       - "hebridescyber-app/src/pages/api/**"
       - "hebridescyber-app/src/lib/*Access.ts"
+      # From proof to report (scanJourney.db.test.ts).
+      - "hebridescyber-app/src/lib/findingLifecycle.ts"
+      - "hebridescyber-app/src/lib/ownership.ts"
+      - "hebridescyber-app/src/lib/scan*.ts"
+      - "hebridescyber-app/src/scripts/*scan*.ts"
       # Whole engagements, and the stop (engagementRehearsal.db.test.ts).
       - "hebridescyber-app/src/lib/engagement*.ts"
       - "hebridescyber-app/src/lib/offensive*.ts"

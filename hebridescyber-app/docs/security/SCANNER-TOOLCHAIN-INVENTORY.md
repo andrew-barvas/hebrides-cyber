@@ -15,7 +15,7 @@
 | Tool | Runs now | Real test | Overlaps | Action |
 |---|---|---|---|---|
 | nuclei + templates | Yes, no test payloads | Yes | ZAP, own checks; merged | **RECONFIGURE**, done: pinned templates, capped rate, evidence kept |
-| ZAP | Yes, passive only | Yes | nuclei, own checks; merged | **UPDATE** to 2.17.1 next |
+| ZAP | Yes, passive only | Yes | nuclei, own checks; merged | **UPDATE**, done: 2.17.1 |
 | testssl.sh | Yes | Yes | `headers` for the basics; merged | KEEP |
 | nmap, naabu | Yes | Yes | Each other, by design | KEEP |
 | cdncheck, dnsx, tlsx, ssh-audit | Yes | Install and version | None | KEEP; now on the weekly check |

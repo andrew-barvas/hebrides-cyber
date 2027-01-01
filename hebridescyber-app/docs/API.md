@@ -1898,14 +1898,16 @@ while the board is paused, and 600 requests an hour per account (`429` with
 
 - `GET /PUT /api/threats/alert-routes` (account owner, every paid plan, `404`
   while Threat Watch is off). `GET` returns `{ routing, defaults,
-  extra_recipients, escalate_first_hours, escalate_second_hours, team, plan }`.
+  extra_recipients, escalate_first_hours, escalate_second_hours, change_alerts,
+  email_responsible, team, plan }`.
   `PUT { channels?, extra_recipients?, escalate_first_hours?,
-  escalate_second_hours? }`: `channels` is `{ urgent | exposed | possibly:
+  escalate_second_hours?, change_alerts?, email_responsible? }`: `channels` is `{ urgent | exposed | possibly:
   { email?, slack?, teams?, webhooks?, siem? } }`, and extra recipients must
   be team members (`400 { "code": "invalid_recipient" }`). A channel the plan
   doesn't include is kept but never sent: email on every paid plan, Slack,
   Teams, webhooks and escalation on Pro and up, SIEM on Agency and up.
-  Audited as `threat_alert_route.updated`.
+  `email_responsible` (Pro and up) also emails the team member responsible for
+  each asset. Audited as `threat_alert_route.updated`.
 - `GET /api/account/activity?area=&from=&to=&cursor=&account=` →
   `{ events, next_cursor, check }`: the **activity log** on `/account/activity`, 50
   events at a time, newest first. Each has `created_at`, `action`, `area`,
