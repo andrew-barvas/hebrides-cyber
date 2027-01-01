@@ -19,6 +19,7 @@
 // Couldn't check ("the agent doesn't report .NET updates yet").
 import { createHash } from "node:crypto";
 import { parseVersion } from "../emergingThreats";
+import { LIBRARY_NAMES } from "../scanners/osv";
 import { collectTechInventory } from "../scanners/techInventory";
 import type { FingerprintResult } from "../scanners/fingerprint";
 import type { WebAppResult } from "../scanners/webapp";
@@ -77,6 +78,8 @@ export type ObservedAsset = {
    * then never closes an open exposure (reconcile.ts).
    */
   inconclusive?: string;
+  /** Script libraries the scan couldn't decide on. Not finding one of these is a failed check of it, and says nothing about the rest of the site. */
+  unreadTech?: string[];
 };
 
 export const OK: SourceHealth = { state: "ok" };
@@ -106,10 +109,21 @@ export type HostObservations = {
   noOpenPorts: boolean;
 };
 
+const LIBRARY_CHECK = "webapp.vulnerable-js-lib";
+
+/** The script libraries this scan can't say are gone: a script, or the list they are matched against, couldn't be read. */
+function unreadLibraries(webapp: WebAppResult | undefined): string[] {
+  if (!webapp) return []; // scanned before that check was kept
+  const ids = Array.isArray(webapp.incompleteChecks) ? webapp.incompleteChecks : [];
+  if (webapp.status !== "checked" || ids.includes(LIBRARY_CHECK)) return [...LIBRARY_NAMES];
+  return ids.filter((id) => id.startsWith(`${LIBRARY_CHECK}:`)).map((id) => id.slice(LIBRARY_CHECK.length + 1));
+}
+
 /** A host's web asset and its open services, from one stored scan result. */
 export function observeHost(row: HostScanRow): HostObservations {
   const assets: ObservedAsset[] = [];
   const fp = row.results?.fingerprint;
+  const unreadTech = unreadLibraries(row.results?.webapp);
   const web = collectTechInventory(fp, row.results?.webapp).map((o) => ({ tech: o.tech, version: o.version, packagedBy: o.packagedBy }));
   assets.push({
     kind: "web_host",
@@ -119,6 +133,7 @@ export function observeHost(row: HostScanRow): HostObservations {
     observedAt: row.scannedAt,
     facts: { web },
     ...(fp?.status === "checked" && fp.httpStatus ? { inconclusive: `${row.host} answered the last scan with an error page (${fp.httpStatus})` } : {}),
+    ...(unreadTech.length > 0 ? { unreadTech } : {}),
   });
 
   const nmap = row.results?.extended?.nmap;

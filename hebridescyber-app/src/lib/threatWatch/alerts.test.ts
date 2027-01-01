@@ -1,7 +1,7 @@
 // Threat Watch alerts (docs/THREAT-WATCH.md §8, §18 phase 3 acceptance) run
 // against the in-memory database, with the senders stubbed.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { foldEvents, planLedger, runThreatAlerts, takeLease, MAX_SEND_ATTEMPTS, type AlertDeps } from "./alerts";
+import { foldEvents, planLedger, runThreatAlerts, takeLease, MAX_SEND_ATTEMPTS, RETRY_AFTER_HOURS, type AlertDeps } from "./alerts";
 import { memoryDb, type MemoryDb } from "./testDb";
 
 const OWNER = "owner-1";
@@ -149,7 +149,7 @@ describe("runThreatAlerts", () => {
     expect(subjects(deps.sendEmail)).toEqual(["Possibly exposed: NemesIIS (1 asset)", "Urgent: Exposed: NemesIIS (1 asset)"]);
     expect(db.rows("threat_alerts").map((r) => [r.verdict_rank, r.route])).toEqual([[1, "possibly"], [2, "urgent"]]);
     // Only the urgent one goes to their devices.
-    expect(vi.mocked(deps.push).mock.calls).toEqual([[db.client, OWNER, "/dashboard/threats/nemesiis"]]);
+    expect(vi.mocked(deps.push).mock.calls).toEqual([[db.client, OWNER, "/dashboard/threats/nemesiis?account=owner-1"]]);
 
     const [delivery] = db.rows("webhook_deliveries");
     expect(delivery).toMatchObject({ webhook_id: "wh1", event_type: "threat.exposure.changed", status: "pending" });
@@ -178,7 +178,7 @@ describe("runThreatAlerts", () => {
     // The opened webhook event was queued once, whatever the retries did.
     expect(db.rows("webhook_deliveries").map((d) => d.event_type)).toEqual(["threat.exposure.opened"]);
     // Nor is it listed twice, though the email failed first time.
-    expect(db.rows("notices").map((n) => [n.person, n.kind, n.title, n.path])).toEqual([[OWNER, "threat-exposure", "Urgent: Exposed: NemesIIS (1 asset)", "/dashboard/threats/nemesiis"]]);
+    expect(db.rows("notices").map((n) => [n.person, n.kind, n.title, n.path])).toEqual([[OWNER, "threat-exposure", "Urgent: Exposed: NemesIIS (1 asset)", "/dashboard/threats/nemesiis?account=owner-1"]]);
   });
 
   it("lists an urgent alert for team admins too, and a routine one for the owner only", async () => {
@@ -263,12 +263,89 @@ describe("runThreatAlerts", () => {
   it("gives up after too many failed attempts, and audits it", async () => {
     const db = seed({ plan: "basic", exposures: [exposure("e1", "a1", "exposed", "open")], events: [event("e1", "opened", null, "open")] });
     const deps = stubDeps({ sendEmail: vi.fn(async () => ({ ok: false, error: "bounced" })) });
-    for (let i = 0; i < MAX_SEND_ATTEMPTS + 2; i++) await runThreatAlerts(db.client, { now: at(i), deps });
+    const last = RETRY_AFTER_HOURS[MAX_SEND_ATTEMPTS - 1];
+    for (let i = 0; i <= last + 2; i++) await runThreatAlerts(db.client, { now: at(i), deps });
     expect(deps.sendEmail).toHaveBeenCalledTimes(MAX_SEND_ATTEMPTS);
     // Basic: email only, whatever is set up.
     expect(deps.sendSlack).not.toHaveBeenCalled();
-    expect(db.rows("threat_alerts")[0].gave_up_at).toBe(at(MAX_SEND_ATTEMPTS - 1).toISOString());
+    expect(db.rows("threat_alerts")[0].gave_up_at).toBe(at(last).toISOString());
     expect(db.rows("audit_logs").map((a) => a.action)).toContain("threat_alert.failed");
+  });
+
+  it("still delivers after the email provider has been down for a day and a half", async () => {
+    const db = seed({ plan: "basic", exposures: [exposure("e1", "a1", "exposed", "open")], events: [event("e1", "opened", null, "open")] });
+    let hour = 0;
+    const deps = stubDeps({ sendEmail: vi.fn(async () => (hour < 36 ? { ok: false, error: "provider down" } : { ok: true })) });
+    for (; hour <= 72; hour++) await runThreatAlerts(db.client, { now: at(hour), deps });
+    expect(db.rows("threat_alerts")[0]).toMatchObject({ channels_sent: ["email"], gave_up_at: null });
+    expect(db.rows("threat_alerts")[0].notified_at).not.toBeNull();
+  });
+
+  it("sends the urgent ones first, however long the others have waited", async () => {
+    const db = seed({
+      exposures: [exposure("e0", "a2", "possibly_exposed", "open", { threat_id: "threat-0" }), exposure("e1", "a1", "exposed", "open")],
+      events: [event("e0", "opened", null, "open"), event("e1", "opened", null, "open")],
+      extra: { threats: [{ id: "threat-0", slug: "minor", name: "Minor", severity: "low", status: "published" }, { id: T1, slug: "nemesiis", name: "NemesIIS", severity: "high", status: "published" }] },
+    });
+    const deps = stubDeps();
+    await runThreatAlerts(db.client, { now: NOW, deps });
+    expect(subjects(deps.sendEmail)).toEqual(["Urgent: Exposed: NemesIIS (1 asset)", "Possibly exposed: Minor (1 asset)"]);
+  });
+
+  describe("an exposure whose history was never written", () => {
+    const lost = (over: Row = {}) => exposure("e1", "a1", "exposed", "open", { last_changed_at: at(-2).toISOString(), ...over });
+
+    it("is alerted once, and not again when its history turns up", async () => {
+      const db = seed({ exposures: [lost()] });
+      const deps = stubDeps();
+      const s = await runThreatAlerts(db.client, { now: NOW, deps });
+      expect(s.errors).toEqual([]);
+      expect(deps.sendEmail).toHaveBeenCalledTimes(1);
+      await runThreatAlerts(db.client, { now: at(1), deps });
+      db.rows("threat_exposure_events").push(event("e1", "first_assessed", null, "exposed"), event("e1", "opened", null, "open"));
+      await runThreatAlerts(db.client, { now: at(2), deps });
+      expect(subjects(deps.sendEmail)).toEqual(["Urgent: Exposed: NemesIIS (1 asset)"]);
+      expect(db.rows("webhook_deliveries").map((d) => d.event_type)).toEqual(["threat.exposure.opened"]);
+    });
+
+    it("is alerted again when the lost part was that it got worse", async () => {
+      const db = seed({ exposures: [lost()], extra: { threat_alerts: [{ id: "al1", owner: OWNER, threat_id: T1, asset_id: "a1", exposure_id: "e1", verdict_rank: 1, route: "possibly", channels_sent: ["email", "slack"], attempts: 1, created_at: at(-50).toISOString(), notified_at: at(-50).toISOString() }] } });
+      const deps = stubDeps();
+      await runThreatAlerts(db.client, { now: NOW, deps });
+      expect(subjects(deps.sendEmail)).toEqual(["Urgent: Exposed: NemesIIS (1 asset)"]);
+    });
+
+    it.each([
+      ["is being written now", { last_changed_at: at(-0.2).toISOString() }],
+      ["is old news", { last_changed_at: at(-8 * 24).toISOString() }],
+      ["somebody has picked up", { status: "in_progress" }],
+      ["is closed", { status: "verified_fixed" }],
+      ["isn't an exposure", { verdict: "error" }],
+    ])("is left alone when it %s", async (_why, over) => {
+      const deps = stubDeps();
+      await runThreatAlerts(seed({ exposures: [lost(over)] }).client, { now: NOW, deps });
+      expect(deps.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it("doesn't hold up the other alerts when they can't be read", async () => {
+      const db = seed({ exposures: [exposure("e1", "a1", "exposed", "open")], events: [event("e1", "opened", null, "open")] });
+      db.fail({ table: "threat_exposures", op: "select", message: "boom", once: true });
+      const deps = stubDeps();
+      const s = await runThreatAlerts(db.client, { now: NOW, deps });
+      expect(s.errors.join(" ")).toContain("boom");
+      expect(deps.sendEmail).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("links to the account the alert is about, for someone who is on its team", async () => {
+    const db = seed({ plan: "agency", exposures: [exposure("e1", "a1", "exposed", "open")], events: [event("e1", "opened", null, "open")] });
+    const deps = stubDeps();
+    await runThreatAlerts(db.client, { now: NOW, deps, siteUrl: "https://www.example.test" });
+    const link = "https://www.example.test/dashboard/threats/nemesiis?account=owner-1";
+    const mail = vi.mocked(deps.sendEmail).mock.calls[0] as unknown as [{ html: string }];
+    expect(mail[0].html).toContain(`href="${link}"`);
+    expect((vi.mocked(deps.sendSlack).mock.calls[0] as unknown as string[])[3]).toBe(link);
+    expect((vi.mocked(deps.forwardSiem).mock.calls[0] as unknown as [unknown, unknown, { metadata: { links: unknown } }])[2].metadata.links).toEqual({ exposure: link });
   });
 
   it("alerts again after a fix is reopened, and sends resolved in between", async () => {
@@ -311,6 +388,19 @@ describe("runThreatAlerts", () => {
     expect(db.rows("threat_alerts")[0].escalated_second_at).toBe(at(150).toISOString());
     expect(db.rows("audit_logs").filter((a) => a.action === "threat_alert.escalated")).toHaveLength(2);
     expect(db.rows("notices").map((n) => n.title)).toEqual(["Not picked up: NemesIIS (1 asset)", "Still open: NemesIIS (1 asset)"]);
+  });
+
+  it.each([
+    ["is still being retried", { attempts: 3, gave_up_at: null }],
+    ["was given up on", { attempts: 9, gave_up_at: at(-1).toISOString() }],
+  ])("escalates when the email went but a dead Slack link %s", async (_why, over) => {
+    const db = seed({
+      exposures: [exposure("e1", "a1", "exposed", "open")],
+      extra: { threat_alerts: [{ id: "al1", owner: OWNER, threat_id: T1, asset_id: "a1", exposure_id: "e1", verdict_rank: 2, route: "urgent", channels_sent: ["email"], created_at: at(-25).toISOString(), notified_at: null, ...over }] },
+    });
+    const deps = stubDeps({ sendSlack: vi.fn(async () => { throw new Error("no_service"); }) });
+    await runThreatAlerts(db.client, { now: NOW, deps });
+    expect(subjects(deps.sendEmail)).toEqual(["Not picked up yet: NemesIIS (1 asset)"]);
   });
 
   it("doesn't escalate on Basic, or an assigned exposure before the second step", async () => {

@@ -24,7 +24,7 @@ export const exposureUpdateSchema = z
 export type ExposureUpdate = z.infer<typeof exposureUpdateSchema>;
 
 export type UpdateResult =
-  | { ok: true; exposure: { id: string; status: ExposureStatus | null; assignee: string | null; patched_at: string | null; last_changed_at: string } }
+  | { ok: true; exposure: { id: string; status: ExposureStatus | null; assignee: string | null; patched_at: string | null; last_changed_at: string }; /** Who it was given to, when that changed: the caller tells them (assignedNotice.ts). */ assignedTo?: string }
   | { ok: false; status: 400 | 404 | 409 | 500; error: string; code?: string };
 
 type Row = { id: string; owner: string; threat_id: string; status: ExposureStatus | null; assignee: string | null; patched_at: string | null; last_changed_at: string };
@@ -122,5 +122,5 @@ export async function updateExposure(
       metadata: { ...a.metadata, threat_id: row.threat_id, source: args.source ?? "api" },
     });
   }
-  return { ok: true, exposure: updated as { id: string; status: ExposureStatus | null; assignee: string | null; patched_at: string | null; last_changed_at: string } };
+  return { ok: true, exposure: updated as { id: string; status: ExposureStatus | null; assignee: string | null; patched_at: string | null; last_changed_at: string }, ...(typeof patch.assignee === "string" ? { assignedTo: patch.assignee } : {}) };
 }

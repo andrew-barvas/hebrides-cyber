@@ -128,7 +128,7 @@ export async function readOracle(fetchText: FetchText, now: Date): Promise<FeedR
   }
   const listed = parseOracleRss(rss.body, now);
   if (!listed) {
-    out.errors.push("Oracle: the security-alerts feed was not RSS");
+    out.errors.push("Oracle: the security-alerts feed was not in the expected format");
     return out;
   }
   out.notices.push(...listed.skipped);
@@ -164,7 +164,7 @@ export async function readNcsc(fetchText: FetchText, now: Date): Promise<FeedRea
   }
   const parsed = parseNcscRss(rss.body, now);
   if (!parsed) {
-    out.errors.push("NCSC: the news feed was not RSS");
+    out.errors.push("NCSC: the news feed was not in the expected format");
     return out;
   }
   out.notices.push(...parsed.skipped);

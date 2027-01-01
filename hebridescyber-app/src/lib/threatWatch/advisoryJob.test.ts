@@ -165,7 +165,7 @@ describe("failures are errors, never nothing new", () => {
     });
     expect(out.errors).toEqual([
       "Microsoft: could not read the update list: HTTP 503",
-      "Oracle: the security-alerts feed was not RSS",
+      "Oracle: the security-alerts feed was not in the expected format",
       "NCSC: could not read the news feed: timed out",
     ]);
     expect(out.drafted).toEqual([]);

@@ -123,6 +123,8 @@ export function evaluatePatchRule({ inventory, previousFirstSeen, match, now }: 
   const pendingFirstSeen = inventory.pending_updates_checked && !listCut ? listed : { ...previousFirstSeen, ...listed };
   const items: PatchItem[] = [];
   const gaps: string[] = [];
+  /** Programs we have no list of flaws for. They don't fail a device, but a pass mustn't read as if it covered them. */
+  const unchecked = Math.max(0, (match?.coverage?.softwareTotal ?? 0) - (match?.coverage?.softwareChecked ?? 0));
 
   // 1. Pending updates the vendor classes as security / critical / important.
   const security = inventory.pending_updates.filter(isInScopeUpdate);
@@ -161,6 +163,7 @@ export function evaluatePatchRule({ inventory, previousFirstSeen, match, now }: 
     gaps.push("CVE and end-of-life matching hasn't run on this report yet.");
   } else {
     gaps.push(...match.notes);
+    if (unchecked > 0) gaps.push(`We can't check ${unchecked} of its ${match.coverage.softwareTotal} programs for known flaws. Keep those up to date yourself.`);
     for (const c of match.cves) {
       // In scope: CVSS >= 7 (or a vendor high/critical rating), with a fix
       // that exists. With no fix there is nothing to install within 14 days.
@@ -210,7 +213,7 @@ export function evaluatePatchRule({ inventory, previousFirstSeen, match, now }: 
 
   return {
     status,
-    summary: summarise(status, overdue.length, dueSoon),
+    summary: status === "passes" && unchecked > 0 ? `Nothing is past 14 days in what we could check. ${unchecked} of its ${match!.coverage.softwareTotal} programs weren't checked.` : summarise(status, overdue.length, dueSoon),
     overdue,
     dueSoon,
     gaps,
