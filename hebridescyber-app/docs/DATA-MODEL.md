@@ -160,7 +160,7 @@ Written by the service role only.
 | `threat_exposures` (197, extended) | Which fix deadline, and which end of an accepted risk, the account has been told about, so each date is told once per stage | Unchanged |
 | `threat_exposure_notes` | What people wrote about one exposure: author, words (2,000 characters at most), when. Its author can delete it. Goes with the exposure | The account and its team read. No client writes |
 
-## Exploit: findings, pauses, retests and reminders (migrations 196, 199, 200, 202)
+## Exploit: findings, pauses, retests and reminders (migrations 196, 199, 200, 203)
 
 | Table | What | Access |
 |---|---|---|
@@ -168,7 +168,7 @@ Written by the service role only.
 | `engagements` (199, extended) | `customer_paused_at`, `team_paused_at` and a reason for each. While either is set, nothing may be tested | Unchanged |
 | `engagement_retests` (200, extended) | `planned_for`: when we plan to test again, never after the customer's permission ends | Unchanged |
 | `engagement_retest_items`, `engagement_report_items` (200, extended) | Two more results: `partly_fixed` and `could_not_retest`. Only `fixed` counts as fixed. `prior_status` and `prior_at` on a retest's item keep what stood before it, for when it couldn't look | Unchanged |
-| `engagement_alerts` (202, extended) | Six reminders as well as the alerts. `subject` is the date each is about, so it goes once | Unchanged |
+| `engagement_alerts` (203, extended) | Six reminders as well as the alerts. `subject` is the date each is about, so it goes once | Unchanged |
 
 ## Threat Watch views, tags and mitigations (migration 101)
 

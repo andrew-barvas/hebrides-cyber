@@ -3,12 +3,14 @@
 // (src/lib/slaDaily.ts), fixed penetration-test findings seen again
 // (src/lib/testFindingReturns.ts), dates coming up in a penetration test
 // (src/lib/engagementReminders.ts), devices that have stopped reporting
-// (src/lib/deviceAgent/quietDevices.ts) and devices with a new problem
-// (src/lib/deviceAgent/postureAlerts.ts). Run by .github/workflows/due-reminders.yml. Its log is
+// (src/lib/deviceAgent/quietDevices.ts), devices with a new problem
+// (src/lib/deviceAgent/postureAlerts.ts) and API keys about to end
+// (src/lib/apiKeyReminders.ts). Run by .github/workflows/due-reminders.yml. Its log is
 // public: counts only.
 //
 // Run with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... RESEND_API_KEY=... npm run reminders:due
+import { sendApiKeyReminders } from "../lib/apiKeyReminders";
 import { sendCertificateReminders } from "../lib/certificateReminders";
 import { sendQuietDeviceNotices } from "../lib/deviceAgent/quietDevices";
 import { sendPostureAlerts } from "../lib/deviceAgent/postureAlerts";
@@ -24,7 +26,7 @@ async function main() {
   const db = createScriptSupabase();
   // Each on its own, so one failing doesn't stop the others.
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
-  const [certs, sla, returned, quiet, posture, tests] = await Promise.allSettled([sendCertificateReminders(db, { siteUrl }), sendDailySlaAlerts(db), alertReturnedFindings(db), sendQuietDeviceNotices(db, { siteUrl }), sendPostureAlerts(db, { siteUrl }), sendEngagementReminders(db)]);
+  const [certs, sla, returned, quiet, posture, keys, tests] = await Promise.allSettled([sendCertificateReminders(db, { siteUrl }), sendDailySlaAlerts(db), alertReturnedFindings(db), sendQuietDeviceNotices(db, { siteUrl }), sendPostureAlerts(db, { siteUrl }), sendApiKeyReminders(db, { siteUrl }), sendEngagementReminders(db)]);
   const errors: string[] = [];
   if (certs.status === "fulfilled") {
     console.log(`Certificates: ${certs.value.sites} sites, ${certs.value.unanswered} didn't answer, ${certs.value.sent} accounts reminded.`);
@@ -46,6 +48,10 @@ async function main() {
     console.log(`Device protection: ${posture.value.devices} devices with something new, ${posture.value.sent} accounts told.`);
     errors.push(...posture.value.errors);
   } else errors.push(`Device protection: ${(posture.reason as Error).message}`);
+  if (keys.status === "fulfilled") {
+    console.log(`API keys: ${keys.value.keys} ending or ended, ${keys.value.sent} accounts told.`);
+    errors.push(...keys.value.errors);
+  } else errors.push(`API keys: ${(keys.reason as Error).message}`);
   if (tests.status === "fulfilled") {
     console.log(`Penetration tests: ${tests.value.tests} looked at, ${tests.value.sent} reminders sent.`);
     errors.push(...tests.value.errors);
