@@ -26,6 +26,7 @@ import { endFinishedPlans } from "../lib/planEnd";
 import { filterConsole, forPublicLog } from "../lib/publicLog";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { isDomainVerified } from "../lib/ownership";
+import { sweepSignIns } from "../lib/signInChecks";
 import { applySiteLimits, readRunningSites } from "../lib/siteLimits";
 import { NIGHTLY_SLACK_MS, isScanDue, type Plan } from "../lib/scanCadence";
 import { remindEndingTrials } from "../lib/trial";
@@ -68,6 +69,15 @@ async function main() {
   try {
     const reminded = await remindEndingTrials(supabaseAdmin);
     if (reminded > 0) console.log(`Told ${reminded} customer(s) their trial is about to end.`);
+  } catch (err) {
+    console.error(`::warning::${(err as Error).message}`);
+  }
+
+  // Here because this is the job that runs every hour and can send email.
+  try {
+    const { told, errors } = await sweepSignIns(supabaseAdmin, process.env.NEXT_PUBLIC_SITE_URL || undefined);
+    if (told > 0) console.log(`Told ${told} customer(s) about a new sign-in.`);
+    for (const e of errors) console.error(`::warning::${e}`);
   } catch (err) {
     console.error(`::warning::${(err as Error).message}`);
   }
