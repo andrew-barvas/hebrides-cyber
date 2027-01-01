@@ -121,6 +121,11 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean; testing?:
     "GET /api/admin/engagements": () => ({ json: { customer: null, engagements: row(), totals: { settingUp: 3, testing: 2, endingSoon: 1, overdue: 0, reporting: 0 } } }),
     "GET /api/admin/engagement-progress": () => ({ json: { coverage: [], lists: ["web"], findings, activity: [], defence: { shared: 0, answered: 0, noticedPercent: null } } }),
     "POST /api/admin/engagement-progress": (call) => {
+      const { action, reason, note } = call.body as { action: string; reason?: string; note?: string };
+      if (action === "rule_out_finding") {
+        Object.assign(findings[0], { status: "ruled_out", updated_at: "2", rule_out: { stage: "done", reason, note, at: "2026-12-10T12:00:00Z", mine: true, suggestedBy: null, by: EMAIL, agreedBy: null } });
+        return { json: { ok: true, stage: "done" } };
+      }
       const { items } = call.body as { items: Record<string, unknown>[] };
       findings.push(...items.map((i, n) => ({ ...i, id: `f${n}`, check_id: i.checkId, source: "import", area: null, cvss_vector: null, business_impact: "", attack_refs: [], status: "draft", withdrawn_reason: null, updated_at: "1" })));
       return { json: { added: items.length, alreadyListed: 0, notInScope: 0, leftOut: 0 } };
@@ -345,6 +350,31 @@ test("another tool's results are previewed in the browser, and only the ticked o
   await page.getByRole("button", { name: "Save wording to the library" }).click();
   await expect(page.getByRole("button", { name: "Save to the library" })).toBeDisabled();
   if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/library-desk.png` });
+});
+
+test("a scanner's false alarm is ruled out with a reason, on a phone too", async ({ page }) => {
+  const api = await open(page, { testing: true });
+  await bookFor(page);
+  await page.getByRole("button", { name: "Bring in another tool's results" }).click();
+  await page.getByLabel(/Results file/).setInputFiles({ name: "scan.nessus", mimeType: "text/xml", buffer: Buffer.from(NESSUS) });
+  await page.getByRole("button", { name: "Add 1 as a draft" }).click();
+  await page.getByText(/TLS Version 1.0/).click();
+  await page.getByText("Rule out instead of confirming").click();
+  await page.getByLabel("Reason", { exact: true }).selectOption("false_alarm");
+  await page.getByLabel(/How it was checked/).fill("Tried it by hand; the old version is refused.");
+  const panel = page.getByRole("heading", { name: "Findings", exact: true }).locator("xpath=ancestor::section[1]");
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/ruleout-phone.png` });
+  await page.setViewportSize(desktop);
+  await page.getByRole("button", { name: "Rule out", exact: true }).click();
+  await expect(page.getByText("Ruled out.", { exact: true })).toBeVisible();
+  expect(api.to("POST", "/api/admin/engagement-progress").at(-1)!.body).toMatchObject({ action: "rule_out_finding", reason: "false_alarm", seen: "1" });
+  await page.getByText(/TLS Version 1.0/).click();
+  await expect(page.getByText("Ruled out: False alarm")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirm and show the customer" })).toHaveCount(0);
+  if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/ruleout-done.png` });
 });
 
 test("one system can be taken out of a running test, on a phone too", async ({ page }) => {

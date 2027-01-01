@@ -13,7 +13,7 @@ const ROUTE = "/api/admin/engagement-screenshots";
 /** Sends one change; true when it went through. */
 export type ScreenshotAct = (body: Record<string, unknown>, done: string) => Promise<boolean>;
 
-export default function FindingScreenshots({ findingId, status, engagementId, shots, token, disabled, readOnly = false, act }: { findingId: string; status: "draft" | "confirmed" | "withdrawn"; engagementId: string; shots: readonly Screenshot[] | undefined; token: string; disabled: boolean; /** Look, but not add or delete. */ readOnly?: boolean; act: ScreenshotAct }) {
+export default function FindingScreenshots({ findingId, status, engagementId, shots, token, disabled, readOnly = false, act }: { findingId: string; status: "draft" | "confirmed" | "withdrawn" | "ruled_out"; engagementId: string; shots: readonly Screenshot[] | undefined; token: string; disabled: boolean; /** Look, but not add or delete. */ readOnly?: boolean; act: ScreenshotAct }) {
   const [picture, setPicture] = useState<string | null>(null);
   const [caption, setCaption] = useState("");
   const [covered, setCovered] = useState(false);

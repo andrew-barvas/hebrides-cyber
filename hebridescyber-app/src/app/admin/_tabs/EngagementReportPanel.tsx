@@ -15,6 +15,7 @@ import { BAND_LABEL, ENGAGEMENT_OUTCOMES, OUTCOME_LABEL, REPORT_ANCHORS, RETEST_
 import { SIGN_OFF_BLOCKED, SIGN_OFF_NOT_REQUIRED, type SignOffState } from "@/lib/reportSignOff";
 import type { Problem, ReportCheck } from "@/lib/engagementReportCheck";
 import type { EngagementState } from "@/lib/exploitability/types";
+import { scannerResultsText, type ScannerResults } from "@/lib/ruleOut";
 import { cn } from "@/lib/utils";
 import { ApiError, apiFetch } from "../_shared";
 
@@ -40,7 +41,7 @@ type Item = {
 type Edit = Partial<Pick<Item, "included" | "priority" | "outcome" | "evidence" | "business_impact" | "remediation" | "analyst_note" | "retest_status">>;
 /** What a reviewer would send back. An error means it couldn't be read, which is never "nothing to fix". */
 type Check = ReportCheck | { error: string } | null;
-type Data = { report: Report | null; items: Item[]; sign_off?: SignOffState; check?: Check };
+type Data = { report: Report | null; items: Item[]; sign_off?: SignOffState; check?: Check; scanner_results?: ScannerResults | null };
 type Notice = { variant: "success" | "danger" | "info"; text: string } | null;
 
 const TEXT_FIELDS: Array<[keyof Edit & ("evidence" | "business_impact" | "remediation" | "analyst_note"), string, number]> = [
@@ -76,12 +77,15 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
   /** Only the check, so nothing typed is lost: what it reads can change in the panels above. */
   const recheck = useCallback(async () => {
     let check: Check;
+    let scanner_results: ScannerResults | null = null;
     try {
-      check = (await apiFetch<Data>(`/api/admin/engagement-reports?engagementId=${engagementId}`, token)).check ?? null;
+      const read = await apiFetch<Data>(`/api/admin/engagement-reports?engagementId=${engagementId}`, token);
+      check = read.check ?? null;
+      scanner_results = read.scanner_results ?? null;
     } catch (e) {
       check = { error: (e as Error).message };
     }
-    setData((d) => (d ? { ...d, check } : d));
+    setData((d) => (d ? { ...d, check, scanner_results } : d));
   }, [engagementId, token]);
 
   async function run(path: string, init: RequestInit, done: string) {
@@ -187,6 +191,13 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
       {unsaved && report.status === "draft" && <p className="text-xs text-warning">Save your changes before publishing.</p>}
       {!unsaved && blocked && report.status === "draft" && <p className="text-xs text-warning">{SIGN_OFF_BLOCKED[blocked]}</p>}
       {data.sign_off?.required === false && report.status === "draft" && <p className="text-xs text-cybermuted">{SIGN_OFF_NOT_REQUIRED}</p>}
+
+      {report.status === "draft" && scannerResultsText(data.scanner_results).length > 0 && (
+        <div className="text-sm">
+          <p className="text-cybermuted">If you publish now, the report will say:</p>
+          <p>{scannerResultsText(data.scanner_results).join(" ")}</p>
+        </div>
+      )}
 
       {!frozen && <CheckResult check={check} published={report.status === "published"} unsaved={unsaved} busy={busy} onAgain={recheck} />}
 
