@@ -1397,6 +1397,24 @@ Checking the timestamp matters as much as checking the signature — without it,
 a captured request/signature pair could be replayed indefinitely. Reject
 anything older than a few minutes.
 
+### Replacing the secret
+
+A webhook's secret can be replaced without missing an event: **Dashboard →
+Integrations → Webhooks → New secret**.
+
+1. **New secret** shows a new secret, once. Events are still signed with the
+   old one.
+2. Set your endpoint to accept a request that verifies with either secret.
+3. **Send test with the new secret** sends a `webhook.test` signed with it.
+4. **Switch to the new secret** signs everything from then on with the new one,
+   retries included, and forgets the old one. Then take the old secret out of
+   your endpoint.
+
+If the old secret has leaked, switch straight away: your endpoint refuses our
+events until it has the new one. `hc-signature` always holds one signature.
+From a session: `POST /api/webhooks/secret { id, step }`, where `step` is
+`prepare`, `switch` or `cancel`, and `POST /api/webhooks/test { id, new_secret: true }`.
+
 ### Delivery and failure handling
 
 - Your endpoint must be `https://` and return a `2xx` status within 8 seconds.

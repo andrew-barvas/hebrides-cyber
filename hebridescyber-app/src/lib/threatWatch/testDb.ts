@@ -85,6 +85,7 @@ const UNIQUE: Record<string, string[][]> = {
   threat_follows: [["email", "query"], ["token"]],
   engagement_reminders: [["engagement_id", "about"]],
   client_sites: [["owner", "host"]],
+  sign_in_checks: [["session_id"]],
   api_idempotency_keys: [["owner", "route", "key_hash"]],
 };
 
@@ -268,6 +269,7 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
       update: (p: Row) => ((op = "update"), (patch = structuredClone(p)), b),
       delete: () => ((op = "delete"), b),
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), b),
+      match: (want: Row) => (filters.push((r) => Object.entries(want).every(([c, v]) => r[c] === v)), b),
       neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), b),
       like: (c: string, pattern: string) => {
         const re = new RegExp(`^${pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*").replace(/_/g, ".")}$`);

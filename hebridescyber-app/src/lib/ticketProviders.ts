@@ -2,7 +2,7 @@
 // providers in ticketIntegrations.ts with the same CreateIssueResult/IssueState
 // contract so ticketLinks.ts and ticketAutoClose.ts work unchanged.
 
-import type { CreateIssueResult, IssueState } from "./ticketIntegrations";
+import { gatewayGaveUp, mayHaveBeenMade, type CreateIssueResult, type IssueState } from "./ticketIntegrations";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -106,19 +106,19 @@ export async function createServiceNowIncident(
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
-      return { ok: false, error: `ServiceNow incident creation failed (${res.status}): ${detail.slice(0, 300)}` };
+      return { ok: false, error: `ServiceNow incident creation failed (${res.status}): ${detail.slice(0, 300)}`, maybeMade: gatewayGaveUp(res.status) };
     }
     const body = (await res.json()) as { result?: { sys_id?: string; number?: string } };
     const sysId = body.result?.sys_id;
     const number = body.result?.number;
-    if (!sysId) return { ok: false, error: "ServiceNow did not return a sys_id" };
+    if (!sysId) return { ok: false, error: "ServiceNow did not return a sys_id", maybeMade: true };
     return {
       ok: true,
       url: `${base}/nav_to.do?uri=${encodeURIComponent(table)}.do?sys_id=${sysId}`,
       issueKey: number || sysId,
     };
   } catch (err) {
-    return { ok: false, error: `Could not reach ServiceNow: ${(err as Error).message}` };
+    return { ok: false, error: `Could not reach ServiceNow: ${(err as Error).message}`, maybeMade: mayHaveBeenMade(err) };
   }
 }
 
@@ -269,13 +269,13 @@ export async function createGitHubIssue(
     );
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
-      return { ok: false, error: `GitHub issue creation failed (${res.status}): ${detail.slice(0, 300)}` };
+      return { ok: false, error: `GitHub issue creation failed (${res.status}): ${detail.slice(0, 300)}`, maybeMade: gatewayGaveUp(res.status) };
     }
     const body = (await res.json()) as { number?: number; html_url?: string };
-    if (!body.number || !body.html_url) return { ok: false, error: "GitHub did not return issue data" };
+    if (!body.number || !body.html_url) return { ok: false, error: "GitHub did not return issue data", maybeMade: true };
     return { ok: true, url: body.html_url, issueKey: String(body.number) };
   } catch (err) {
-    return { ok: false, error: `Could not reach GitHub: ${(err as Error).message}` };
+    return { ok: false, error: `Could not reach GitHub: ${(err as Error).message}`, maybeMade: mayHaveBeenMade(err) };
   }
 }
 

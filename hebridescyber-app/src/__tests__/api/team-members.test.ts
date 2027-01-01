@@ -65,6 +65,24 @@ describe("POST /api/team/members (invite) — E-02 plan gate", () => {
     expect(JSON.parse(res._getData()).error).toMatch(/Agency/);
   });
 
+  it("invites only people at the domains the team takes, whoever is asking", async () => {
+    const invite = async (email: string) => {
+      queues = {
+        teams: [{ data: { id: TEAM_ID, owner_id: OWNER_ID }, error: null }, { data: { invite_domains: ["example.com", "example.org"] }, error: null }],
+        subscriptions: [{ data: { plan: "agency", status: "active" }, error: null }],
+        users: [{ data: { is_admin: false }, error: null }, { data: null, error: null }],
+        team_members: [{ data: [], error: null }],
+        team_invites: [{ data: null, error: null }, { data: { id: "inv-1", expires_at: "2026-11-28T00:00:00Z" }, error: null }],
+      };
+      const { req, res } = mockReqRes("POST", { team_id: TEAM_ID, email });
+      await handler(req, res);
+      return { status: res._getStatusCode(), error: JSON.parse(res._getData()).error };
+    };
+    expect(await invite("sam@elsewhere.test")).toEqual({ status: 400, error: "This team only takes people with an email address at example.com or example.org." });
+    expect(inserts).toEqual([]);
+    expect((await invite("Sam@Example.org")).status).toBe(201);
+  });
+
   it("lets only the owner invite an admin", async () => {
     const as = async (caller: string) => {
       queues = {

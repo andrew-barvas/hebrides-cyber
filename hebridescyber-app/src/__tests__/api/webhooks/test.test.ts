@@ -27,6 +27,7 @@ vi.mock("@/lib/ownership", () => ({ validateNoSsrf: m.ssrf }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: m.audit }));
 
 import handler from "@/pages/api/webhooks/test";
+import { verifySignatureHeader } from "@/lib/webhooks";
 
 const ID = "44444444-4444-4444-8444-444444444444";
 const TEAMS = "https://env1.aa.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x";
@@ -68,6 +69,21 @@ describe("POST /api/webhooks/test", () => {
     expect(m.updates[0].patch).toMatchObject({ disabled_at: null, failure_count: 0, last_error: null });
     expect(m.updates[0].where).toEqual(expect.arrayContaining([["owner", "owner-1"]]));
     expect(m.audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "webhook.turned_on", ownerId: "owner-1", resourceId: ID }));
+  });
+
+  it("can sign with the secret being switched to, and then changes nothing", async () => {
+    const url = "https://hooks.example.test/a";
+    m.row.mockResolvedValue(hook({ url, secret: "whsec_old", next_secret: "whsec_new", disabled_at: "2026-12-01T00:00:00Z" }));
+    expect(await call("POST", { id: ID, new_secret: true })).toEqual({ status: 200, body: { ok: true, turned_on: false } });
+    const [, init] = fetchMock.mock.calls[0];
+    expect(verifySignatureHeader("whsec_new", init.body, init.headers["hc-signature"])).toBe(true);
+    expect(verifySignatureHeader("whsec_old", init.body, init.headers["hc-signature"])).toBe(false);
+    expect(m.updates).toEqual([]);
+
+    fetchMock.mockClear();
+    m.row.mockResolvedValue(hook({ url, secret: "whsec_old", next_secret: null }));
+    expect((await call("POST", { id: ID, new_secret: true })).status).toBe(409);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("leaves it off, and says why, when the test fails", async () => {

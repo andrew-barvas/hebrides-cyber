@@ -45,6 +45,7 @@ const LARGE_TABLES = new Set([
  * each can never match 1,000 rows.
  */
 const SAFE: Record<string, [number, string]> = {
+  "lib/accessReview.ts users": [1, "the members of one team"],
   "lib/accountErasure.ts users": [1, "one account, by id or email (.maybeSingle() on both branches)"],
   "lib/assetRegister/hooks.ts asset_inventory": [1, "200 hostnames at a time, unique per account"],
   "lib/assetRegister/store.ts assets": [2, "200 keys at a time, unique per account and kind"],

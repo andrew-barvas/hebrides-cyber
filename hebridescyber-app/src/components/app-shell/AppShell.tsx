@@ -19,6 +19,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { CloudOff, Lock } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { endOldSignIn, getSession, getMfaAssuranceLevel } from "@/lib/auth";
+import { reportSignIn } from "@/lib/browserMark";
 import { readForSure } from "@/lib/saveForSure";
 import { SIGN_IN_DAYS, signInEnded } from "@/lib/signInAge";
 import type { Plan } from "@/components/PlanUpsell";
@@ -160,6 +161,11 @@ export default function AppShell({ children, threatWatch = false }: { children: 
     if (!accessToken) return;
     const timer = setInterval(() => setEnded(signInEnded(accessToken)), 60_000);
     return () => clearInterval(timer);
+  }, [accessToken]);
+
+  // Only once past two-factor: before that the API refuses it.
+  useEffect(() => {
+    if (accessToken) void reportSignIn(accessToken);
   }, [accessToken]);
 
   const teams = useTeamAccountsOnceRead(accessToken ?? null);
