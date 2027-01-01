@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Migration 199: a connection to a customer's monitoring system is the server's
+// Migration 207: a connection to a customer's monitoring system is the server's
 // alone, and sends no activity log until its owner turns that on.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, asActor, createTestDb, readMigration, type TestDb } from "./harness";
@@ -10,7 +10,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("sending the activity log (real Postgres)", (
   let db: TestDb;
   beforeAll(async () => {
     db = await createTestDb();
-    await db.pool.query(readMigration("199_siem_activity.sql")); // again: it must be safe to re-run
+    await db.pool.query(readMigration("207_siem_activity.sql")); // again: it must be safe to re-run
     await db.pool.query("insert into auth.users (id, email) values ($1, 'o@siem.test')", [OWNER]);
     await db.pool.query("insert into siem_integrations (owner, type, endpoint, auth_header) values ($1, 'webhook', 'https://siem.test/in', 'x')", [OWNER]);
   });

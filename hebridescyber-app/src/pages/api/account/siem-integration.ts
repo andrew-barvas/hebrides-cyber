@@ -2,7 +2,7 @@
 //   GET     the connections, never with the header that signs us in to them
 //   POST    adds one, after a test event has reached it. Agency and up.
 //   PATCH   changes one. `activity: true` starts sending the activity log
-//           (siemActivity.ts, migration 199), from that moment on
+//           (siemActivity.ts, migration 207), from that moment on
 //   DELETE  removes one
 // Changing anything needs a signed-in session, as webhooks do.
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -19,7 +19,7 @@ import { parseBody } from "@/lib/validate";
 const ROUTE = "account/siem-integration";
 const MAX_CONNECTIONS = 5;
 const SHOWN = "id, name, type, endpoint, format, event_types, enabled, last_sent, last_error, failing_since, activity_from, created_at";
-const NOT_YET = "Monitoring system connections aren't available on this server yet (database migration 199 pending).";
+const NOT_YET = "Monitoring system connections aren't available on this server yet (database migration 207 pending).";
 
 const name = z.string().trim().min(1).max(100);
 const endpoint = z.string().trim().min(1).max(2000);
