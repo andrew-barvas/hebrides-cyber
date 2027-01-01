@@ -386,6 +386,9 @@ does.
 - **Penetration-test report for a board.** On a test's page, "Board summary
   (PDF)" gives the short version: the summary, how many findings are fixed and
   open, and why each open one matters. "Download PDF" is the full report.
+- **New sign-ins.** We email you when your account is signed in to from a browser
+  we haven't seen you use before, with when and which browser. You'll also get one
+  after clearing your browser's data or using a private window.
 - **Where you're signed in.** Account lists each browser you're signed in on.
   Sign out one, or everything but the one you're using. It loses access straight
   away.
