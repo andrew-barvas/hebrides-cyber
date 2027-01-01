@@ -42,6 +42,9 @@ beforeEach(() => {
     software_flaw_statements: [],
     scheduled_reports: [],
     finding_triage: [],
+    uptime_monitors: [],
+    finding_lifecycle: [],
+    sla_policies: [],
     monitored_targets: [
       { id: "t1", owner: "o1", target_url: "https://bakery.test/" },
       { id: "t2", owner: "o1", target_url: "https://garage.test/" },
@@ -82,6 +85,24 @@ describe("GET /api/clients", () => {
     expect(body.clients[1]).toMatchObject({ score: 90, notScanned: 1 });
     expect(body.unassigned.map((s: { host: string }) => s.host)).toEqual(["spare.test"]);
     expect(JSON.stringify(body)).not.toMatch(/other\.test|Not yours/);
+  });
+
+  it("puts a client whose site is down above one with worse findings, and still lists everyone when that can't be read", async () => {
+    db.rows("scan_results")[1].results = { findings: [finding("critical", "b")] };
+    db.rows("uptime_monitors").push({ id: "u1", owner: "o1", target_url: "https://bakery.test", last_status: "down", last_checked_at: now });
+    const { body } = await send("GET");
+    expect(body.clients.map((c: { name: string; signals: { sitesDown: number } }) => [c.name, c.signals.sitesDown])).toEqual([["Bakery", 1], ["Garage", 0]]);
+    expect(body.signalsUnread).toEqual([]);
+    db.fail({ table: "uptime_monitors", op: "select", message: "down" });
+    const failed = await send("GET");
+    expect(failed.status).toBe(200);
+    expect(failed.body).toMatchObject({ signalsUnread: ["uptime"], clients: [{ name: "Garage", signals: { sitesDown: null } }, { name: "Bakery" }] });
+  });
+
+  it("puts a client with a site we haven't scanned above one with only high findings", async () => {
+    db.rows("scan_results")[1].results = { findings: [finding("high", "c")] };
+    const { body } = await send("GET");
+    expect(body.clients.map((c: { name: string; notScanned: number }) => [c.name, c.notScanned])).toEqual([["Bakery", 1], ["Garage", 0]]);
   });
 
   it("counts the software parts lists kept for each, and says when they can't be read", async () => {

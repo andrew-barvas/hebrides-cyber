@@ -8,6 +8,7 @@
 //
 // The PDF has no tags for a screen reader, so the email is the same page as
 // text. It has no link to the dashboard, which a client can't open.
+import type { ClientSignals } from "./clientSignals";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadClients, sitesOfClient, type ClientFailure, type ClientsAnswer, type ClientSummary } from "./clients";
 import { isMissingSchemaError } from "./dbErrors";
@@ -24,7 +25,7 @@ export const MAX_CLIENT_RECIPIENTS = 5;
 export type ClientReportSettings = { frequency: "weekly" | "monthly"; recipients: string[] };
 export type ClientReport = ClientReportSettings & { lastSent: string | null; nextDue: string | null };
 /** What the Clients page is given: each client with its schedule, if it has one. */
-export type ClientsPage = Omit<ClientsAnswer, "clients"> & { clients: (ClientSummary & { report: ClientReport | null; software: ClientSoftware | null })[]; /** False: the parts lists couldn't be read, so a null `software` says nothing. */ softwareKnown: boolean };
+export type ClientsPage = Omit<ClientsAnswer, "clients"> & { clients: (ClientSummary & { report: ClientReport | null; software: ClientSoftware | null; /** What is urgent today beside its findings; left out for a client with no sites. */ signals?: ClientSignals })[]; /** Signals that couldn't be read, in words. */ signalsUnread?: string[]; /** False: the parts lists couldn't be read, so a null `software` says nothing. */ softwareKnown: boolean };
 
 const failure = (e: ReadError): ClientFailure => {
   if (isMissingSchemaError(e)) return { ok: false, status: 503, error: "Scheduled client reports aren't available on this server yet." };
