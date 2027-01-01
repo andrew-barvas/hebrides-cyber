@@ -12,7 +12,7 @@ on the Overview is the top five of the same list.
 | Scan | the finding is open | `finding_assignments`, `finding_work_status`, `ticket_links` |
 | Threat | the asset is Exposed and it isn't settled | `threat_exposures`, `ticket_links` |
 | Penetration test | we confirmed it and no retest has passed, or a scan has seen it again since | `engagement_finding_work` (migration 118) |
-| Software part | a software parts list has it, with a known flaw nobody has set aside | `other_work` (migration 202) |
+| Software part | a software parts list has it, with a known flaw nobody has set aside | `other_work` (migration 203) |
 | Lookalike domain | someone has registered it, and it is new or reported | person, date and ticket in `other_work`; its status stays in `lookalike_domains` |
 
 Nothing is copied. Each change goes to the route of the product it came from, so
