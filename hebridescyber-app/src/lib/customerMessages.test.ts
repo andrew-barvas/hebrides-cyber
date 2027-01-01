@@ -13,6 +13,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/lib/deviceAgent/tokenReuse.ts": ["old-device-token"],
   "src/lib/emergingThreatAlerts.ts": ["emerging-threat"],
   "src/lib/engagementAlerts.ts": ["engagement"],
+  "src/lib/engagementReminders.ts": ["engagement"],
   "src/lib/kitWatch/job.ts": ["kit-watch"],
   "src/lib/lookoutReportNotice.ts": ["lookout-report"],
   "src/lib/monthlyDigest.ts": ["monthly-digest"],
