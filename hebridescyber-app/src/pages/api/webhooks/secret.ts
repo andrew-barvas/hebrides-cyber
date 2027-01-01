@@ -1,5 +1,5 @@
 // POST /api/webhooks/secret { id, step } replaces a webhook's signing secret
-// without a gap (migration 195, docs/API.md "Replacing the secret"):
+// without a gap (migration 203, docs/API.md "Replacing the secret"):
 //
 //   prepare  makes a new secret and returns it, once. Events are still signed
 //            with the old one.
@@ -40,7 +40,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const { data, error } = await supabaseAdmin.from("webhooks").select("id, url, next_secret, next_secret_at").eq("id", id).eq("owner", caller.ownerId).maybeSingle();
   if (error) {
-    if (isMissingSchemaError(error)) return res.status(503).json({ error: "Replacing a secret isn't enabled on this server yet (database migration 195 pending)." });
+    if (isMissingSchemaError(error)) return res.status(503).json({ error: "Replacing a secret isn't enabled on this server yet (database migration 203 pending)." });
     return respondInternalError(res, ROUTE, error);
   }
   if (!data) return res.status(404).json({ error: "Webhook not found" });

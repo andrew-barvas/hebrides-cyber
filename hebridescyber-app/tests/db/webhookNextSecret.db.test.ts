@@ -1,11 +1,11 @@
 // @vitest-environment node
-// Migration 195: a webhook can hold the secret it will switch to, always with
+// Migration 203: a webhook can hold the secret it will switch to, always with
 // the time it was made, and webhooks already there are unchanged.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, createTestDb, listMigrations, readMigration, type TestDb } from "./harness";
 
 const A = "aaaaaaaa-0000-4000-8000-0000000001e1";
-const THIS = "195_webhook_next_secret.sql";
+const THIS = "203_webhook_next_secret.sql";
 
 describe.skipIf(!DB_TESTS_ENABLED)("a webhook's next secret (real Postgres)", () => {
   let db: TestDb;

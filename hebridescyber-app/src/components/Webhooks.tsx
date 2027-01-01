@@ -33,7 +33,7 @@ type Webhook = {
   last_error?: string | null;
   disabled_at: string | null;
   created_at: string;
-  /** When a new signing secret was made that isn't in use yet (migration 195). */
+  /** When a new signing secret was made that isn't in use yet (migration 203). */
   next_secret_at?: string | null;
 };
 

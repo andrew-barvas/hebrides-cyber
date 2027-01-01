@@ -72,7 +72,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // server-side, to sign outgoing deliveries.
     const COLUMNS = "id, name, url, events, failure_count, last_success_at, last_failure_at, last_error, disabled_at, created_at";
     const read = (columns: string) => supabaseAdmin.from("webhooks").select(columns).eq("owner", caller.ownerId).order("created_at", { ascending: false });
-    // Before migration 195 no webhook has a new secret waiting.
+    // Before migration 203 no webhook has a new secret waiting.
     const { data, error } = await read(`${COLUMNS}, next_secret_at`).then((r) => (isMissingSchemaError(r.error) ? read(COLUMNS) : r));
 
     if (error) return respondInternalError(res, "webhooks", error);
