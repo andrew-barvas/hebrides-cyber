@@ -17,7 +17,7 @@ import { escapeHtml } from "../email";
 import { recordNotice } from "../notices";
 import { chunk, readAllRows } from "../pagedRead";
 import { peopleChannels, routeFor, verdictRank } from "./alertRouting";
-import { accessFor, emailsOf, loadOwnerSettings, loadThreatMeta, realDeps, recipientIds, releaseLease, selectIn, settingsFor, takeLease, threatPath, type AlertDeps, type OwnerSettings, type ThreatMeta } from "./alerts";
+import { accessFor, emailsOf, loadOwnerSettings, loadThreatMeta, onAccount, realDeps, recipientIds, releaseLease, selectIn, settingsFor, takeLease, threatPath, type AlertDeps, type OwnerSettings, type ThreatMeta } from "./alerts";
 import { readThreatSwitches, threatWatchEnabled } from "./config";
 import type { Verdict } from "./reasons";
 import { DEADLINE_STATUSES } from "./transitions";
@@ -92,13 +92,13 @@ export function deadlineLines(items: readonly DeadlineItem[]): string[] {
 }
 
 /** One threat: its page. More: the board. */
-const pathFor = (items: readonly DeadlineItem[]) => (new Set(items.map((i) => i.threat.slug)).size === 1 ? threatPath(items[0].threat.slug) : ("/dashboard/threats/exposures" as const));
+const pathFor = (items: readonly DeadlineItem[], owner: string) => (new Set(items.map((i) => i.threat.slug)).size === 1 ? threatPath(items[0].threat.slug, owner) : onAccount("/dashboard/threats/exposures", owner));
 
-export function deadlineEmail(items: readonly DeadlineItem[], siteUrl: string): { subject: string; html: string } {
+export function deadlineEmail(items: readonly DeadlineItem[], siteUrl: string, owner: string): { subject: string; html: string } {
   const waiting = items.some((i) => i.stage !== "acceptance_ending") ? "<p>If you've already applied the fix, ask for a check. We only mark it fixed once we've seen it.</p>" : "";
   const html =
     `<ul>${deadlineLines(items).map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>${waiting}` +
-    `<p><a href="${escapeHtml(`${siteUrl}${pathFor(items)}`)}">Open Threat Watch</a></p>` +
+    `<p><a href="${escapeHtml(`${siteUrl}${pathFor(items, owner)}`)}">Open Threat Watch</a></p>` +
     `<p style="color:#666;font-size:12px">You get this because Threat Watch alerts are on for your account. Change where they go under Integrations, Threat Watch alerts.</p>`;
   return { subject: deadlineTitle(items), html };
 }
@@ -130,10 +130,10 @@ async function tell(supabase: SupabaseClient, owner: OwnerContext, s: OwnerSetti
     if (these.length === 0) continue;
     try {
       if (channel === "email") {
-        const r = await deps.sendEmail({ to: emails, ...deadlineEmail(these, siteUrl) });
+        const r = await deps.sendEmail({ to: emails, ...deadlineEmail(these, siteUrl, owner.ownerId) });
         if (!r.ok) throw new Error(r.error ?? "the email provider refused it");
-      } else if (channel === "slack") await deps.sendSlack(owner.slackWebhookUrl!, deadlineTitle(these), deadlineLines(these), `${siteUrl}${pathFor(these)}`);
-      else await deps.sendTeams(owner.teamsWebhookUrl!, deadlineTitle(these), deadlineLines(these), `${siteUrl}${pathFor(these)}`);
+      } else if (channel === "slack") await deps.sendSlack(owner.slackWebhookUrl!, deadlineTitle(these), deadlineLines(these), `${siteUrl}${pathFor(these, owner.ownerId)}`);
+      else await deps.sendTeams(owner.teamsWebhookUrl!, deadlineTitle(these), deadlineLines(these), `${siteUrl}${pathFor(these, owner.ownerId)}`);
       out.messages++;
       out.channels.push(channel);
       for (const i of these) told.add(i);
@@ -142,7 +142,7 @@ async function tell(supabase: SupabaseClient, owner: OwnerContext, s: OwnerSetti
     }
   }
   const reached = items.filter((i) => told.has(i) && channelsOf.get(i)!.length > 0);
-  if (reached.length > 0) await recordNotice(supabase, { owner: owner.ownerId, people, kind: "threat-deadline", title: deadlineTitle(reached), path: pathFor(reached) });
+  if (reached.length > 0) await recordNotice(supabase, { owner: owner.ownerId, people, kind: "threat-deadline", title: deadlineTitle(reached), path: pathFor(reached, owner.ownerId) });
   return { told: [...told], ...out };
 }
 

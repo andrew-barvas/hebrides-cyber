@@ -47,4 +47,7 @@ it("emails about drafts that are due, and says nothing when none are", async () 
   expect(mail.html).toContain("2 days late");
   expect(mail.html).not.toContain("Flaw quiet");
   expect(draftQueueEmail(queue.filter((d) => d.daysLeft > 0), "https://x.test/admin")).toBeNull();
+  // One being exploited can't wait for its deadline to be mentioned.
+  const fresh = { slug: "new", name: "New", exploited: true, score: null, waitingDays: 0, daysLeft: 1 };
+  expect(draftQueueEmail([fresh], "https://x.test/admin")).toMatchObject({ subject: "1 Threat Watch draft to review", html: expect.stringContaining("New: due in 1 day, being exploited") });
 });

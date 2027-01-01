@@ -5,7 +5,7 @@ import { fakeSupabase, has, type FakeCall, type FakeResult } from "../kitWatch/t
 import { MAX_NEW_DRAFTS_PER_FEED, MSRC_UPDATES_URL, NCSC_NEWS_URL, ORACLE_RSS_URL, msrcDocumentUrl, type AdvisoryCandidate } from "./advisoryFeeds";
 import { NO_FACTS } from "./advisoryFacts";
 import { NVD_SOURCES_URL, NVD_VENDORS, parseNvdPage } from "./nvdFeed";
-import { NVD_PAUSE_MS, httpFetchText, readNvd, runAdvisoryIntake, seedAdvisoryDrafts, type AdvisorySummary, type FetchText } from "./advisoryJob";
+import { NVD_PAUSE_MS, httpFetchText, readNvd, withRetries, runAdvisoryIntake, seedAdvisoryDrafts, type AdvisorySummary, type FetchText } from "./advisoryJob";
 
 const { auditMock } = vi.hoisted(() => ({ auditMock: vi.fn() }));
 vi.mock("../audit", () => ({ logAuditEvent: auditMock }));
@@ -165,7 +165,7 @@ describe("failures are errors, never nothing new", () => {
     });
     expect(out.errors).toEqual([
       "Microsoft: could not read the update list: HTTP 503",
-      "Oracle: the security-alerts feed was not RSS",
+      "Oracle: the security-alerts feed was not in the expected format",
       "NCSC: could not read the news feed: timed out",
     ]);
     expect(out.drafted).toEqual([]);
@@ -359,5 +359,57 @@ describe("httpFetchText", () => {
     } finally {
       globalThis.fetch = realFetch;
     }
+  });
+});
+
+describe("withRetries", () => {
+  const limits = { maxBytes: 10, timeoutMs: 1000 };
+  const answers = (...errors: string[]) => {
+    const calls: string[] = [];
+    const fetchText: FetchText = async (url) => {
+      const error = errors[calls.length];
+      calls.push(url);
+      return error ? { ok: false, error } : { ok: true, body: "fine" };
+    };
+    return { calls, fetchText };
+  };
+
+  it("tries a failed download again, waiting longer each time", async () => {
+    const waits: number[] = [];
+    const a = answers("timed out", "HTTP 503");
+    expect(await withRetries(a.fetchText, async (ms) => void waits.push(ms))("https://x.test/", limits)).toEqual({ ok: true, body: "fine" });
+    expect(a.calls).toHaveLength(3);
+    expect(waits).toEqual([5_000, 10_000]);
+  });
+
+  it("gives up after three tries with the last error", async () => {
+    const a = answers("ENOTFOUND", "HTTP 502", "timed out", "never asked");
+    expect(await withRetries(a.fetchText, async () => undefined)("https://x.test/", limits)).toEqual({ ok: false, error: "timed out" });
+    expect(a.calls).toHaveLength(3);
+  });
+
+  it("doesn't ask again when the answer wouldn't change", async () => {
+    for (const error of ["HTTP 404", "HTTP 403", "larger than 4 MB"]) {
+      const a = answers(error);
+      expect(await withRetries(a.fetchText, async () => undefined)("https://x.test/", limits)).toEqual({ ok: false, error });
+      expect(a.calls).toHaveLength(1);
+    }
+    const busy = answers("HTTP 429");
+    expect((await withRetries(busy.fetchText, async () => undefined)("https://x.test/", limits)).ok).toBe(true);
+  });
+
+  it("is what the scheduled run reads the makers' feeds through", async () => {
+    let failed = false;
+    const ok = feeds();
+    const once: FetchText = async (url, opts) => {
+      if (url === NCSC_NEWS_URL && !failed) {
+        failed = true;
+        return { ok: false, error: "timed out" };
+      }
+      return ok(url, opts);
+    };
+    const out = await runAdvisoryIntake(db().client, { fetchText: once, now: NOW, pause: noPause }, { dryRun: true });
+    expect(failed).toBe(true);
+    expect(out.errors).toEqual([]);
   });
 });

@@ -35,6 +35,9 @@ const NPM_PACKAGE_NAMES: Record<string, string> = {
   "AngularJS": "angular",
 };
 
+/** The libraries a flaw's ranges can be matched to. Prototype.js has hand-written ranges only. */
+export const LIBRARY_NAMES: readonly string[] = [...Object.keys(NPM_PACKAGE_NAMES), "Prototype.js"];
+
 export function npmPackageNameFor(displayName: string): string | null {
   return NPM_PACKAGE_NAMES[displayName] ?? null;
 }

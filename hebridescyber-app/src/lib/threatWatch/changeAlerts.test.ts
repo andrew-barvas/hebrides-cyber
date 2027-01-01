@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { NO_FACTS } from "./advisoryFacts";
 import { storeAdvisoryFacts } from "./advisoryFactsStore";
 import type { AdvisoryCandidate } from "./advisoryFeeds";
-import { MAX_SEND_ATTEMPTS } from "./alerts";
+import { MAX_SEND_ATTEMPTS, RETRY_AFTER_HOURS } from "./alerts";
 import { runChangeAlerts } from "./changeAlerts";
 import { epssJumped, refreshIntel } from "./job";
 import { memoryDb, type MemoryDb } from "./testDb";
@@ -257,11 +257,21 @@ describe("who hears about a change", () => {
     expect(d.sendEmail).not.toHaveBeenCalled();
   });
 
+  it("nobody twice, when more than a thousand accounts have been told about it", async () => {
+    const told = (owner: string) => ({ change_id: "ch1", owner, channels_sent: ["email"], attempts: 1, notified_at: NOW.toISOString(), gave_up_at: null, created_at: NOW.toISOString() });
+    const db = seed({ threat_changes: [change()], threat_change_alerts: [...Array.from({ length: 1000 }, (_, i) => told(`a${String(i).padStart(4, "0")}`)), told("o1")] });
+    db.maxRows = 1000;
+    const d = deps();
+    await runChangeAlerts(sb(db), { now: NOW, deps: d });
+    expect(d.sendEmail).not.toHaveBeenCalled();
+  });
+
   it("puts every change to one threat in one message", async () => {
     const d = deps();
     await runChangeAlerts(sb(seed({ threat_changes: [change(), change({ id: "ch2", kind: "fix_advice", source: "oracle", change_key: "k" })] })), { now: NOW, deps: d });
     expect(d.sendEmail).toHaveBeenCalledTimes(1);
     expect(d.sendEmail.mock.calls[0][0].subject).toBe("New details: NemesIIS");
+    expect(d.sendEmail.mock.calls[0][0].html).toContain("/dashboard/threats/nemesiis?account=o1");
   });
 });
 
@@ -269,10 +279,11 @@ describe("failures", () => {
   it("retries only the channel that failed, then gives up", async () => {
     const db = seed({ threat_changes: [change()] });
     const d = { ...deps(), sendSlack: vi.fn(async () => { throw new Error("slack down"); }) };
-    for (let i = 0; i < MAX_SEND_ATTEMPTS; i++) expect((await runChangeAlerts(sb(db), { now: NOW, deps: d })).errors).toHaveLength(1);
-    await runChangeAlerts(sb(db), { now: NOW, deps: d });
+    const at = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000);
+    const last = RETRY_AFTER_HOURS[MAX_SEND_ATTEMPTS - 1];
+    for (let i = 0; i <= last + 1; i++) await runChangeAlerts(sb(db), { now: at(i), deps: d });
     expect([d.sendEmail.mock.calls.length, d.sendSlack.mock.calls.length]).toEqual([1, MAX_SEND_ATTEMPTS]);
-    expect(db.rows("threat_change_alerts")[0]).toMatchObject({ channels_sent: ["email"], notified_at: null, gave_up_at: NOW.toISOString() });
+    expect(db.rows("threat_change_alerts")[0]).toMatchObject({ channels_sent: ["email"], notified_at: null, gave_up_at: at(last).toISOString() });
   });
 
   it("sends nothing while off, unreadable, not migrated or already running", async () => {
