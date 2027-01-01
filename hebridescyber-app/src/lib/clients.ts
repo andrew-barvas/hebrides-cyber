@@ -7,6 +7,7 @@
 // removed and added again is still its client's. Server-only (service role):
 // every read and write here names the account.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { ClientSignals } from "./clientSignals";
 import { isMissingSchemaError } from "./dbErrors";
 import { hostOf } from "./findingLifecycle";
 import { chunk, readAllRows, type ReadError } from "./pagedRead";
@@ -212,8 +213,9 @@ export const keptClients = (clients: ClientRow[], clientOf: Map<string, string>)
     .sort((a, b) => a.name.localeCompare(b.name)),
 });
 
-/** Pure: each client from the same figures as its report, most in need of help first. */
-export function summariseClients(input: PortfolioInput, clients: ClientRow[], clientOf: Map<string, string>): ClientsAnswer {
+/** Pure: each client from the same figures as its report, most in need of help first, in the Overview's order (docs/PULSE.md). A signal that wasn't read moves nobody up or down. */
+export function summariseClients(input: PortfolioInput, clients: ClientRow[], clientOf: Map<string, string>, signals: ReadonlyMap<string, ClientSignals> = new Map()): ClientsAnswer {
+  const more = (a: ClientSummary, b: ClientSummary, key: keyof ClientSignals) => (signals.get(b.id)?.[key] ?? 0) - (signals.get(a.id)?.[key] ?? 0);
   const live = clients.filter((c) => !c.archived_at);
   const rows = live.map((c): ClientSummary => {
     const s = summarisePortfolio(sitesOfClient(input, clientOf, c.id));
@@ -232,7 +234,13 @@ export function summariseClients(input: PortfolioInput, clients: ClientRow[], cl
   rows.sort(
     (a, b) =>
       b.exploited - a.exploited ||
+      more(a, b, "threats") ||
+      more(a, b, "certsExpired") ||
+      more(a, b, "sitesDown") ||
+      more(a, b, "overdue") ||
       b.counts.critical - a.counts.critical ||
+      more(a, b, "certsExpiring") ||
+      b.notScanned + b.outOfDate - (a.notScanned + a.outOfDate) ||
       b.counts.high - a.counts.high ||
       (a.score ?? 101) - (b.score ?? 101) ||
       a.name.localeCompare(b.name)
