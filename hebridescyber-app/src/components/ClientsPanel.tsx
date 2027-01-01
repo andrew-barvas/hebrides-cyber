@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Building2 } from "lucide-react";
 import type { ClientReport, ClientsPage } from "@/lib/clientReports";
+import type { ClientSignals } from "@/lib/clientSignals";
 import type { ClientSoftware } from "@/lib/softwareListClients";
 import type { ClientSummary, SiteSummary } from "@/lib/clients";
 import ClientHandover from "@/components/ClientHandover";
@@ -46,6 +47,19 @@ export function softwareLine(s: ClientSoftware): string {
   const found = s.openParts > 0 ? `${plural(s.openParts, "part")} with known flaws${s.exploited > 0 ? `, ${plural(s.exploited, "flaw")} being exploited` : ""}` : s.notChecked < s.lists ? "no known flaws left to look at" : "";
   const waiting = s.notChecked > 0 ? `${s.notChecked} not checked yet` : "";
   return `${plural(s.lists, "software parts list")}: ${[found, waiting].filter(Boolean).join("; ")}`;
+}
+
+/** What is urgent today, in the order the list is sorted by. */
+export function signalLines(s: ClientSignals | undefined): { text: string; danger: boolean }[] {
+  if (!s) return [];
+  const line = (n: number | null, one: string, many: string, danger = true) => (n ? [{ text: `${n} ${n === 1 ? one : many}`, danger }] : []);
+  return [
+    ...line(s.threats, "exposure to a tracked threat still to fix", "exposures to tracked threats still to fix"),
+    ...line(s.certsExpired, "certificate has expired", "certificates have expired"),
+    ...line(s.sitesDown, "site is down", "sites are down"),
+    ...line(s.overdue, "finding is past its fix deadline", "findings are past their fix deadline"),
+    ...line(s.certsExpiring, "certificate expires within 30 days", "certificates expire within 30 days", false),
+  ];
 }
 
 function SiteLine({ site }: { site: SiteSummary }) {
@@ -182,6 +196,7 @@ function ClientCard({ client, softwareKnown, choices, token, account, call }: { 
           ) : (
             <ul className="mt-1 space-y-0.5 text-sm">
               {client.exploited > 0 && <li className="font-medium text-danger">{plural(client.exploited, "finding")} known to be exploited by attackers</li>}
+              {signalLines(client.signals).map((l) => <li key={l.text} className={l.danger ? "font-medium text-danger" : "text-warning"}>{l.text}</li>)}
               {worst ? <li className="text-cybertext">{worst}</li> : scanned > 0 && <li className="text-cybertext">No critical or high findings</li>}
               {client.notScanned > 0 && <li className="text-warning">{client.notScanned} of {plural(total, "site")} not scanned yet</li>}
               {client.outOfDate > 0 && <li className="text-warning">{plural(client.outOfDate, "site")} not scanned lately</li>}
@@ -300,6 +315,7 @@ export default function ClientsPanel({ token, account = "" }: { token: string | 
 
   if (!data) return error ? <Alert variant="danger" role="alert">{error}</Alert> : <Skeleton className="h-48 w-full rounded-xl" />;
 
+  const unread = data.signalsUnread ?? [];
   const choicesFor = (client: ClientSummary) =>
     [
       ...data.clients.flatMap((c) => c.sites.map((s) => ({ host: s.host, now: c.id === client.id ? null : c.name }))),
@@ -330,6 +346,8 @@ export default function ClientsPanel({ token, account = "" }: { token: string | 
       ) : (
         <section aria-labelledby="clients-list">
           <h2 id="clients-list" className="mb-3 text-lg font-semibold text-cybertext">Most in need of help first</h2>
+          {unread.length > 0 && <p role="status" className="mb-3 text-sm text-warning">We couldn&apos;t check {unread.join(", ")} just now, so a client may need more help than this shows. Refresh to try again.</p>}
+          {account && <p className="mb-3 text-sm text-cybermuted">Sites that are down are shown only to the account&apos;s owner.</p>}
           <ul className="space-y-4">
             {data.clients.map((c) => <ClientCard key={c.id} client={c} softwareKnown={data.softwareKnown !== false} choices={choicesFor(c)} token={token} account={account} call={call} />)}
           </ul>

@@ -12,6 +12,7 @@ export const SECTION_WORDS: Record<PulseSection, string> = {
   threats: "tracked threats",
   tests: "penetration tests",
   change: "what changed",
+  cameBack: "whether any fixed findings came back",
   timeToFix: "time to fix",
   assets: "the asset list",
 };
@@ -24,6 +25,9 @@ export const coverageLines = (a: PulseAssets): string[] => a.byKind.map((k) => `
 export const SHARED_NOTE = "Uptime, penetration tests and the device list are shown only to the account's owner.";
 
 export const dayWords = (days: number) => (days < 1 ? "Under a day" : Math.round(days) === 1 ? "1 day" : `${Math.round(days)} days`);
+
+/** "Looked fixed", because all we know is that a scan stopped seeing it. */
+export const cameBackWords = (n: number, days: number) => `${n} finding${n === 1 ? "" : "s"} that looked fixed ${n === 1 ? "has" : "have"} come back in the last ${days} days`;
 
 /** Open findings then and now. Says fewer or more, never better or worse: a new site brings findings with it. */
 export function trendWords(open: number, t: PulseTrend): string {

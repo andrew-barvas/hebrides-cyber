@@ -5,7 +5,7 @@ first. Everything here is free to run. Nothing needs a new service, queue or pai
 
 | # | Item | Why | Needs | Size |
 |---|---|---|---|---|
-| 1 | Move ZAP to 2.17.1 | The one update that is due and not done | Its real-binary test in `tool-integration.yml`; three files hold the pin | Small |
+| 1 | Move ZAP to 2.17.1 | **Done.** It was the one update that was due and not done | Nothing more | Small |
 | 2 | Retire the four unmaintained tools | No releases since 2019 to 2021 | A decision on draft PR 373; WAFW00F is the candidate to replace WhatWaf | Medium |
 | 3 | Show "our checks changed" beside a new finding | `toolchain` is now stored, so a report can say whether the site or the scanner changed | Comparing it between two scans in `findingsDiff.ts` | Medium |
 | 4 | Lock files in subfolders | A repository with several apps is only read at its root | Extending `dependencyManifest.ts`, with a limit on files read | Medium |
