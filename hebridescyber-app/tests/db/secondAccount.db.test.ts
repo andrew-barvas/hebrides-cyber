@@ -631,8 +631,9 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
       await seed("threat_exposure_events", { owner, exposure_id: ids.exposure, kind: "verified", to_value: "fixed" });
       await seed("ce_self_assessment", { owner, answer: "yes", note: HOST });
       await seed("m365_tenants", { owner, tenant_id: ids.target });
-      await seed("audit_logs", { owner, actor: ANN, action: "site_alert.sent", metadata: { title: HOST, channels: ["email"] } });
-      await seed("audit_logs", { owner, actor: ANN, action: "threat_alert.sent", metadata: { threat: SLUG, route: "urgent", channels: ["email"] } });
+      // Not from just now: the activity feed for tools leaves out the last minute.
+      await seed("audit_logs", { owner, actor: ANN, created_at: at(-1), action: "site_alert.sent", metadata: { title: HOST, channels: ["email"] } });
+      await seed("audit_logs", { owner, actor: ANN, created_at: at(-1), action: "threat_alert.sent", metadata: { threat: SLUG, route: "urgent", channels: ["email"] } });
     });
     // Downloads and last-used times are written without waiting for them.
     afterAll(() => api.settled());
