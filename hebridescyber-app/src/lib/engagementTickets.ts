@@ -1,5 +1,5 @@
 // A ticket that follows a penetration-test finding, from confirmed to retested
-// (migration 203, docs/WORK-LIST.md). The customer turns it on for each test:
+// (migration 204, docs/WORK-LIST.md). The customer turns it on for each test:
 //   - each confirmed finding gets one ticket in their own tracker;
 //   - when somebody closes that ticket, the finding is ready for a retest, and the
 //     owner hears once. Closing is never taken as a fix;

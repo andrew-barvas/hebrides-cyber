@@ -6,7 +6,7 @@ const OWNER = "aaaaaaaa-0000-0000-0000-000000000001";
 const ADMIN = "aaaaaaaa-0000-0000-0000-000000000003";
 const ENGAGEMENT = "e1000000-0000-0000-0000-000000000001";
 
-describe.skipIf(!DB_TESTS_ENABLED)("tickets that follow a finding (migration 203, real Postgres)", () => {
+describe.skipIf(!DB_TESTS_ENABLED)("tickets that follow a finding (migration 204, real Postgres)", () => {
   let db: TestDb;
   const q = async (sql: string, args: unknown[] = []) => (await db.pool.query(sql, args)).rows;
 
@@ -35,7 +35,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("tickets that follow a finding (migration 203
 
   it("can be run again without losing a choice", async () => {
     await q("update engagements set auto_tickets = true");
-    await q(readMigration("203_finding_tickets.sql"));
+    await q(readMigration("204_finding_tickets.sql"));
     expect(await q("select auto_tickets from engagements")).toEqual([{ auto_tickets: true }]);
   });
 });
