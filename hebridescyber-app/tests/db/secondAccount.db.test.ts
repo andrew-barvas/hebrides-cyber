@@ -291,6 +291,9 @@ const ID_ELSEWHERE: Case[] = [
   { route: "asset-register/bulk", method: "POST", query: () => ({ account: ANN }), body: (i) => ({ ids: [i.asset], edit: { environment: "test" } }) },
   { route: "asset-register/import", method: "POST", query: () => ({ account: ANN }), body: () => ({ rows: [{ line: 2, name: HOST, kind: "", your_name: "Renamed", owner: "", criticality: "", environment: "", notes: "", model: "", version: "", quantity: "" }] }) },
   send("asset-register/site", "PUT", (i) => ({ monitoredTargetId: i.target, criticality: "high", environment: null })),
+  { route: "engagement-requests", method: "GET", query: (i) => ({ pdf: i.quote }), owner: 500 }, // no PDF maker in this test
+  send("engagement-requests", "POST", (i) => ({ action: "accept_quote", quoteId: i.quote, name: "Ann" }), { refusals: [409] }),
+  send("engagement-requests", "POST", (i) => ({ action: "decline_quote", quoteId: i.quote }), { refusals: [409] }),
   send("engagement-requests", "POST", (i) => ({ action: "cancel", requestId: i.request }), { refusals: [409] }),
   send("estate/review", "POST", (i) => ({ ids: [i.discovered], decision: "accepted" })),
   send("exploitability/chains/index", "POST", (i) => ({ engagementId: i.engagement })),
@@ -551,6 +554,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     await seed("team_members", { team_id: ids.team, user_id: CARL, role: "developer" });
     ids.invite = await seed("team_invites", { team_id: ids.team, email: `invited@${HOST}`, token_hash: "d".repeat(64) });
     ids.request = await seed("engagement_requests", { owner, organisation: HOST, systems: [HOST], goal: "A test", status: "open" });
+    ids.quote = await seed("engagement_quotes", { request_id: ids.request, owner, reference: "HC-QUOTE", scan_profile: "safe", systems: [HOST], includes: "A report", days: 1, price_pence: 100, vat: "none", valid_until: at(10).slice(0, 10) });
 
     ids.booked = await seed("engagements", { owner, reference: "HC-1", created_by: ANN, state: "booked" });
     ids.engagement = await seed("engagements", { owner, reference: `HC-${HOST}`, created_by: ANN, state: "reported" });
