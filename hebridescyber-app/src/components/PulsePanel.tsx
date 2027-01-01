@@ -15,10 +15,10 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/input";
 import { downloadFile } from "@/lib/downloadFile";
 import { AccountSelect, useTeamAccounts } from "@/components/threatWatch/AccountPicker";
-import type { AttentionItem, AttentionKey, Pulse, PulseChange } from "@/lib/pulse";
+import type { AttentionItem, AttentionKey, Pulse, PulseCameBack, PulseChange } from "@/lib/pulse";
 import type { PulseTrend } from "@/lib/pulseHistory";
 import type { Tag } from "@/lib/assetRegister/tags";
-import { SECTION_WORDS, SHARED_NOTE, coverageLines, dayWords, trendWords } from "@/lib/pulseText";
+import { SECTION_WORDS, SHARED_NOTE, cameBackWords, coverageLines, dayWords, trendWords } from "@/lib/pulseText";
 import { cn } from "@/lib/utils";
 
 const URGENT: ReadonlySet<AttentionKey> = new Set(["exploited", "threats", "certs_expired", "sites_down", "overdue", "critical"]);
@@ -51,6 +51,28 @@ function WeekChange({ change }: { change: PulseChange }) {
         ))}
       </ul>
       {total > change.events.length && <p className="pb-2 text-cybermuted">And {total - change.events.length} more.</p>}
+    </details>
+  );
+}
+
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+
+function CameBack({ back }: { back: PulseCameBack }) {
+  return (
+    <details className="group/back mt-3 text-sm text-cybertext">
+      <summary className="flex min-h-11 cursor-pointer items-center gap-3 hover:text-neon">
+        <ChevronRight className="size-4 shrink-0 text-cybermuted transition-transform group-open/back:rotate-90" aria-hidden="true" />
+        {cameBackWords(back.count, 7)}
+      </summary>
+      <p className="pb-2 text-cybermuted">The fix may not have held, or something may have undone it. Sometimes a scan just missed it once.</p>
+      <ul aria-label="Came back" className="space-y-1 pb-2 text-cybermuted">
+        {back.items.map((i) => (
+          <li key={`${i.host} ${i.checkId}`} className="break-words">
+            {`${i.title} (${i.severity}), ${i.host}: gone on ${dayOf(i.goneAt)}, back on ${dayOf(i.backAt)}`}
+          </li>
+        ))}
+      </ul>
+      {back.count > back.items.length && <p className="pb-2 text-cybermuted">And {back.count - back.items.length} more.</p>}
     </details>
   );
 }
@@ -194,7 +216,7 @@ export default function PulsePanel({ token }: { token: string | null }) {
 }
 
 function PulseBody({ pulse, account }: { pulse: PanelData; account: string }) {
-  const { sites, findings, certificates, uptime, tests, change, timeToFix, assets, attention, couldNotCheck, trend } = pulse;
+  const { sites, findings, certificates, uptime, tests, change, cameBack, timeToFix, assets, attention, couldNotCheck, trend } = pulse;
 
   const notSeen = (assets?.byKind ?? []).reduce((n, k) => n + (k.seenRecently === null ? 0 : k.known - k.seenRecently), 0);
   const unknownCerts = certificates?.unknown ?? 0;
@@ -227,6 +249,7 @@ function PulseBody({ pulse, account }: { pulse: PanelData; account: string }) {
       {findings && !findings.complete && <p className="mt-3 text-sm text-warning">Some open findings couldn&apos;t be read, so the finding counts are minimums.</p>}
 
       {change && <WeekChange change={change} />}
+      {cameBack && cameBack.count > 0 && <CameBack back={cameBack} />}
       {trend && findings?.complete && <p className="mt-3 text-sm text-cybermuted">{trendWords(findings.open, trend)}</p>}
 
       <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-cyberborder pt-4 lg:grid-cols-4">
