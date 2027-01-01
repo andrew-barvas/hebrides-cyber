@@ -19,6 +19,7 @@ import testersOnTest from "@/pages/api/engagements/[id]/testers";
 import fixProgress from "@/pages/api/engagements/fix-progress";
 import adminTesters from "@/pages/api/admin/testers";
 import launch from "@/pages/api/admin/exploit-readiness";
+import { encryptSecret } from "@/lib/credentialEncryption";
 import { deleteEvidence } from "@/lib/engagementHandling";
 import { READINESS_ITEMS } from "@/lib/engagementReadiness";
 import { loadFixDates } from "@/lib/engagementFixDates";
@@ -41,6 +42,7 @@ const finding = (id: string, check_id: string, over: object = {}) => ({ id, enga
 
 let db: MemoryDb;
 beforeEach(() => {
+  vi.unstubAllEnvs();
   vi.stubEnv("CONTACT_EMAIL", "team@example.test");
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   h.email.mockReset().mockResolvedValue({ ok: true });
@@ -49,7 +51,7 @@ beforeEach(() => {
     engagements: [{ id: EID, owner: OWNER, reference: "ENG-1", state: "in_window", window_start: at(-5), window_end: at(5), expires_at: "2099-01-01T00:00:00Z", evidence_retention_days: 365, chat_alerts: false, coverage_lists: null, created_at: at(-30) }],
     engagement_findings: [finding(F1, "one"), finding(F2, "two", { severity: "low" }), finding(DRAFT, "secret-draft", { status: "draft" })],
     engagement_reports: [], engagement_report_items: [], engagement_finding_work: [], engagement_fix_dates: [], engagement_messages: [], engagement_alerts: [], engagement_retests: [], engagement_retest_items: [], engagement_report_versions: [], engagement_activity: [], engagement_screenshots: [],
-    engagement_readiness: [], engagement_risk_decisions: [], testers: [], tester_qualifications: [], engagement_testers: [],
+    engagement_readiness: [], engagement_risk_decisions: [], engagement_secrets: [], tool_kill_switches: [], testers: [], tester_qualifications: [], engagement_testers: [],
     audit_logs: [], finding_lifecycle: [], finding_triage: [], monitored_targets: [], ticket_links: [], organisations: [], organisation_members: [],
   });
   h.db.current = db.client;
@@ -312,5 +314,70 @@ describe("the launch check", () => {
     db.fail({ table: "users", op: "select", message: "down" });
     const r = await call(launch, ADMIN, "GET");
     expect(r.json.checks.find((c: { id: string }) => c.id === "second_admin").status).toBe("unknown");
+  });
+
+  const KEY = "ab".repeat(32);
+  const one = async (id: string) => (await call(launch, ADMIN, "GET")).json.checks.find((c: { id: string }) => c.id === id);
+  const bucket = (answer: object) => Object.defineProperty(db.client, "storage", { configurable: true, value: { getBucket: async () => answer } });
+
+  it("lists every step that is the owner's", async () => {
+    expect((await call(launch, ADMIN, "GET")).json.ownerItems).toEqual(expect.arrayContaining(["OT-130", "OT-131", "OT-132"]));
+  });
+
+  it("says when evidence or a password is still here after it should have gone", async () => {
+    expect(await one("deletion")).toMatchObject({ status: "done" });
+    Object.assign(db.rows("engagements")[0], { state: "closed", closed_at: at(-400), evidence_retention_days: 365 });
+    db.rows("engagement_findings")[0].evidence = "Order 1002 opened";
+    expect(await one("deletion")).toMatchObject({ status: "todo", detail: expect.stringContaining("ENG-1") });
+    for (const f of db.rows("engagement_findings")) f.evidence = "";
+    expect(await one("deletion")).toMatchObject({ status: "done" });
+    db.rows("engagements")[0].closed_at = at(-3);
+    db.rows("engagement_secrets").push({ id: "s1", engagement_id: EID, erased_at: null });
+    expect(await one("deletion")).toMatchObject({ status: "todo" });
+  });
+
+  it("gives the daily job two days before it calls a deletion late, and leaves a waiting retest its evidence", async () => {
+    Object.assign(db.rows("engagements")[0], { state: "closed", closed_at: at(-366), evidence_retention_days: 365 });
+    db.rows("engagement_findings")[0].evidence = "Order 1002 opened";
+    expect(await one("deletion")).toMatchObject({ status: "done" });
+    db.rows("engagements")[0].closed_at = at(-400);
+    db.rows("engagement_retests").push({ id: "r1", engagement_id: EID, status: "requested", authorised_until: at(5) });
+    expect(await one("deletion")).toMatchObject({ status: "done" });
+  });
+
+  it.each(["engagements", "engagement_findings", "engagement_secrets", "engagement_retests"])("couldn't check the deletions when %s can't be read", async (table) => {
+    Object.assign(db.rows("engagements")[0], { state: "closed", closed_at: at(-400), evidence_retention_days: 365 });
+    db.fail({ table, op: "select", message: "down" });
+    expect(await one("deletion")).toMatchObject({ status: "unknown" });
+  });
+
+  it("says whether the stop switch can be read, and whether it is on", async () => {
+    expect(await one("stop_switch")).toMatchObject({ status: "done", detail: expect.stringContaining("not pressed") });
+    db.rows("tool_kill_switches").push({ tool_name: "offensive.all", disabled: true });
+    expect(await one("stop_switch")).toMatchObject({ status: "done", detail: expect.stringContaining("pressed") });
+    db.fail({ table: "tool_kill_switches", op: "select", message: "down" });
+    expect(await one("stop_switch")).toMatchObject({ status: "unknown" });
+  });
+
+  it("says when the screenshot store is open to the public, and doesn't call an unread one safe", async () => {
+    bucket({ data: { public: false }, error: null });
+    expect(await one("screenshots")).toMatchObject({ status: "done" });
+    bucket({ data: { public: true }, error: null });
+    expect(await one("screenshots")).toMatchObject({ status: "todo" });
+    bucket({ data: null, error: { message: "Bucket not found", status: 404 } });
+    expect(await one("screenshots")).toMatchObject({ status: "todo", detail: expect.stringContaining("OT-131") });
+    bucket({ data: null, error: { message: "gateway", status: 502 } });
+    expect(await one("screenshots")).toMatchObject({ status: "unknown" });
+  });
+
+  it("opens a stored password's seal with today's key, without showing it", async () => {
+    vi.stubEnv("CREDENTIALS_ENC_KEY", KEY);
+    expect(await one("sealed_passwords")).toMatchObject({ status: "done" });
+    db.rows("engagement_secrets").push({ id: "s1", engagement_id: EID, erased_at: null, secret_sealed: encryptSecret("hunter-2-only"), username_sealed: null, created_at: at(-1) });
+    expect(await one("sealed_passwords")).toMatchObject({ status: "done" });
+    vi.stubEnv("CREDENTIALS_ENC_KEY", "cd".repeat(32));
+    const r = await call(launch, ADMIN, "GET");
+    expect(r.json.checks.find((c: { id: string }) => c.id === "sealed_passwords")).toMatchObject({ status: "todo", detail: expect.stringContaining("different key") });
+    expect(r.raw).not.toContain("hunter");
   });
 });
