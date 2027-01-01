@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Migration 196: when each member was last here, for the server alone, and a
+// Migration 204: when each member was last here, for the server alone, and a
 // review that always has both how often and when it's next due.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, asActor, createTestDb, readMigration, type TestDb } from "./harness";
@@ -13,7 +13,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("a team's access review (real Postgres)", () 
 
   beforeAll(async () => {
     db = await createTestDb();
-    await q(readMigration("196_team_access_review.sql")); // again: it must be safe to re-run
+    await q(readMigration("204_team_access_review.sql")); // again: it must be safe to re-run
     for (const [i, id] of [OWNER, STILL_IN, SIGNED_OUT, NEVER, STRANGER].entries()) await q("insert into auth.users (id, email) values ($1, $2)", [id, `p${i}@review.test`]);
     team = (await q("insert into teams (owner_id, name) values ($1, 't') returning id", [OWNER])).rows[0].id;
     for (const m of [STILL_IN, SIGNED_OUT, NEVER]) await q("insert into team_members (team_id, user_id) values ($1, $2)", [team, m]);

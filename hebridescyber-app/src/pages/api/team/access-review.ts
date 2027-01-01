@@ -1,4 +1,4 @@
-// The owner's review of who has access to their account (migration 196).
+// The owner's review of who has access to their account (migration 204).
 //   GET    who is on the team, when they were last reviewed, and when it's next due
 //   POST   { people: [{ user_id, role }] } confirms exactly the people on the
 //          owner's screen; 409 when the team has changed since
@@ -33,7 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const { data, error } = await supabaseAdmin.from("teams").select("id, access_reviewed_at, access_review_months, access_review_due_on").eq("owner_id", owner).maybeSingle();
   if (error) {
-    if (isMissingSchemaError(error)) return res.status(503).json({ error: "Access reviews aren't enabled on this server yet (database migration 196 pending)." });
+    if (isMissingSchemaError(error)) return res.status(503).json({ error: "Access reviews aren't enabled on this server yet (database migration 204 pending)." });
     return respondInternalError(res, ROUTE, error);
   }
   if (!data) return res.status(404).json({ error: "You don't have a team yet." });

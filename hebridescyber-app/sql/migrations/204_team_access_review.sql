@@ -1,4 +1,4 @@
--- Migration 196: a team's owner confirms who should still have access.
+-- Migration 204: a team's owner confirms who should still have access.
 --
 --   teams.access_reviewed_at         when they last did. Who they confirmed is
 --                                    in the activity log (audit_logs).

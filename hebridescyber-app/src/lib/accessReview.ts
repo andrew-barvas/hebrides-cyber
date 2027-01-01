@@ -1,4 +1,4 @@
-// A team's owner goes through who has access and confirms it (migration 196).
+// A team's owner goes through who has access and confirms it (migration 204).
 // The server side is /api/team/access-review; this is who is on the list, and
 // the email when the next review is due, sent by src/scripts/send-due-reminders.ts.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -45,7 +45,7 @@ export async function sendAccessReviewReminders(db: SupabaseClient, { now = new 
   const today = now.toISOString().slice(0, 10);
   const read = await readAllRows<DueTeam>(() => db.from("teams").select("id, owner_id, access_review_due_on").lte("access_review_due_on", today).is("access_review_reminded_at", null));
   if (!read.ok) {
-    if (isMissingSchemaError(read.error)) return out; // before migration 196
+    if (isMissingSchemaError(read.error)) return out; // before migration 204
     throw new Error(`Could not read the teams: ${read.error.message}`);
   }
   for (const team of read.rows) {
