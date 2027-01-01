@@ -1,1 +1,0 @@
-{"extends":"./tsconfig.json","compilerOptions":{"incremental":false,"paths":{"@/*":["./src/*"],"express":["C:/Users/andre/AppData/Local/Temp/claude/6f8924f17eb3cbf5/bb530785-131b-4be0-958a-1fbdd5d5236d/scratchpad/strict/express.d.ts"]}},"include":["next-env.d.ts","**/*.ts","**/*.tsx"],"exclude":["node_modules",".next"]}
