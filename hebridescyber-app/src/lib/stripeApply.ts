@@ -32,7 +32,8 @@ const idOf = (x: string | { id: string }) => (typeof x === "string" ? x : x.id);
 async function productFor(stripe: Stripe, plan: SubscriptionPlan): Promise<string> {
   const id = `hebridescyber_${plan}`;
   try {
-    return (await stripe.products.retrieve(id), id);
+    await stripe.products.retrieve(id);
+    return id;
   } catch (err) {
     if ((err as { code?: string }).code !== "resource_missing") throw err;
   }
