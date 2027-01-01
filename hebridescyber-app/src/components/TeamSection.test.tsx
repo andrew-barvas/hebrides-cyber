@@ -13,10 +13,11 @@ describe("TeamSection", () => {
     fetchMock.mockReset().mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST") return json({ invited: "pending", email: "sam@example.com", role: "member", inviteUrl: "https://www.hebridescyber.co.uk/join/abc" }, 201);
       if (url.startsWith("/api/team/invites")) return json({ invites: [] });
-      if (url === "/api/team/access-review") return json({ error: "not here" }, 503);
+      if (url === "/api/team/access-review" || url === "/api/team/invite-domains") return json({ error: "not here" }, 503);
       return json({ owned_team: { id: "t1", name: "Harbour", created_at: "2026-11-01", members: [] }, memberships: [] });
     });
     render(<TeamSection token="tok" currentUserId="u1" />);
+    expect(await screen.findByLabelText("Email to invite")).toHaveAccessibleDescription(/can see every site on this account/);
     fireEvent.change(await screen.findByLabelText("Email to invite"), { target: { value: "sam@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Invite" }));
     expect(await screen.findByLabelText("Invitation link")).toHaveValue("https://www.hebridescyber.co.uk/join/abc");
@@ -32,7 +33,7 @@ describe("TeamSection", () => {
         return json({ two_step_required_from: from, told: 1, waiting: from ? 1 : 0 });
       }
       if (url.startsWith("/api/team/invites")) return json({ invites: [] });
-      if (url === "/api/team/access-review") return json({ error: "not here" }, 503);
+      if (url === "/api/team/access-review" || url === "/api/team/invite-domains") return json({ error: "not here" }, 503);
       const members = [{ user_id: "m1", email: "sam@example.com", role: "member", joined_at: "j", two_step: false }, { user_id: "m2", email: "jo@example.com", role: "member", joined_at: "j", two_step: true }];
       return json({ owned_team: { id: "t1", name: "Harbour", created_at: "2026-11-01", two_step_required_from: from, members }, memberships: [] });
     });
@@ -51,7 +52,7 @@ describe("TeamSection", () => {
     fetchMock.mockReset().mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === "PATCH") return json({ error: "Turn on two-factor sign-in for your own account first." }, 409);
       if (url.startsWith("/api/team/invites")) return json({ invites: [] });
-      if (url === "/api/team/access-review") return json({ error: "not here" }, 503);
+      if (url === "/api/team/access-review" || url === "/api/team/invite-domains") return json({ error: "not here" }, 503);
       const joined = { team_id: "t2", team_name: "Pier", owner_email: "o@example.com", role: "member", joined_at: "j", two_step_required_from: "2026-01-01T00:00:00Z", two_step_ready: false };
       return json({ owned_team: { id: "t1", name: "Harbour", created_at: "2026-11-01", members: [] }, memberships: [joined, { ...joined, team_id: "t3", two_step_required_from: "2999-01-01T00:00:00Z" }, { ...joined, team_id: "t4", two_step_ready: true }] });
     });
