@@ -75,7 +75,7 @@ and never shows "Nothing to do" for a list with a part missing.
 ## Tickets that follow a test finding
 
 The owner can turn this on for each test, on its page (`TestTickets.tsx`,
-`/api/engagements/<id>/tickets`, migration 201). It is off until they do. The rules
+`/api/engagements/<id>/tickets`, migration 202). It is off until they do. The rules
 are in `src/lib/engagementTickets.ts`:
 
 - Each confirmed finding gets one ticket, unless it is for information only, already
