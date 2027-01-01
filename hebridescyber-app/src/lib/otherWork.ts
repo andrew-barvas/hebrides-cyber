@@ -1,6 +1,6 @@
 // Two more kinds of work for the work list (docs/WORK-LIST.md): software parts
 // with known flaws (migration 179) and lookalike domains (053, 180). Each stays
-// where it is; other_work (migration 203) adds only who, when and which ticket.
+// where it is; other_work (migration 208) adds only who, when and which ticket.
 //
 // "Fixed" on a part is a person's word. It leaves the list when a newer parts
 // list no longer has it. A lookalike's standing is changed on its own page.

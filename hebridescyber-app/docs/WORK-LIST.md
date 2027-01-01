@@ -12,7 +12,7 @@ on the Overview is the top five of the same list.
 | Scan | the finding is open | `finding_assignments`, `finding_work_status`, `ticket_links` |
 | Threat | the asset is Exposed and it isn't settled | `threat_exposures`, `ticket_links` |
 | Penetration test | we confirmed it and no retest has passed, or a scan has seen it again since | `engagement_finding_work` (migration 118) |
-| Software part | a software parts list has it, with a known flaw nobody has set aside | `other_work` (migration 203) |
+| Software part | a software parts list has it, with a known flaw nobody has set aside | `other_work` (migration 208) |
 | Lookalike domain | someone has registered it, and it is new or reported | person, date and ticket in `other_work`; its status stays in `lookalike_domains` |
 
 Nothing is copied. Each change goes to the route of the product it came from, so
@@ -77,10 +77,39 @@ and never shows "Nothing to do" for a list with a part missing.
   The other kinds have one of their own.
 - Someone given a penetration-test finding is emailed its title, host and date, but
   can't open the engagement. The owner has the detail.
-- A ticket for a penetration-test finding, a software part or a lookalike domain
-  isn't closed for you.
+- A ticket for a penetration-test finding is closed for you only when tickets are
+  turned on for that test (below), a retest confirmed the fix and the account has
+  automatic closing on.
+- A ticket for a software part or a lookalike domain is never closed for you.
 - At most 500 threats are read. Past that the list says it isn't complete.
 - Asking for a retest is done on the engagement page, where permission is given.
+
+## Tickets that follow a test finding
+
+The owner can turn this on for each test, on its page (`TestTickets.tsx`,
+`/api/engagements/<id>/tickets`, migration 207). It is off until they do. The rules
+are in `src/lib/engagementTickets.ts`:
+
+- Each confirmed finding gets one ticket, unless it is for information only, already
+  confirmed fixed or an accepted risk. Turning it on says how many that makes first.
+- The ticket has the problem, the system, why it matters and how to fix it. It never
+  has our evidence or a retester's note.
+- When somebody closes the ticket, the finding is shown as ready for retest and the
+  owner gets one email. It is never counted as fixed, and no retest starts: asking for
+  one is still signed on the engagement page.
+- A retest's result is added to the ticket.
+- If the tracker says no or can't be reached, the finding is confirmed all the same and
+  the ticket waits. After three refusals in a row we leave that tracker alone until the
+  next check.
+- If the tracker never answered, it may have made the ticket, so we don't try again by
+  ourselves. The page asks the owner to look first (`maybeMade` in `ticketIntegrations.ts`).
+- Only tickets in the tracker that is connected now are followed. The address is
+  checked, because issue 12 of another repository is somebody else's.
+- A finding withdrawn after its ticket was made isn't taken off the tracker.
+
+Confirming a finding and recording a retest try straight away. The rest is done by
+`follow-test-tickets.ts`, a step of the hourly `device-inventory-match.yml`, which
+GitHub often starts late.
 
 ## Acting from a Lookout report
 

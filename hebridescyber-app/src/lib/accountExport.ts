@@ -35,6 +35,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   sso_providers: { parent: { table: "organizations", column: "org_id" }, omit: ["certificate"] },
   notices: { owner: "person" },
   push_devices: { omit: ["endpoint", "p256dh", "auth"] },
+  sign_in_checks: { owner: "user_id", order: ["session_id"] },
   usage_monthly: { order: ["owner", "month", "kind"] },
   deletion_requests: {},
   // What this person did. The rest of the entry can describe someone else.

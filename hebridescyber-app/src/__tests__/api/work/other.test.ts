@@ -81,6 +81,14 @@ describe("POST /api/work/other-ticket", () => {
     expect(m.save).toHaveBeenCalledWith({}, expect.objectContaining({ change: { issue_key: "SEC-9", issue_url: "https://j.test/SEC-9" } }));
   });
 
+  it("says to look first when the tracker never answered: it may have made the ticket", async () => {
+    m.create.mockResolvedValueOnce({ ok: false, error: "timed out", maybeMade: true });
+    expect(await call(otherTicket, "POST", at)).toMatchObject({ status: 502, body: { error: expect.stringMatching(/may have made the ticket.*timed out/) } });
+    m.create.mockResolvedValueOnce({ ok: false, error: "no such project" });
+    expect(await call(otherTicket, "POST", at)).toMatchObject({ status: 502, body: { error: "no such project" } });
+    expect(m.save).not.toHaveBeenCalled();
+  });
+
   it("answers with the one it has, and says when no tracker is connected", async () => {
     m.find.mockResolvedValue({ ...item, work: { issue_key: "SEC-1", issue_url: "https://j.test/SEC-1" } });
     expect((await call(otherTicket, "POST", at)).body).toMatchObject({ created: false, issueKey: "SEC-1" });

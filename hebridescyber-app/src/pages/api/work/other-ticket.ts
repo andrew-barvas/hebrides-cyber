@@ -41,7 +41,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     body: [`Found on ${item.host}.`, item.note, item.advice].filter(Boolean).join("\n\n"),
     reportUrl: `${SITE_URL}${item.href}`,
   });
-  if (!outcome.ok) return res.status(502).json({ error: outcome.error });
+  if (!outcome.ok) return res.status(502).json({ error: outcome.maybeMade ? `Your tracker didn't answer, so it may have made the ticket. Look there before you try again. (${outcome.error})` : outcome.error });
 
   const saved = await saveOtherWork(supabaseAdmin, { owner: me, kind: body.kind, subject: body.subject, by: me, change: { issue_key: outcome.issueKey, issue_url: outcome.url } });
   if (!saved.ok) return respondInternalError(res, ROUTE, saved.error, { publicMessage: `The ticket was created, but we couldn't link it here: ${outcome.url}` });

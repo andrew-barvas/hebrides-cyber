@@ -13,6 +13,7 @@ import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { planGate } from "@/lib/planAccess";
 import { logAuditEvent } from "@/lib/audit";
+import { invitable, readInviteDomains } from "@/lib/inviteDomains";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
 import { turnsAway } from "@/lib/teamTwoStep";
@@ -112,6 +113,8 @@ async function invite(req: NextApiRequest, res: NextApiResponse, callerId: strin
   }
 
   const normalizedEmail = email.trim().toLowerCase();
+  const domains = await readInviteDomains(supabaseAdmin, teamId);
+  if (!invitable(normalizedEmail, domains)) return res.status(400).json({ error: `This team only takes people with an email address at ${domains.join(" or ")}.` });
   const { data: invitee, error: inviteeError } = await supabaseAdmin
     .from("users")
     .select("id, email")
