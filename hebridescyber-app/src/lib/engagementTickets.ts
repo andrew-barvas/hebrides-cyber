@@ -1,5 +1,5 @@
 // A ticket that follows a penetration-test finding, from confirmed to retested
-// (migration 202, docs/WORK-LIST.md). The customer turns it on for each test:
+// (migration 203, docs/WORK-LIST.md). The customer turns it on for each test:
 //   - each confirmed finding gets one ticket in their own tracker;
 //   - when somebody closes that ticket, the finding is ready for a retest, and the
 //     owner hears once. Closing is never taken as a fix;
@@ -18,6 +18,7 @@ import { logAuditEvent } from "./audit";
 import { notifyCustomer } from "./engagementNotify";
 import type { RetestResultKind } from "./engagementReportRules";
 import { readAllRows } from "./pagedRead";
+import { forPublicLog } from "./publicLog";
 import { buildProviderClient, findTicketIntegration, summariseTicketIntegration, type TicketIntegrationRow, type TicketIntegrationSummary, type TicketProviderClient } from "./ticketLinks";
 import { isConfirmedFixed, loadTestFindings, type TestFinding } from "./workList";
 
@@ -149,7 +150,7 @@ export async function makeTestTicket(sb: SupabaseClient, client: TicketProviderC
   if (!answer.ok) {
     const { error } = await mine().update({ ticket_failed_at: at, ...(answer.maybeMade ? {} : { ticket_claimed_at: null }) }).eq("id", id);
     // Couldn't let go of it: it will read as unsure, which only holds it back.
-    if (error) console.error("[test-tickets] could not record a refused ticket:", error.message);
+    if (error) console.error("[test-tickets] could not record a refused ticket:", forPublicLog(error.message));
     return { outcome: answer.maybeMade ? "unsure" : "failed", error: answer.error };
   }
   const saved = await mine()
@@ -280,9 +281,9 @@ export async function followTestTickets(sb: SupabaseClient, opts: FollowOptions 
 export async function followTestTicketsNow(sb: SupabaseClient, engagementId: string, ...parts: FollowPart[]): Promise<void> {
   try {
     const { errors } = await followTestTickets(sb, { engagementId, parts, budgetMs: 8_000 });
-    for (const e of errors) console.error("[test-tickets]", e);
+    for (const e of errors) console.error("[test-tickets]", forPublicLog(e));
   } catch (err) {
-    console.error("[test-tickets]", (err as Error).message);
+    console.error("[test-tickets]", forPublicLog((err as Error).message));
   }
 }
 

@@ -71,7 +71,7 @@ jobs:
           ONE_ASSET_LIST: ${{ vars.ONE_ASSET_LIST }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: npx tsx src/scripts/run-threat-watch.ts $([ "$DRY_RUN" = "true" ] && echo --dry-run)
-      # Tickets that follow a test finding (migration 202), for tests whose customer
+      # Tickets that follow a test finding (migration 203), for tests whose customer
       # turned it on: make the ones waiting, notice closed ones, add retest results.
       - name: Follow test finding tickets
         if: ${{ !cancelled() && !inputs.dry_run }}

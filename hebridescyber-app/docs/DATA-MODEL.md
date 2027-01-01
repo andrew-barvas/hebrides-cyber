@@ -30,7 +30,7 @@ service-role key. Isolation is tested on real Postgres in
 | `185_scope_additions.sql` | Dec 2026 | Adding a system to a running test: `engagement_scope_requests` (asked, signed, approved), `engagement_scope_versions` (the whole scope after each change, kept as written) and `engagement_scope_hosts.joined_at`, with one function for each step. Both tables are service role only |
 | `188_notices.sql` | Dec 2026 | New `notices`: one row for each person an alert was sent to, for the Notices page. Service role only |
 | `194_engagement_speed_limit.sql` | Dec 2026 | A speed limit for a test: `engagements.max_requests_per_second` (1 to 50, or none), changed only through `set_engagement_speed_limit()`, and `speed_checks_not_run`, the checks left out to keep to it. |
-| `202_finding_tickets.sql` | Dec 2026 | Tickets that follow a test finding: the customer's choice in `engagements.auto_tickets`, and on `engagement_finding_work` who is making the ticket, when the tracker last refused it, when it was last seen open, when it was closed and which retest result was added. Service role only |
+| `203_finding_tickets.sql` | Dec 2026 | Tickets that follow a test finding: the customer's choice in `engagements.auto_tickets`, and on `engagement_finding_work` who is making the ticket, when the tracker last refused it, when it was last seen open, when it was closed and which retest result was added. Service role only |
 
 ## Device agent tables (migration 086, P1-5)
 
