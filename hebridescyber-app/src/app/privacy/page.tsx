@@ -209,6 +209,13 @@ export default function PrivacyPage() {
             Each message is encrypted, so they can&apos;t read it, and it never says which site or problem it is about.
           </p>
 
+          <h3>Systems you connect</h3>
+          <p>
+            If you connect your own monitoring system, we send it the events you choose. If you include your activity log,
+            that contains the user IDs and email addresses of people on your account, what they did and when. What happens
+            to it there is up to you.
+          </p>
+
           <h3>Website lookups</h3>
           <p>
             When we scan a website, some checks look it up with outside services that hold public security

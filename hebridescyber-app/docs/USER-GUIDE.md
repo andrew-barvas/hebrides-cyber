@@ -377,6 +377,12 @@ does.
   testing and reports. Pick a part and a period, and download it as CSV or JSON.
   To have your own monitoring tools collect it, make an API key with "Read the
   activity log" ticked and use `GET /api/v1/activity`.
+  On Agency we can send it to them instead: Integrations, "Monitoring system
+  (SIEM)". Add its address, choose the format (JSON, CEF or LEEF) and tick the
+  activity log. It starts from then, every 10 minutes or so. If your system stops
+  answering we keep trying and send what it missed, so an event can arrive twice.
+  Each has an id. The same connection can take completed scans and Threat Watch
+  alerts, which are sent once.
   The owner can read it, and so can the team's admins and auditors. Entries are
   kept for 12 months and can't be edited: we keep a fingerprint of each, compare them all
   every night, and the page says when we last did and what we found.

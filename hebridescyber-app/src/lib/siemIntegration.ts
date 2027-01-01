@@ -7,6 +7,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readForSure } from "./saveForSure";
+import { revealSecrets } from "./credentialEncryption";
 import { validateNoSsrf } from "./ownership";
 import { publicFetch } from "./publicNetwork";
 import { forPublicLog } from "./publicLog";
@@ -17,6 +18,11 @@ export type SiemEventType = "scan.completed" | "scan.failed" | "finding.new" | "
   "user.login" | "user.logout" | "api_key.created" | "api_key.revoked" |
   "team.member_added" | "team.member_removed" | "settings.changed" |
   "threat.exposure.opened" | "threat.exposure.changed" | "threat.exposure.resolved";
+
+/** What a connection can be sent besides the activity log. */
+export const SIEM_EVENTS = ["scan.completed", "threat.exposure.opened", "threat.exposure.changed", "threat.exposure.resolved"] as const;
+
+export type SiemFormat = "json" | "cef" | "leef";
 
 export type SiemPayload = {
   eventType: SiemEventType | string;
@@ -34,17 +40,24 @@ type SiemConfig = {
   type: "webhook" | "syslog";
   endpoint: string;
   auth_header: string | null;
-  format: "json" | "cef" | "leef";
+  format: SiemFormat;
   event_types: string[];
 };
+
+/** Without line breaks or tabs, which would start another event or field. */
+export const oneLine = (v: string) => v.replace(/[\r\n\t]+/g, " ");
+/** For CEF's header, where | separates the parts. */
+export const cefHeader = (v: string) => oneLine(v).replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
+/** For a CEF field's value, where = starts the next one. */
+export const cefValue = (v: string) => oneLine(v).replace(/\\/g, "\\\\").replace(/=/g, "\\=");
 
 function formatCef(payload: SiemPayload): string {
   const severity = payload.severity === "critical" ? 10 : payload.severity === "high" ? 7 :
     payload.severity === "medium" ? 4 : 1;
   const ext = [
-    payload.actorId ? `suid=${payload.actorId}` : "",
-    payload.actorEmail ? `suser=${payload.actorEmail}` : "",
-    payload.resourceId ? `cs1=${payload.resourceId}` : "",
+    payload.actorId ? `suid=${cefValue(payload.actorId)}` : "",
+    payload.actorEmail ? `suser=${cefValue(payload.actorEmail)}` : "",
+    payload.resourceId ? `cs1=${cefValue(payload.resourceId)}` : "",
     `msg=${payload.eventType}`,
   ].filter(Boolean).join(" ");
   return `CEF:0|HebridesCyber|Scanner|1.0|${payload.eventType}|${payload.eventType}|${severity}|${ext}`;
@@ -54,33 +67,23 @@ function formatLeef(payload: SiemPayload): string {
   const fields = [
     `devTime=${payload.timestamp}`,
     payload.actorId ? `usrName=${payload.actorId}` : "",
-    payload.actorEmail ? `identSrc=${payload.actorEmail}` : "",
-    payload.resourceId ? `objectName=${payload.resourceId}` : "",
+    payload.actorEmail ? `identSrc=${oneLine(payload.actorEmail)}` : "",
+    payload.resourceId ? `objectName=${oneLine(payload.resourceId)}` : "",
     payload.severity ? `sev=${payload.severity}` : "",
   ].filter(Boolean).join("\t");
   return `LEEF:2.0|HebridesCyber|Scanner|1.0|${payload.eventType}|${fields}`;
 }
 
-async function sendWebhook(config: SiemConfig, payload: SiemPayload): Promise<{ ok: boolean; error?: string }> {
-  let body: string;
-  let contentType: string;
+function formatPayload(format: SiemFormat, payload: SiemPayload): string {
+  return format === "cef" ? formatCef(payload) : format === "leef" ? formatLeef(payload) : JSON.stringify(payload);
+}
 
-  switch (config.format) {
-    case "cef":
-      body = formatCef(payload);
-      contentType = "text/plain";
-      break;
-    case "leef":
-      body = formatLeef(payload);
-      contentType = "text/plain";
-      break;
-    default:
-      body = JSON.stringify(payload);
-      contentType = "application/json";
-  }
-
-  const headers: Record<string, string> = { "Content-Type": contentType };
-  if (config.auth_header) headers["Authorization"] = config.auth_header;
+/** Sends one request to a connection. `auth_header` as it is stored. */
+export async function postToSiem(config: Pick<SiemConfig, "endpoint" | "auth_header" | "format">, body: string): Promise<{ ok: boolean; error?: string }> {
+  const opened = revealSecrets({ auth_header: config.auth_header }, ["auth_header"]);
+  if (!opened) return { ok: false, error: "The saved sign-in header can't be read right now." };
+  const headers: Record<string, string> = { "Content-Type": config.format === "json" ? "application/json" : "text/plain" };
+  if (opened.auth_header) headers["Authorization"] = opened.auth_header;
 
   try {
     // On every delivery, not only when saved: the name can be pointed at a
@@ -120,7 +123,7 @@ export async function forwardToSiem(
       if (!config.event_types.includes(payload.eventType)) continue;
 
       if (config.type === "webhook") {
-        const result = await sendWebhook(config, payload);
+        const result = await postToSiem(config, formatPayload(config.format, payload));
         if (!result.ok) {
           console.error(`[siem] webhook ${config.id} failed: ${forPublicLog(result.error)}`);
           await supabaseAdmin
@@ -147,15 +150,12 @@ export async function forwardToSiem(
 export async function validateSiemWebhook(
   endpoint: string,
   authHeader: string | null,
-  format: "json" | "cef" | "leef",
+  format: SiemFormat,
 ): Promise<{ ok: boolean; error?: string }> {
   const testPayload: SiemPayload = {
     eventType: "test.connection",
     timestamp: new Date().toISOString(),
     metadata: { source: "hebridescyber", test: true },
   };
-  return sendWebhook(
-    { id: "test", type: "webhook", endpoint, auth_header: authHeader, format, event_types: [] },
-    testPayload,
-  );
+  return postToSiem({ endpoint, auth_header: authHeader, format }, formatPayload(format, testPayload));
 }
