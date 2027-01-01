@@ -10,6 +10,7 @@ vi.mock("@/components/engagements/MessageThread", () => ({ MessageThread: () => 
 vi.mock("@/components/engagements/ReadinessList", () => ({ ReadinessList: () => null }));
 vi.mock("@/components/engagements/RiskDecisions", () => ({ RiskDecisions: () => null }));
 vi.mock("@/components/engagements/ScopeRequests", () => ({ ScopeRequests: ({ onAdded }: { onAdded: (m: string) => void }) => <button onClick={() => onAdded("new.example is now in the test.")}>Approved elsewhere</button> }));
+vi.mock("@/components/engagements/TestTickets", () => ({ TestTickets: () => null }));
 vi.mock("@/components/engagements/WhoTests", () => ({ WhoTests: () => null }));
 vi.mock("./EngagementProgressSection", () => ({ default: () => null }));
 vi.mock("./EngagementComparisonSection", () => ({ default: () => null }));

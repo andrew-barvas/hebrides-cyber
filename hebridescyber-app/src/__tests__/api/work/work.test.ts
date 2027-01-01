@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMocks, type RequestMethod } from "node-mocks-http";
 import type { NextApiHandler, NextApiRequest, NextApiResponse } from "next";
 
-const m = vi.hoisted(() => ({ auth: vi.fn(), rate: vi.fn(), list: vi.fn(), found: vi.fn(), save: vi.fn(), people: vi.fn(), audit: vi.fn(), email: vi.fn(), integration: vi.fn(), client: vi.fn(), create: vi.fn() }));
+const m = vi.hoisted(() => ({ auth: vi.fn(), rate: vi.fn(), list: vi.fn(), found: vi.fn(), save: vi.fn(), people: vi.fn(), audit: vi.fn(), email: vi.fn(), integration: vi.fn(), client: vi.fn(), make: vi.fn() }));
 vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: m.auth, supabaseAdmin: {} }));
 vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: m.rate }));
 vi.mock("@/lib/workList", async (o) => ({ ...(await o<typeof import("@/lib/workList")>()), loadWorkList: m.list, loadTestFindings: m.found, saveTestWork: m.save }));
@@ -10,6 +10,8 @@ vi.mock("@/lib/findingAssignments", () => ({ loadAssignees: m.people }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: m.audit }));
 vi.mock("@/lib/email", async (o) => ({ ...(await o<typeof import("@/lib/email")>()), sendEmail: m.email }));
 vi.mock("@/lib/ticketLinks", () => ({ findTicketIntegration: m.integration, buildProviderClient: m.client }));
+
+vi.mock("@/lib/engagementTickets", () => ({ makeTestTicket: m.make }));
 
 import list from "@/pages/api/work";
 import finding from "@/pages/api/work/test-finding";
@@ -39,8 +41,8 @@ beforeEach(() => {
   m.save.mockResolvedValue({ ok: true });
   m.email.mockResolvedValue({ ok: true });
   m.integration.mockResolvedValue({ provider: "jira" });
-  m.create.mockResolvedValue({ ok: true, issueKey: "SEC-9", url: "https://j.test/SEC-9" });
-  m.client.mockReturnValue({ provider: "jira", createIssue: m.create });
+  m.make.mockResolvedValue({ outcome: "made", issueKey: "SEC-9", issueUrl: "https://j.test/SEC-9" });
+  m.client.mockReturnValue({ provider: "jira" });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -54,7 +56,7 @@ describe("all three routes", () => {
     m.auth.mockResolvedValue(null);
     expect((await call(handler, method, { id: ID })).status).toBe(401);
     expect(m.save).not.toHaveBeenCalled();
-    expect(m.create).not.toHaveBeenCalled();
+    expect(m.make).not.toHaveBeenCalled();
   });
 });
 
@@ -122,14 +124,18 @@ describe("PATCH /api/work/test-finding", () => {
 });
 
 describe("POST /api/work/ticket", () => {
-  it("opens one ticket with the fix but not the evidence, and gives the same one back next time", async () => {
+  // What the ticket says, and that there is only ever one, is tested in engagementTickets.test.ts.
+  it("opens one ticket as the person who asked, and gives the same one back next time", async () => {
     expect(await call(ticket, "POST", { id: ID })).toMatchObject({ status: 201, body: { created: true, issueUrl: "https://j.test/SEC-9" } });
-    expect(m.create.mock.calls[0][0]).toMatchObject({ title: "[HIGH] Broken <access> control", reportUrl: expect.stringContaining("https://www.hebridescyber.co.uk/dashboard/engagements/g1") });
-    expect(m.create.mock.calls[0][0].body).toContain("Check the owner");
-    expect(m.save.mock.calls[0][1].change).toEqual({ issue_key: "SEC-9", issue_url: "https://j.test/SEC-9" });
+    expect(m.make).toHaveBeenCalledWith({}, { provider: "jira" }, ME, row, { by: ME });
     m.found.mockResolvedValue([{ ...row, work: { issue_key: "SEC-9", issue_url: "https://j.test/SEC-9" } }]);
     expect(await call(ticket, "POST", { id: ID })).toMatchObject({ status: 200, body: { created: false, issueKey: "SEC-9" } });
-    expect(m.create).toHaveBeenCalledTimes(1);
+    expect(m.make).toHaveBeenCalledTimes(1);
+    m.found.mockResolvedValue([row]);
+    m.make.mockResolvedValueOnce({ outcome: "has", issueKey: "SEC-9", issueUrl: "https://j.test/SEC-9" });
+    expect(await call(ticket, "POST", { id: ID })).toMatchObject({ status: 200, body: { created: false } });
+    m.make.mockResolvedValueOnce({ outcome: "busy" });
+    expect((await call(ticket, "POST", { id: ID })).status).toBe(409);
   });
 
   it("says what is missing or refused, and gives the link even if we couldn't save it", async () => {
@@ -139,9 +145,13 @@ describe("POST /api/work/ticket", () => {
     expect((await call(ticket, "POST", { id: ID })).status).toBe(409);
     m.integration.mockResolvedValueOnce(null);
     expect((await call(ticket, "POST", { id: ID })).status).toBe(409);
-    m.create.mockResolvedValueOnce({ ok: false, error: "Jira said no" });
+    m.make.mockResolvedValueOnce({ outcome: "failed", error: "Jira said no" });
     expect(await call(ticket, "POST", { id: ID })).toMatchObject({ status: 502, body: { error: "Jira said no" } });
-    m.save.mockResolvedValueOnce({ ok: false, error: { message: "down" } });
+    m.make.mockResolvedValueOnce({ outcome: "unsure", error: "timed out" });
+    expect((await call(ticket, "POST", { id: ID })).body.error).toContain("Look there before you try again");
+    m.make.mockResolvedValueOnce({ outcome: "error", error: { message: "relation x" } });
+    expect((await call(ticket, "POST", { id: ID })).body.error).toBe("Could not create the ticket.");
+    m.make.mockResolvedValueOnce({ outcome: "error", error: { message: "down" }, issueUrl: "https://j.test/SEC-9" });
     const unsaved = await call(ticket, "POST", { id: ID });
     expect(unsaved.status).toBe(500);
     expect(unsaved.body.error).toContain("https://j.test/SEC-9");

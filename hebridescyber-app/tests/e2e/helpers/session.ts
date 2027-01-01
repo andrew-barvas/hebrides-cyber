@@ -14,10 +14,10 @@ const b64url = (value: string | object) =>
 // Unsigned JWT: nothing in the browser verifies the signature, and the server
 // side is answered by helpers/supabase-auth-preload.cjs, which recognises it
 // by `iss: "e2e-test"`. aal1 with no factors means no MFA step-up redirect.
-function fakeJwt(exp: number): string {
+function fakeJwt(exp: number, claims: object = {}): string {
   return [
     b64url({ alg: "none", typ: "JWT" }),
-    b64url({ iss: "e2e-test", sub: TEST_USER.id, email: TEST_USER.email, aud: "authenticated", role: "authenticated", aal: "aal1", exp }),
+    b64url({ iss: "e2e-test", sub: TEST_USER.id, email: TEST_USER.email, aud: "authenticated", role: "authenticated", aal: "aal1", exp, ...claims }),
     "e2e-signature",
   ].join(".");
 }
@@ -25,10 +25,10 @@ function fakeJwt(exp: number): string {
 const expiresAt = Math.floor(Date.now() / 1000) + 24 * 3600;
 export const ACCESS_TOKEN = fakeJwt(expiresAt);
 
-/** Seeds a signed-in session for the whole browser context. */
-export async function signIn(context: BrowserContext): Promise<void> {
+/** Seeds a signed-in session for the whole browser context. `sessionId` names the sign-in, as a real token does. */
+export async function signIn(context: BrowserContext, sessionId?: string): Promise<void> {
   const session = {
-    access_token: ACCESS_TOKEN,
+    access_token: sessionId ? fakeJwt(expiresAt, { session_id: sessionId }) : ACCESS_TOKEN,
     refresh_token: "e2e-refresh-token",
     token_type: "bearer",
     expires_in: 24 * 3600,
