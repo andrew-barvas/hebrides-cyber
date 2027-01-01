@@ -69,6 +69,16 @@ describe("resolveApiKey", () => {
     expect(await resolveApiKey(client, plaintext)).toBeNull();
   });
 
+  it("refuses a key from the moment it ends, and one whose end can't be read", async () => {
+    const plaintext = "hc_live_ending";
+    const row = { owner: "o", id: "k", key_hash: hashApiKey(plaintext), revoked_at: null, allowed_cidrs: [] };
+    const ends = (expires_at: string | null) => resolveApiKey(fakeSupabase({ ...row, expires_at }).client, plaintext);
+    expect(await ends(new Date(Date.now() - 1).toISOString())).toBeNull();
+    expect(await ends("nonsense")).toBeNull();
+    expect(await ends(new Date(Date.now() + 60_000).toISOString())).toMatchObject({ keyId: "k" });
+    expect(await ends(null)).toMatchObject({ keyId: "k" });
+  });
+
   it("returns null when the stored hash doesn't match (defence in depth)", async () => {
     // Row returned but its key_hash is for a different key — the constant-time
     // compare rejects it.

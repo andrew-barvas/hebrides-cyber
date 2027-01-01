@@ -9,6 +9,7 @@
 // dictionary to attack, so a slow KDF would only add latency to every request.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { keyEndState } from "./apiKeyExpiry";
 import { readScopes, type ApiScope } from "./apiScopes";
 
 const LIVE_PREFIX = "hc_live_";
@@ -49,7 +50,7 @@ export type ApiKeyOwner = {
 };
 
 /**
- * Resolves an API key to its owner, or null if the key is unknown or revoked.
+ * Resolves an API key to its owner, or null if the key is unknown, revoked or past its end date.
  * The IP allowlist is returned, not checked — that needs the request, so
  * apiAuth.ts enforces it.
  *
@@ -74,7 +75,7 @@ export async function resolveApiKey(
     .eq("key_hash", hash)
     .maybeSingle();
 
-  if (!data || data.revoked_at) return null;
+  if (!data || data.revoked_at || keyEndState(data.expires_at) === "ended") return null;
 
   // The lookup above already matched on an indexed equality, so this is belt
   // and braces rather than the primary defence — but comparing the returned
