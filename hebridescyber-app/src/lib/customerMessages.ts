@@ -74,7 +74,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
   {
     title: "Penetration tests",
     messages: [
-      { id: "engagement", title: "Test progress", when: "Testing opens or stops, we take a system out of it, want to add one or lower its speed limit, a critical finding is confirmed, a report or retest is ready, or we reply to you. We also remind you when you can sign for your systems, before testing starts or ends, and about retests.", goesTo: `${OWNER}. Progress alerts also go to Slack and Teams if you turn that on for the test`, control: { note: ALWAYS } },
+      { id: "engagement", title: "Test progress", when: "Testing opens or stops, we take a system out of it, want to add one or lower its speed limit, a critical finding is confirmed, a report or retest is ready, somebody closes a finding's ticket in your tracker, or we reply to you. We also remind you when you can sign for your systems, before testing starts or ends, and about retests.", goesTo: `${OWNER}. Progress alerts also go to Slack and Teams if you turn that on for the test`, control: { note: ALWAYS } },
       { id: "test-finding-assigned", title: "Test finding assigned", when: "You give a penetration-test finding to a colleague to fix.", goesTo: "Email to that colleague", control: { note: ALWAYS } },
       { id: "test-finding-back", title: "A fixed problem may be back", when: "A regular scan sees something again that a retest showed was fixed.", goesTo: OWNER, control: { note: ALWAYS } },
     ],
@@ -89,7 +89,9 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
       { id: "chat-broken", title: "Slack or Teams stopped working", when: "A message to your channel isn't accepted. Once until it works again.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "webhook-off", title: "Webhook switched off", when: "A webhook didn't accept 20 messages in a row, so we stopped sending to it.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "api-key-ending", title: "API key about to end", when: "An API key you gave an end date stops working: 14 days before, and once it has.", goesTo: OWNER, control: { note: ALWAYS } },
+      { id: "new-sign-in", title: "New sign-in", when: "Your account is signed in to from a browser we haven't seen you use before.", goesTo: "Email to the person whose sign-in it is", control: { note: ALWAYS } },
       { id: "two-factor", title: "Two-factor sign-in needed", when: "Your team's owner asks everyone to use it and you haven't set it up.", goesTo: "Email to that team member", control: { note: ALWAYS } },
+      { id: "access-review", title: "Team access review due", when: "It is time to confirm who should still be on your team. Once each time one is due.", goesTo: OWNER, control: { note: "Set how often, or turn it off, on your account page" } },
       { id: "document-request", title: "Document request", when: "Someone asks for a document on your public profile. They are emailed your answer.", goesTo: OWNER, control: { note: "Only for documents you offer on request" } },
     ],
   },

@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const LAST_UPDATED = "December 2026";
+const LAST_UPDATED = "January 2027";
 const CONTACT_EMAIL = "admin@hebridescyber.co.uk";
 const COMPANY = "Hebrides Cyber";
 const COMPANY_LOCATION = "Scotland, UK";
@@ -52,10 +52,16 @@ export default function PrivacyPage() {
             <li>Full name and company name (optional, entered in your profile)</li>
             <li>Authentication metadata (sign-in timestamps, MFA enrolment) managed by Supabase Auth</li>
             <li>The browser and kind of device each sign-in uses, so you can recognise it in your list of signed-in devices. Each week we also count how many people used a phone, and keep only the totals</li>
+            <li>For each sign-in, a scrambled code for the browser it came from, so we can email you about one we don&apos;t recognise. The code can&apos;t identify you or your device to anyone else</li>
             <li>The names and logos of your clients, if you use the client list, and which of your sites are theirs. A logo is stored at a long, random web address that anyone who has it can open, so that report emails can show it. Deleting a client deletes its name and logo from the list, and any report scheduled for them</li>
             <li>The email addresses you ask us to send scheduled reports to</li>
             <li>Comments you write and files you attach to a finding, and who added them. Files are stored encrypted, and are shown only to your account and its team</li>
           </ul>
+          <p>
+            If you join someone&apos;s team, its owner can see your email address, your role, whether you use
+            two-factor sign-in and the day you last used Hebrides Cyber. When they review who has access, those
+            details are kept in their activity log for 12 months.
+          </p>
 
           <h3>2b. Scan data</h3>
           <p>
@@ -262,6 +268,7 @@ export default function PrivacyPage() {
             <li><strong>PDF reports</strong> stored in Azure Blob Storage: deleted after 90 days.</li>
             <li><strong>Server logs:</strong> up to 30 days.</li>
             <li><strong>Audit log:</strong> retained for 12 months, then deleted. If we erase your account sooner, we remove your user ID and email address from it.</li>
+            <li><strong>Browsers you sign in from:</strong> the scrambled codes are kept for 12 months from each sign-in, or until your account is erased.</li>
             <li><strong>Free trials:</strong> a scrambled code made from your website&apos;s address, and the date its trial started, kept for 12 months from that date even if your account is deleted. It isn&apos;t linked to your account, and we use it only to give each website one free trial.</li>
             <li><strong>Webhook delivery logs:</strong> deleted after 30 days.</li>
           </ul>
@@ -295,6 +302,7 @@ export default function PrivacyPage() {
               <tr><td><code>hc-theme</code></td><td>Saves your light/dark theme preference</td><td>1 year</td><td>No (functional)</td></tr>
               <tr><td><code>hc-cookie-consent</code></td><td>Records your cookie consent choice</td><td>1 year</td><td>No (functional)</td></tr>
               <tr><td><code>hc-checked-site</code></td><td>If you choose to create an account after a free website check, keeps the address you checked so you needn&apos;t type it again</td><td>1 day</td><td>No (functional)</td></tr>
+              <tr><td><code>hc-browser</code></td><td>Once you&apos;ve signed in, a random value we recognise this browser by, so we can warn you about a sign-in from another</td><td>Until you clear it</td><td>No (security)</td></tr>
               <tr><td><code>hc-last-used</code></td><td>Once you&apos;ve signed in, the time you last used the dashboard, so it can hide itself when nobody is there</td><td>Until you clear it</td><td>No (functional)</td></tr>
               <tr><td><code>hc-install-hint</code></td><td>Remembers that you dismissed the &ldquo;add to your home screen&rdquo; tip</td><td>Until you clear it</td><td>No (functional)</td></tr>
               <tr><td>Offline page (<code>hc-offline-v1</code>)</td><td>Once you&apos;ve signed in, shows a message when you have no connection. Holds that one page, none of your data</td><td>Until you clear it</td><td>No (functional)</td></tr>

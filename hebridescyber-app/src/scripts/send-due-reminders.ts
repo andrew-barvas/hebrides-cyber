@@ -4,12 +4,14 @@
 // (src/lib/testFindingReturns.ts), dates coming up in a penetration test
 // (src/lib/engagementReminders.ts), devices that have stopped reporting
 // (src/lib/deviceAgent/quietDevices.ts), devices with a new problem
-// (src/lib/deviceAgent/postureAlerts.ts) and API keys about to end
-// (src/lib/apiKeyReminders.ts). Run by .github/workflows/due-reminders.yml. Its log is
+// (src/lib/deviceAgent/postureAlerts.ts), API keys about to end
+// (src/lib/apiKeyReminders.ts) and team access reviews that are due
+// (src/lib/accessReview.ts). Run by .github/workflows/due-reminders.yml. Its log is
 // public: counts only.
 //
 // Run with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... RESEND_API_KEY=... npm run reminders:due
+import { sendAccessReviewReminders } from "../lib/accessReview";
 import { sendApiKeyReminders } from "../lib/apiKeyReminders";
 import { sendCertificateReminders } from "../lib/certificateReminders";
 import { sendQuietDeviceNotices } from "../lib/deviceAgent/quietDevices";
@@ -26,7 +28,7 @@ async function main() {
   const db = createScriptSupabase();
   // Each on its own, so one failing doesn't stop the others.
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
-  const [certs, sla, returned, quiet, posture, keys, tests] = await Promise.allSettled([sendCertificateReminders(db, { siteUrl }), sendDailySlaAlerts(db), alertReturnedFindings(db), sendQuietDeviceNotices(db, { siteUrl }), sendPostureAlerts(db, { siteUrl }), sendApiKeyReminders(db, { siteUrl }), sendEngagementReminders(db)]);
+  const [certs, sla, returned, quiet, posture, keys, reviews, tests] = await Promise.allSettled([sendCertificateReminders(db, { siteUrl }), sendDailySlaAlerts(db), alertReturnedFindings(db), sendQuietDeviceNotices(db, { siteUrl }), sendPostureAlerts(db, { siteUrl }), sendApiKeyReminders(db, { siteUrl }), sendAccessReviewReminders(db, { siteUrl }), sendEngagementReminders(db)]);
   const errors: string[] = [];
   if (certs.status === "fulfilled") {
     console.log(`Certificates: ${certs.value.sites} sites, ${certs.value.unanswered} didn't answer, ${certs.value.sent} accounts reminded.`);
@@ -52,6 +54,10 @@ async function main() {
     console.log(`API keys: ${keys.value.keys} ending or ended, ${keys.value.sent} accounts told.`);
     errors.push(...keys.value.errors);
   } else errors.push(`API keys: ${(keys.reason as Error).message}`);
+  if (reviews.status === "fulfilled") {
+    console.log(`Team access reviews: ${reviews.value.due} due, ${reviews.value.sent} accounts told.`);
+    errors.push(...reviews.value.errors);
+  } else errors.push(`Team access reviews: ${(reviews.reason as Error).message}`);
   if (tests.status === "fulfilled") {
     console.log(`Penetration tests: ${tests.value.tests} looked at, ${tests.value.sent} reminders sent.`);
     errors.push(...tests.value.errors);
