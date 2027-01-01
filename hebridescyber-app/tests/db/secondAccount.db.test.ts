@@ -147,6 +147,8 @@ const CASES: Case[] = [
   // Not running yet, so the owner is refused too, but only after being told it is theirs.
   { ...c("engagements/[id]/take-out", "POST", "booked", () => ({ host: HOST })), owner: 409 },
   c("engagements/[id]/speed-limit", "PUT", "booked", () => ({ perSecond: 5 })),
+  c("engagements/[id]/tickets", "GET", "engagement"),
+  c("engagements/[id]/tickets", "PUT", "booked", () => ({ on: false })),
   c("engagements/[id]/scope-requests", "GET", "engagement"),
   { ...c("engagements/[id]/scope-requests", "POST", "booked", () => ({ action: "ask", host: HOST, reason: "Forgot it" })), owner: 409 },
   { ...c("engagements/[id]/pause", "POST", "booked", () => ({ reason: "Not yet" })), owner: 409 },
@@ -345,6 +347,62 @@ const ID_ELSEWHERE: Case[] = [
 // Before CASES: those end by deleting the records these ones name.
 const ALL = [...ID_ELSEWHERE, ...CASES];
 
+/** Every route without an id in its path. The ones that can't be read answer 405. */
+const LISTS = Object.keys(routes).map(routeName).filter((r) => !r.includes("[") && !r.startsWith("admin/") && r !== "pulse/summary-pdf"); // only a PDF, made from what "pulse" answers
+/** PDFs as the page they are made from, so they can be searched; and the site, where one has to be named. */
+const ASKED_WITH: Record<string, Record<string, string>> = {
+  "account/evidence-pack": { format: "html" },
+  "portfolio-report": { format: "html" },
+  "threats/report/index": { format: "json" },
+  "security-profile": { targetUrl: `https://${HOST}` },
+  "trust-documents/index": { targetUrl: `https://${HOST}` },
+};
+/** Answer both accounts alike here, and why. A route that wants an id is in ID_ELSEWHERE instead. */
+const SAME_FOR_BOTH: Record<string, string> = {
+  "account/aws-role-credential": "Off without a key to seal the credentials with.",
+  "account/branding-logo": "The logo is in the file store, and there is none here.",
+  "account/m365-callback": "Microsoft's answer to a sign-in, not a list.",
+  "account/push": "Off without the keys for it.",
+  "account/sessions": "Sign-ins are Supabase's own table; sessionsAndTeamTwoStep.db.test.ts reads it.",
+  "account/tenant-domains": "Read from Microsoft, which isn't set up here.",
+  "account/ticket-integration": "Ann has no tracker: one would change what her ticket cases answer.",
+  "account/trial": "Trials are switched off.",
+  "account/workspace-callback": "Google's answer to a sign-in, not a list.",
+  "account/workspace-connect": "Off without our Google app.",
+  "agent/history": "Only daily counts; deviceHistory.db.test.ts has two accounts.",
+  "client-ip": "The caller's own address.",
+  health: "Says whether the service is up.",
+  "stripe/open-plans": "Which plans are on sale.",
+  "testing/index": "Testers only.",
+  "threats/listed": "Needs the public list of exploited flaws, which isn't loaded here.",
+  "trust-download": "The link we emailed is the permission.",
+};
+
+/** What any team member may read of the account (docs/API.md). Everything else shows a read-only one nothing of it. */
+const MEMBER_SEES = [
+  "GET asset-register/index",
+  "GET awareness/index", // campaign totals, never who did what
+  "GET findings/assign",
+  "GET findings/board",
+  "GET findings/comments",
+  "GET findings/files",
+  "GET findings/index",
+  "GET pulse",
+  "GET threats/coverage",
+  "GET threats/exposures/[id]/index",
+  "GET threats/exposures/index",
+  "GET threats/exposures/options",
+  "GET threats/report/schedules",
+  "GET threats/software/index",
+  "POST threats/exposures/bulk", // repeats the ids it was sent, each refused
+];
+const READ_ONLY_SEES: Record<string, string[]> = {
+  auditor: [...MEMBER_SEES, "GET account/activity", "GET account/audit-export"],
+  member: MEMBER_SEES,
+};
+/** Cases that act on the caller's own account or membership, so they say nothing about Ann's. */
+const THEIR_OWN = new Set(["PUT findings/assign", "DELETE team/members"]);
+
 it("has a case for every customer route with an id in its path", () => {
   const known = new Set([...CASES.map((k) => k.route), ...Object.keys(PUBLIC)]);
   const found = Object.keys(routes).map(routeName).filter((r) => r.includes("[") && !r.startsWith("admin/"));
@@ -365,6 +423,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
   let db: TestDb;
   let api: Postgrest;
   const ids: Ids = {};
+  const keys: Record<string, ReturnType<typeof mintApiKey>> = { [ANN]: mintApiKey(), [BOB]: mintApiKey() };
 
   /** Inserts a row, filling any required column that isn't given. */
   async function seed(table: string, row: Record<string, unknown>): Promise<string> {
@@ -382,16 +441,19 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     return rows[0].id;
   }
 
-  /** Every row in the database except the logs a refused request may add to. */
+  /** A fingerprint of every table except the logs a refused request may add to. */
   async function snapshot(): Promise<Map<string, string>> {
     const { rows } = await db.pool.query("select tablename as t from pg_tables where schemaname = 'public' and tablename not in ('audit_logs', 'email_events') order by 1");
-    const out = new Map<string, string>();
-    for (const { t } of rows) out.set(t, JSON.stringify((await db.pool.query(`select to_jsonb(x) as r from public.${t} x order by 1`)).rows));
-    return out;
+    const each = rows.map(({ t }) => `select '${t}' as t, md5(coalesce(string_agg(r, ',' order by r), '')) as sum from (select to_jsonb(x)::text as r from public.${t} x) y`);
+    const { rows: sums } = await db.pool.query(each.join(" union all "));
+    return new Map(sums.map((r) => [r.t, r.sum]));
   }
 
-  async function call(k: Case, user: string) {
-    const { req, res } = createMocks({ method: k.method as "GET", query: k.query(ids), body: (k.body?.(ids) ?? {}) as Record<string, unknown>, headers: { authorization: `Bearer ${user}` } });
+  /** Anything of Ann's in an answer. The trend route repeats the host it was asked about. */
+  const anns = (text: string) => [HOST, ANN, "ann@example.test", "Ann's", ...Object.values(ids)].filter((mark) => text.replace(`"host":"${HOST}"`, "").includes(mark));
+
+  async function call(k: Case, user: string, token = user) {
+    const { req, res } = createMocks({ method: k.method as "GET", query: k.query(ids), body: (k.body?.(ids) ?? {}) as Record<string, unknown>, headers: { authorization: `Bearer ${token}` } });
     await (await routes[`../../src/pages/api/${k.route}.ts`]()).default(req as never, res as never);
     const raw = res._isEndCalled() ? res._getData() : "";
     return { status: res._getStatusCode(), text: Buffer.isBuffer(raw) ? raw.toString("latin1") : typeof raw === "string" ? raw : JSON.stringify(raw) };
@@ -402,7 +464,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     api = await startPostgrest(db, PORT);
     const client = api.client as SupabaseClient;
     client.auth.getUser = (async (token: string) =>
-      [ANN, BOB].includes(token) ? { data: { user: { id: token, email: "x@example.test", factors: [] } }, error: null } : { data: { user: null }, error: { message: "bad token" } }) as never;
+      [ANN, BOB, CARL].includes(token) ? { data: { user: { id: token, email: "x@example.test", factors: [] } }, error: null } : { data: { user: null }, error: { message: "bad token" } }) as never;
     state.client = client;
     await vi.waitFor(async () => {
       const { error } = await client.from("scans").select("id").limit(1);
@@ -475,6 +537,8 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     ids.delivery = await seed("webhook_deliveries", { owner, webhook_id: ids.webhook, event_id: "evt_annsdelivery", event_type: "scan.completed", status: "dead", payload: { host: HOST } });
     ids.key = await seed("api_keys", { owner, name: HOST });
     ids.check = await seed("custom_nuclei_templates", { owner, template_id: "anns-check", severity: "low" });
+    for (const owner of [ANN, BOB]) await seed("api_keys", { owner, name: "assistant", key_hash: keys[owner].key_hash, scopes: API_SCOPES.filter((s) => s.endsWith(":read")) });
+    await seed("finding_lifecycle", { owner, target_host: HOST, check_id: FINDING.checkId, severity: "high", title: `Expired certificate on ${HOST}`, first_seen_at: at(-3), last_seen_at: at(-1), resolved_at: null, last_scan_id: ids.scan, source: "base" });
     ids.scanSchedule = await seed("scheduled_reports", { owner, kind: "scan", frequency: "weekly", recipients: ["ann@example.test"] });
     ids.threatSchedule = await seed("scheduled_reports", { owner, kind: "threat_watch", frequency: "weekly", threat_view_id: ids.view, sections: "[\"summary\"]", recipients: ["ann@example.test"] });
     ids.portfolioSchedule = await seed("scheduled_reports", { owner, kind: "threat_portfolio", frequency: "weekly", recipients: ["ann@example.test"] });
@@ -506,8 +570,6 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
   // The assistant endpoint takes API keys only, and its tools take a site or a
   // finding_id. First, because the cases below end by deleting Ann's records.
   describe("the assistant endpoint (/api/mcp)", () => {
-    const keys: Record<string, ReturnType<typeof mintApiKey>> = { [ANN]: mintApiKey(), [BOB]: mintApiKey() };
-
     async function ask(user: string, name: string, args: Record<string, unknown> = {}) {
       const body = Readable.from([Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }))]);
       const { req, res } = createMocks({ method: "POST", headers: { authorization: `Bearer ${keys[user].plaintext}`, "content-type": "application/json", "mcp-protocol-version": "2025-11-25" } });
@@ -516,11 +578,6 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
       const { result } = res._getJSONData();
       return { isError: result.isError as boolean, text: result.content[0].text as string };
     }
-
-    beforeAll(async () => {
-      for (const owner of [ANN, BOB]) await seed("api_keys", { owner, name: "assistant", key_hash: keys[owner].key_hash, scopes: API_SCOPES.filter((s) => s.endsWith(":read")) });
-      await seed("finding_lifecycle", { owner: ANN, target_host: HOST, check_id: FINDING.checkId, severity: "high", title: `Expired certificate on ${HOST}`, first_seen_at: at(-3), last_seen_at: at(-1), resolved_at: null, last_scan_id: ids.scan, source: "base" });
-    });
 
     // Each call also counts itself and notes the key's last use, without waiting.
     // Landing late, those would look like changes made by the other account below.
@@ -555,6 +612,49 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     });
   });
 
+  // Asked for with no id at all, so there is no ownership check to refuse: the
+  // answer itself has to leave Ann's data out. Before the cases that delete it.
+  describe("a list asked for without an id", () => {
+    const get = (route: string, user: string) => call(ask(route, () => ASKED_WITH[route] ?? {}), user, route.startsWith("v1/") ? keys[user].plaintext : user);
+
+    beforeAll(async () => {
+      const owner = ANN;
+      await db.pool.query("update subscriptions set brand_name = $1, notify_score_threshold = 61 where owner = $2", [HOST, ANN]);
+      await seed("finding_triage", { owner, target_host: HOST, check_id: "dns.spf", state: "accepted_risk", reason: "Being replaced", created_by: ANN });
+      await seed("dmarc_reports", { owner, domain: HOST });
+      await seed("dmarc_ingest_tokens", { owner, token: `dmarc_${HOST}` });
+      await seed("uptime_monitors", { owner, target_url: `https://${HOST}`, provider: "uptimerobot" });
+      await seed("uptime_integrations", { owner, provider: "uptimerobot" });
+      await seed("chat_alert_failures", { owner, channel: "slack" });
+      await db.pool.query("update users set terms_version = 'older' where id = $1", [ANN]);
+      const { rows: [threat] } = await db.pool.query("select id from threats where slug = $1", [SLUG]);
+      await seed("threat_owner_summaries", { owner, threat_id: threat.id, exposed: 1 });
+      await seed("threat_exposure_events", { owner, exposure_id: ids.exposure, kind: "opened", to_value: "exposed" });
+      await seed("threat_exposure_events", { owner, exposure_id: ids.exposure, kind: "verified", to_value: "fixed" });
+      await seed("ce_self_assessment", { owner, answer: "yes", note: HOST });
+      await seed("m365_tenants", { owner, tenant_id: ids.target });
+      // Not from just now: the activity feed for tools leaves out the last minute.
+      await seed("audit_logs", { owner, actor: ANN, created_at: at(-1), action: "site_alert.sent", metadata: { title: HOST, channels: ["email"] } });
+      await seed("audit_logs", { owner, actor: ANN, created_at: at(-1), action: "threat_alert.sent", metadata: { threat: SLUG, route: "urgent", channels: ["email"] } });
+    });
+    // Downloads and last-used times are written without waiting for them.
+    afterAll(() => api.settled());
+
+    it.each(LISTS)("%s", async (route) => {
+      const ann = await get(route, ANN);
+      const bob = await get(route, BOB);
+      expect(anns(bob.text), bob.text.slice(0, 300)).toEqual([]);
+      if (ann.status === 405) return; // nothing to read here
+      expect(ann.text.startsWith("%PDF"), "A PDF can't be searched: ask for it another way in ASKED_WITH").toBe(false);
+      // The owner has to see something the other account doesn't, or the line above proves nothing.
+      const answer = (r: { status: number; text: string }) => `${r.status} ${r.text.replace(/\d{4}-\d\d-\d\dT[\d:.]+(?:Z|\+00:00)/g, "")}`;
+      const differs = answer(ann) !== answer(bob);
+      if (!differs && [400, 404].includes(ann.status) && ID_ELSEWHERE.some((k) => k.route === route)) return; // wants an id, and has a case with one
+      if (route in SAME_FOR_BOTH) return expect(differs, "Shows the owner something now: take it off SAME_FOR_BOTH").toBe(false);
+      expect(differs, `Both got: ${answer(ann).slice(0, 300)}`).toBe(true);
+    });
+  });
+
   const bobs = new Map<Case, string>();
   const name = (k: Case) => `${k.method} ${k.route}`;
 
@@ -580,6 +680,34 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     it("changed nothing", async () => {
       const after = await snapshot();
       expect([...after].filter(([t, rows]) => rows !== before.get(t)).map(([t]) => t)).toEqual([]);
+    });
+  });
+
+  // Auditors and members may read some of the account, and change none of it.
+  describe.each(["auditor", "member"])("a team member who may only read (%s)", (role) => {
+    const sees = new Set<string>();
+    let before: Map<string, string>;
+    beforeAll(async () => {
+      await db.pool.query("update team_members set role = $1 where user_id = $2", [role, CARL]);
+      before = await snapshot();
+    });
+    afterAll(async () => {
+      await db.pool.query("update team_members set role = 'developer' where user_id = $1", [CARL]);
+    });
+
+    it.each(ALL.filter((k) => !THEIR_OWN.has(name(k))).map((k) => [name(k), k] as const))("%s", async (_n, k) => {
+      const { status, text } = await call(k, CARL);
+      if (anns(text).length > 0) sees.add(name(k));
+      // "changed nothing" below decides the ones that answer 200 either way.
+      if (k.method !== "GET" && !k.silent && !k.listing) expect([400, 401, 403, 404, 409], `${status} ${text.slice(0, 200)}`).toContain(status);
+    });
+
+    it("changed nothing, and saw only what the role may", async () => {
+      const after = await snapshot();
+      expect([...after].filter(([t, sum]) => sum !== before.get(t)).map(([t]) => t)).toEqual([]);
+      const { rows } = await db.pool.query("select role from team_members where user_id = $1", [CARL]);
+      expect(rows, "still on the team, or the refusals prove nothing").toEqual([{ role }]);
+      expect([...sees].sort()).toEqual([...READ_ONLY_SEES[role]].sort());
     });
   });
 

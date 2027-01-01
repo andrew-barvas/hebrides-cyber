@@ -269,6 +269,7 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
       update: (p: Row) => ((op = "update"), (patch = structuredClone(p)), b),
       delete: () => ((op = "delete"), b),
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), b),
+      match: (want: Row) => (filters.push((r) => Object.entries(want).every(([c, v]) => r[c] === v)), b),
       neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), b),
       like: (c: string, pattern: string) => {
         const re = new RegExp(`^${pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*").replace(/_/g, ".")}$`);

@@ -30,6 +30,7 @@ import { PauseTesting } from "@/components/engagements/PauseTesting";
 import { isTestable, pausesOn } from "@/lib/engagementPauseRules";
 import { ScopeRequests } from "@/components/engagements/ScopeRequests";
 import { SpeedLimit } from "@/components/engagements/SpeedLimit";
+import { TestTickets } from "@/components/engagements/TestTickets";
 import { TakeSystemOut } from "@/components/engagements/TakeSystemOut";
 import EngagementFollowUpSection from "./EngagementFollowUpSection";
 import EngagementHandlingSection from "./EngagementHandlingSection";
@@ -223,6 +224,17 @@ export default function EngagementStatusPage() {
             </div>
           </CardHeader>
           <FixDates key={String(reportPublished)} engagementId={engagement.id} accessToken={accessToken} />
+        </Card>
+      )}
+      {accessToken && (
+        <Card className="mt-6">
+          <CardHeader>
+            <div>
+              <CardTitle as="h2">Tickets</CardTitle>
+              <CardDescription>Send each confirmed finding to your developers&apos; own tracker, and follow it until a retest.</CardDescription>
+            </div>
+          </CardHeader>
+          <TestTickets key={String(reportPublished)} engagementId={engagement.id} accessToken={accessToken} />
         </Card>
       )}
       {accessToken && (
