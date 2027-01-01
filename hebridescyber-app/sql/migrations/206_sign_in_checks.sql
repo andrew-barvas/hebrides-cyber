@@ -1,4 +1,4 @@
--- Migration 198: which browser each sign-in came from, so its owner can be told
+-- Migration 206: which browser each sign-in came from, so its owner can be told
 -- about one we don't recognise (src/lib/signInChecks.ts).
 --
 -- One row a sign-in. browser_hash is a hash of the person and a random value our

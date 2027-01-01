@@ -161,7 +161,7 @@ async function main() {
     console.log(`[retention] removed ${signIns.deleted} sign-in(s) older than ${SIGN_IN_DAYS} days.`);
   }
 
-  // Which browser each sign-in came from (migration 198).
+  // Which browser each sign-in came from (migration 206).
   const signInChecks = await deleteOldSignInChecks(supabaseAdmin);
   if (signInChecks.error) {
     console.error("[retention] sign_in_checks cleanup failed:", signInChecks.error);

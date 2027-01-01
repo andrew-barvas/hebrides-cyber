@@ -182,7 +182,7 @@ required) · **key-or-session** (either credential) · **admin**
 | `account/activity.ts`, `account/audit-export.ts` | session only | — | n/a — the account's own activity log, for its owner and its team's admins and auditors |
 | `account/push.ts` | session only | any paid plan to turn a device on; max 10 | ✅ server: `planGate(…, "basic")`; 503 without our keys. Lists, tests and turns off the caller's own devices only (migration 175). Used by `/dashboard/alerts` |
 | `notices.ts` | session only | — | n/a — lists and marks as read the caller's own notices (migration 188), only for accounts they can still see |
-| `account/sign-in-check.ts` | session only | 60 an hour | n/a — says which browser the caller's own sign-in is in, and emails its owner when it is a new one (migration 198). Never says which it was. A sign-in that skips it is found by the hourly sweep in `enqueue-scheduled-scans.ts` |
+| `account/sign-in-check.ts` | session only | 60 an hour | n/a — says which browser the caller's own sign-in is in, and emails its owner when it is a new one (migration 206). Never says which it was. A sign-in that skips it is found by the hourly sweep in `enqueue-scheduled-scans.ts` |
 | `account/sessions.ts` | session only | — | n/a — lists and ends the caller's own sign-ins (migration 146). A sign-in stops after 30 days (migration 156) |
 | `account/two-factor.ts` | session only | — | n/a — records a change to the caller's own two-factor sign-in, checked against Supabase |
 | `account/site-alert-history.ts` | session | — | n/a — reads the caller's `site_alert.*` audit entries |

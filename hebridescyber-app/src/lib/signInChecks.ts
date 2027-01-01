@@ -1,5 +1,5 @@
 // Tells someone when their account is signed in to from a browser we don't
-// recognise (migration 198). Our site keeps a random value in each browser
+// recognise (migration 206). Our site keeps a random value in each browser
 // (browserMark.ts) and sends it once a sign-in. A sign-in that never sends one,
 // because it was made without opening our site, is found by the hourly sweep.
 //
@@ -71,7 +71,7 @@ export async function sweepSignIns(db: SupabaseClient, siteUrl = SITE): Promise<
   const { data, error } = await db.rpc("unchecked_sign_ins");
   if (error) {
     // PGRST202: no such function, which is how rpc() reports a migration not yet applied.
-    if (isMissingSchemaError(error) || error.code === "PGRST202") return out; // before migration 198
+    if (isMissingSchemaError(error) || error.code === "PGRST202") return out; // before migration 206
     throw new Error(`Could not look for new sign-ins: ${error.message}`);
   }
   for (const s of (data ?? []) as Array<{ session_id: string; user_id: string; signed_in: string; user_agent: string | null; stopped: boolean }>) {

@@ -1,5 +1,5 @@
 // POST /api/account/sign-in-check { browser }: says which browser this sign-in
-// is in, and emails its owner when it's one we don't recognise (migration 198).
+// is in, and emails its owner when it's one we don't recognise (migration 206).
 // The answer never says which it was: whoever is signed in might not be them.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
@@ -33,7 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(429).json({ error: "Too many checks. Try again later." });
   }
 
-  // Before migration 198 there's nowhere to keep it. 503 makes the browser ask again.
+  // Before migration 206 there's nowhere to keep it. 503 makes the browser ask again.
   const ready = await supabaseAdmin.from("sign_in_checks").select("session_id").eq("session_id", session).limit(1);
   if (ready.error) {
     if (isMissingSchemaError(ready.error)) return res.status(503).json({ error: "Not available yet." });

@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Migration 198 on a real Postgres: only the server reads it, and which sign-ins the sweep is given.
+// Migration 206 on a real Postgres: only the server reads it, and which sign-ins the sweep is given.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { asActor, attempt, createTestDb, DB_TESTS_ENABLED, readMigration, type TestDb } from "./harness";
 
@@ -14,7 +14,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("which browser a sign-in came from (real Post
 
   beforeAll(async () => {
     db = await createTestDb();
-    await q(readMigration("198_sign_in_checks.sql")); // again
+    await q(readMigration("206_sign_in_checks.sql")); // again
     await q("insert into auth.users (id, email) values ($1, 'ann@signins.test'), ($2, 'bob@signins.test')", [ANN, BOB]);
     await signIn(S(1), ANN, "3 days"); // before we knew any of Ann's browsers
     await q("insert into sign_in_checks (session_id, user_id, seen_at) values ($1, $2, now() - interval '2 days')", [S(2), ANN]);
