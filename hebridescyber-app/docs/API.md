@@ -32,6 +32,18 @@ Keys can't create or revoke other keys. That's deliberate: a leaked CI secret
 should not be able to mint permanent replacements that survive revoking the
 original. Key management requires a logged-in session.
 
+### End dates
+
+A key can stop working by itself after 30, 90, 180 or 365 days, chosen when it
+is made or later: **Dashboard → Integrations → API keys → End date**. A key
+with no end date works until it is revoked, which includes every key made
+before end dates existed.
+
+We email the account owner 14 days before a key ends and again when it has.
+From then on it gets the same `401` as an invalid key. A key that has ended
+can't be turned back on, so to replace one without a gap, make the new key
+first, move your tools to it, then revoke the old one.
+
 ### IP allowlists
 
 Each key can be restricted to a list of addresses and CIDR ranges, IPv4 or
