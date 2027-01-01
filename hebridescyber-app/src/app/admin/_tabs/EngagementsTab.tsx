@@ -30,6 +30,7 @@ import EngagementProgressPanel from "./EngagementProgressPanel";
 import EngagementReportPanel from "./EngagementReportPanel";
 import EngagementRequestsPanel from "./EngagementRequestsPanel";
 import EngagementRetestPanel from "./EngagementRetestPanel";
+import EngagementWatchPanel from "./EngagementWatchPanel";
 import EngagementTesterAccessPanel from "./EngagementTesterAccessPanel";
 import EngagementTotalsBar from "./EngagementTotalsBar";
 import RecheckPlanPanel from "./RecheckPlanPanel";
@@ -498,6 +499,8 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
       </Section>
 
       <EngagementRetestPanel engagementId={id} token={token} />
+
+      <EngagementWatchPanel engagementId={id} token={token} />
 
       <RepeatEngagementPanel token={token} engagement={e} onBooked={onRepeated} />
     </Card>
