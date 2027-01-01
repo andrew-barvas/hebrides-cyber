@@ -312,6 +312,7 @@ const ID_ELSEWHERE: Case[] = [
   send("webhooks/deliveries", "POST", (i) => ({ id: i.delivery }), { refusals: [409] }),
   // Its address answers nothing, so the owner hears that the test failed.
   send("webhooks/test", "POST", (i) => ({ id: i.webhook }), { owner: 502, silent: true }),
+  send("webhooks/secret", "POST", (i) => ({ id: i.webhook, step: "prepare" })),
   send("webhooks", "PATCH", (i) => ({ id: i.webhook, events: ["scan.completed", "threat.exposure.opened"] })),
   send("keys", "PATCH", (i) => ({ id: i.key, scopes: ["scans:read"] })),
   send("keys", "PATCH", (i) => ({ id: i.key, allowed_cidrs: ["203.0.113.0/24"] })),
@@ -321,6 +322,7 @@ const ID_ELSEWHERE: Case[] = [
   send("threats/report/schedules", "PATCH", (i) => ({ id: i.threatSchedule, enabled: false })),
   send("threats/portfolio/schedules", "PATCH", (i) => ({ id: i.portfolioSchedule, enabled: false })),
   send("awareness/rules", "PATCH", (i) => ({ id: i.rule, trigger: "clicked", course_id: "spotting-phishing", required: false, due_days: 9, reminder_days: [3] })),
+  send("team/access-review", "POST", () => ({ people: [{ user_id: CARL, role: "developer" }] })),
   send("team/members", "PATCH", (i) => ({ team_id: i.team, user_id: CARL, role: "auditor" })),
   send("team/members", "POST", (i) => ({ team_id: i.team, email: "new@example.test" })),
   send("team/invites/index", "DELETE", (i) => ({ team_id: i.team, id: i.invite })),
