@@ -82,6 +82,22 @@ export const httpFetchText: FetchText = async (url, { accept, headers, maxBytes,
   }
 };
 
+const TRIES = 3;
+const RETRY_PAUSE_MS = 5_000;
+/** A missing page or one that is too big won't change in a few seconds; a timeout, a dropped connection, a busy or broken server might. */
+const mayPass = (error: string) => !/^larger than |^HTTP 4(?!08|29)/.test(error);
+
+/** The same download, tried three times before it counts as a failure, so one bad moment doesn't leave a feed unread until the next run. */
+export function withRetries(fetchText: FetchText, pause: Pause = sleep): FetchText {
+  return async (url, opts) => {
+    for (let i = 1; ; i++) {
+      const out = await fetchText(url, opts);
+      if (out.ok || i === TRIES || !mayPass(out.error)) return out;
+      await pause(RETRY_PAUSE_MS * i);
+    }
+  };
+}
+
 function parseJson(body: string): unknown {
   try {
     return JSON.parse(body) as unknown;
@@ -174,7 +190,6 @@ export async function readNcsc(fetchText: FetchText, now: Date): Promise<FeedRea
 
 /** NVD asks for six seconds between requests. */
 export const NVD_PAUSE_MS = 6_000;
-const NVD_TRIES = 3;
 const NVD_MAX_PAGES = 5;
 export type Pause = (ms: number) => Promise<void>;
 const sleep: Pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -185,7 +200,7 @@ export async function readNvd(fetchText: FetchText, now: Date, opts: { apiKey?: 
   const pause = opts.pause ?? sleep;
   const get = async (url: string): Promise<FetchResult> => {
     let last: FetchResult = { ok: false, error: "not tried" };
-    for (let i = 1; i <= NVD_TRIES; i++) {
+    for (let i = 1; i <= TRIES; i++) {
       last = await fetchText(url, { accept: "application/json", ...(opts.apiKey ? { headers: { apiKey: opts.apiKey } } : {}), ...LIMITS.nvd });
       await pause(NVD_PAUSE_MS * (last.ok ? 1 : i));
       if (last.ok) break;
@@ -424,7 +439,9 @@ export async function runAdvisoryIntake(
     return summary;
   }
 
-  const reads = await Promise.all([readMsrc(fetchText, now), readOracle(fetchText, now), readNvd(fetchText, now, { apiKey: input.nvdApiKey, pause: input.pause }), readNcsc(fetchText, now)]);
+  const patient = withRetries(fetchText, input.pause);
+  // readNvd has its own tries: NVD also wants a pause after each answer that worked.
+  const reads = await Promise.all([readMsrc(patient, now), readOracle(patient, now), readNvd(fetchText, now, { apiKey: input.nvdApiKey, pause: input.pause }), readNcsc(patient, now)]);
   const candidates: AdvisoryCandidate[] = [];
   for (const read of reads) {
     summary.candidates[read.feed] = read.candidates.length;
