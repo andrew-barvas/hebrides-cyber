@@ -65,7 +65,8 @@ export function testReminder(e: EngagementRow, stage: TestStage, f: TestFacts): 
     const end = e.window_end as string;
     return { event: stage, subject: stamp(end), detail: `The testing window closes on ${when(end)}. Nothing is tested after that. If something still needs testing, message us on your engagement page before then.`, team: `The testing window closes on ${when(end)}`, testers: `The testing window closes on ${when(end)}. Stop anything you are running by then.` };
   }
-  const unsigned = `${f.unsigned} of the ${count(f.systems, "system")} in scope still ${f.unsigned === 1 ? "needs" : "need"} you to authorise testing`;
+  const which = f.unsigned < f.systems ? `${f.unsigned} of the ${f.systems} systems` : f.systems === 1 ? "The system" : `All ${f.systems} systems`;
+  const unsigned = `${which} in scope still ${f.unsigned === 1 ? "needs" : "need"} you to authorise testing`;
   if (stage === "authorise_systems") {
     if (f.unsigned === 0) return null;
     return { event: stage, subject: `${stamp(start)} ${stamp(e.window_end as string)}`, detail: `Testing is planned to start on ${when(start)}, and you can sign for it now. ${unsigned}. It can't start until you have.` };

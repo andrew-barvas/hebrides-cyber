@@ -54,6 +54,10 @@ describe("what it says", () => {
     expect(r.testers).toBeUndefined();
   });
 
+  it("says all of them when none is signed", () => {
+    expect(testReminder(E, "authorise_systems", { systems: 3, unsigned: 3, todo: 0 })!.detail).toContain("All 3 systems in scope still need you");
+  });
+
   it("gives the time in the UK, summer and winter", () => {
     expect(testReminder({ ...E, window_start: "2027-07-01T08:00:00Z" }, "starting_soon", FACTS)!.detail).toContain("1 Jul 2027, 09:00");
   });
@@ -131,7 +135,7 @@ describe("the daily run", () => {
     expect(await run()).toEqual({ tests: 1, sent: 0, errors: [] });
     expect(mails("owner@example.test")).toHaveLength(1);
     expect(mails("owner@example.test")[0].subject).toBe("Engagement ENG-1: testing starts soon");
-    expect(mails("owner@example.test")[0].html).toContain("1 of the 1 system in scope");
+    expect(mails("owner@example.test")[0].html).toContain("The system in scope still needs you to authorise testing.");
     expect(mails("team@example.test")).toHaveLength(1);
     expect(mails("tester@example.test")).toHaveLength(0);
     expect(JSON.stringify(m.email.mock.calls)).not.toContain(ITEM.host);
