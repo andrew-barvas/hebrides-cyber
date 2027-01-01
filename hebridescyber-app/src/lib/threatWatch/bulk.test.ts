@@ -10,6 +10,7 @@ import { memoryDb, type MemoryDb } from "./testDb";
 
 // The tracker and its API are faked only where a test asks; otherwise the real ones run.
 const fake = vi.hoisted(() => ({ tracker: null as null | ((...a: unknown[]) => unknown), create: null as null | ((...a: unknown[]) => unknown) }));
+vi.mock("../email", async (orig) => ({ ...(await orig<typeof import("../email")>()), sendEmail: vi.fn(async () => ({ ok: true })) }));
 vi.mock("./threatTickets", async (orig) => {
   const real = await orig<typeof import("./threatTickets")>();
   return {
@@ -119,6 +120,24 @@ describe("100 rows", () => {
     expect(await run({ action: "tag_remove", ids: all, tag: TAG })).toMatchObject({ changed: 100 });
     expect(audits("asset.untagged")).toHaveLength(100);
     expect(db.rows("asset_tags")).toHaveLength(0);
+  });
+});
+
+describe("telling the person it's assigned to", () => {
+  it("is one message for all of them, and none for what they already had or gave themselves", async () => {
+    const { sendEmail } = await import("../email");
+    const mail = vi.mocked(sendEmail);
+    mail.mockClear();
+    await run({ action: "assign", ids: [id(0), id(1), id(2)], assignee: DEV }, { actorId: OWNER, role: "owner" });
+    expect(mail).toHaveBeenCalledTimes(1);
+    expect(mail.mock.calls[0][0]).toMatchObject({ to: `${DEV}@example.test`, subject: "3 threat exposures assigned to you" });
+    expect(mail.mock.calls[0][0].html).toContain(`/dashboard/threats/exposures?account=${OWNER}&amp;assignee=${DEV}`);
+    expect(db.rows("notices")).toMatchObject([{ person: DEV, owner: OWNER, kind: "assigned", title: "3 threat exposures assigned to you" }]);
+    await run({ action: "assign", ids: [id(0), id(1)], assignee: DEV }, { actorId: OWNER, role: "owner" });
+    await run({ action: "assign", ids: [id(5)], assignee: DEV });
+    await run({ action: "assign", ids: [id(0)], assignee: null });
+    expect(mail).toHaveBeenCalledTimes(1);
+    expect(db.rows("notices")).toHaveLength(1);
   });
 });
 

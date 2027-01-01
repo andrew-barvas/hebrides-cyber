@@ -14,6 +14,7 @@ import { canTagAssets, findTag, setAssetTag } from "../assetRegister/tags";
 import { logAuditEvent } from "../audit";
 import { triggerOnDemandWorkflow, triggerPortToolsWorkflow } from "../onDemandScanTrigger";
 import { registerAssets, type ThreatAsset } from "./registerAssets";
+import { tellAssignee } from "./assignedNotice";
 import { updateExposure } from "./exposureUpdate";
 import { requestRecheck, type RecheckDeps } from "./recheck";
 import { RISK_REASON_MAX, RISK_REASON_MIN, requestNotAffected, requestRiskAcceptance } from "./riskAcceptance";
@@ -114,6 +115,7 @@ export async function runBulk(
       },
       (id) => id
     );
+    if (action.assignee) await tellAssignee(supabase, { ownerId, actorId, assigneeId: action.assignee, count: results.filter((r) => r.ok && r.changed).length });
   } else if (action.action === "request_risk") {
     results = await pooled(
       action.ids,

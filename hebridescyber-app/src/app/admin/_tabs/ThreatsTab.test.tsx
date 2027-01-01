@@ -52,6 +52,14 @@ beforeEach(() => {
 });
 
 describe("ThreatsTab", () => {
+  it("shows when each source was last read, and a failed try before it is late", async () => {
+    const line = (key: string, stale: boolean, lastError: string | null) => ({ key, stale, lastError, message: `${key} ran.` });
+    apiFetch.mockImplementation(async () => ({ enabled: true, switches: [], switchesReadable: true, threats, factsNote: null, engine: line("engine", false, null), sources: [line("exploited", false, "timed out"), line("vendors", true, "HTTP 503")] }));
+    render(<ThreatsTab token="t" />);
+    expect(await screen.findByText("exploited ran. The last try failed: timed out")).not.toHaveAttribute("role");
+    expect(screen.getByRole("alert")).toHaveTextContent("vendors ran. The last try failed: HTTP 503");
+  });
+
   it("shows each threat's sources, score and whether it is exploited", async () => {
     render(<ThreatsTab token="t" />);
     const iis = (await screen.findByText("IIS flaw")).closest("button")!;
