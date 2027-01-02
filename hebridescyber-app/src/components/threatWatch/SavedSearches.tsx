@@ -1,15 +1,16 @@
 "use client";
-// "Email me new ones" on /threats: saves the current search, and lists and
-// stops the ones already saved (/api/threat-searches). Emails link here, at
+// "Email me new ones" on /threats: saves the current search, and lists, stops
+// and chooses where to send the ones already saved (/api/threat-searches). Emails link here, at
 // #saved-searches, so someone signed out can still get to the off switch.
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import FollowByEmail from "@/components/threatWatch/FollowByEmail";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabaseClient";
-import { describeSearch, savedQuery, type SavedSearch } from "@/lib/threatWatch/threatSearchText";
+import { describeSearch, DESTINATION_NAMES, savedQuery, SEARCH_DESTINATIONS, type SavedSearch, type SearchChannels, type SearchDestination } from "@/lib/threatWatch/threatSearchText";
 import { filterToQuery, type VulnFilter } from "@/lib/threatWatch/vulnFilter";
 import { cn } from "@/lib/utils";
+import { SELECT_CLASS } from "./api";
 
 const LINK = "text-atlantic underline-offset-2 hover:underline dark:text-neon";
 const ANCHOR = "#saved-searches";
@@ -21,6 +22,7 @@ const token = async () => (await supabase.auth.getSession()).data.session?.acces
 export default function SavedSearches({ filter }: { filter: VulnFilter }) {
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [searches, setSearches] = useState<SavedSearch[]>([]);
+  const [channels, setChannels] = useState<SearchChannels | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
@@ -46,8 +48,10 @@ export default function SavedSearches({ filter }: { filter: VulnFilter }) {
     void token().then(async (t) => {
       if (!current) return;
       setSignedIn(t !== null);
-      const got = t && (await call<{ searches: SavedSearch[] }>(""));
-      if (current && got) setSearches(got.searches);
+      const got = t && (await call<{ searches: SavedSearch[]; channels: SearchChannels }>(""));
+      if (!current || !got) return;
+      setSearches(got.searches);
+      setChannels(got.channels);
     });
     return () => {
       current = false;
@@ -67,13 +71,23 @@ export default function SavedSearches({ filter }: { filter: VulnFilter }) {
     );
   }
 
+  async function send(s: SavedSearch, to: SearchDestination) {
+    setBusy(true);
+    const r = await call(`/${s.id}`, { method: "PATCH", body: JSON.stringify({ send_to: to }) });
+    setBusy(false);
+    if (!r) return;
+    setSearches((all) => all.map((x) => (x.id === s.id ? { ...x, send_to: to } : x)));
+    const what = `New threats for ${describeSearch(s.query)} now`;
+    setSaid(to === "email" ? `${what} come by email, once a day at most.` : `${what} go to ${to === "webhooks" ? "your webhooks" : DESTINATION_NAMES[to]}, after each update of the list.`);
+  }
+
   async function stop(s: SavedSearch) {
     setBusy(true);
     const r = await call(`/${s.id}`, { method: "DELETE" });
     setBusy(false);
     if (!r) return;
     setSearches((all) => all.filter((x) => x.id !== s.id));
-    setSaid(`Stopped emails for ${describeSearch(s.query)}.`);
+    setSaid(`Stopped updates for ${describeSearch(s.query)}.`);
   }
 
   if (signedIn === null) return null;
@@ -102,7 +116,7 @@ export default function SavedSearches({ filter }: { filter: VulnFilter }) {
       )}
       {searches.length > 0 && (
         <>
-          <p className="text-slatedark/80 dark:text-cybermuted">We email you when something new matches:</p>
+          <p className="text-slatedark/80 dark:text-cybermuted">We tell you when something new matches:</p>
           <ul>
             {searches.map((s) => (
               <li key={s.id} className="flex flex-wrap items-center gap-x-3">
@@ -110,12 +124,44 @@ export default function SavedSearches({ filter }: { filter: VulnFilter }) {
                 <a href={`/threats${s.query}`} className={cn("min-w-0 break-words", LINK)}>
                   {describeSearch(s.query)}
                 </a>
-                <Button variant="ghost" size="sm" onClick={() => stop(s)} disabled={busy} aria-label={`Stop emails for ${describeSearch(s.query)}`}>
-                  Stop emails
+                {channels?.pro && (
+                  <select aria-label={`Send ${describeSearch(s.query)} to`} value={s.send_to} disabled={busy} onChange={(e) => void send(s, e.target.value as SearchDestination)} className={SELECT_CLASS}>
+                    {SEARCH_DESTINATIONS.map((d) => (
+                      <option key={d} value={d} disabled={d !== "email" && !channels[d]}>
+                        {DESTINATION_NAMES[d]}
+                        {d !== "email" && !channels[d] && " (not connected)"}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <Button variant="ghost" size="sm" onClick={() => stop(s)} disabled={busy} aria-label={`Stop updates for ${describeSearch(s.query)}`}>
+                  Stop
                 </Button>
+                {channels && s.send_to !== "email" && !channels[s.send_to] && (
+                  <span className="w-full text-warning">{`${DESTINATION_NAMES[s.send_to]} ${s.send_to === "webhooks" ? "aren't" : "isn't"} ${channels.pro ? "connected" : "on your plan"}, so we email you instead.`}</span>
+                )}
               </li>
             ))}
           </ul>
+          {channels && (
+            <p className="text-slatedark/80 dark:text-cybermuted">
+              {channels.pro ? (
+                <>
+                  Send any of them to Slack, Teams or a webhook instead.{" "}
+                  <Link href="/dashboard/integrations" className={LINK}>
+                    Connect a channel
+                  </Link>
+                </>
+              ) : (
+                <>
+                  Get them in Slack, Teams or a webhook on the{" "}
+                  <Link href="/pricing" className={LINK}>
+                    Pro plan
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
         </>
       )}
       <p role="status">{said}</p>

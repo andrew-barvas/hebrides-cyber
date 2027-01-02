@@ -1,6 +1,6 @@
 // Searches of the public threat list that you want to be emailed about
 // (src/lib/threatWatch/threatSearches.ts). Any plan; a logged-in session only.
-//   GET                → { searches: [{ id, query }] }, your own
+//   GET                → { searches: [{ id, query, send_to }], channels }, your own, and what you can send them to
 //   POST { query }     → 201 { search, onlyClose }. `query` is the search part of a /threats address.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
@@ -8,6 +8,7 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { addSearch, listSearches, MAX_SEARCHES, type AddResult } from "@/lib/threatWatch/threatSearches";
+import { sendingChoices } from "@/lib/threatWatch/threatSearchChannels";
 import { parseBody } from "@/lib/validate";
 
 const ROUTE = "threat-searches";
@@ -30,7 +31,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     if (req.method === "GET") {
       res.setHeader("Cache-Control", "private, no-store");
-      return res.status(200).json({ searches: await listSearches(supabaseAdmin, caller.ownerId) });
+      return res.status(200).json({ searches: await listSearches(supabaseAdmin, caller.ownerId), channels: await sendingChoices(supabaseAdmin, caller.ownerId) });
     }
     const body = parseBody(bodySchema, req.body, res);
     if (!body) return;

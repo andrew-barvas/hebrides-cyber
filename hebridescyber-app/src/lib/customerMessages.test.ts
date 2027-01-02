@@ -38,6 +38,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/lib/uptimeAlerts.ts": ["site-down"],
   "src/lib/webhookHealth.ts": ["webhook-off"],
   "src/lib/weeklyFixEmail.ts": ["weekly-fix"],
+  "src/lib/fixDateReminders.ts": ["engagement"],
   "src/lib/engagementTickets.ts": ["engagement"],
   "src/pages/api/admin/engagement-requests.ts": ["engagement"],
   "src/pages/api/admin/engagement-retests.ts": ["engagement"],
