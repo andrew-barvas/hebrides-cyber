@@ -21,7 +21,30 @@ describe("runZapAjaxSpider", () => {
     expect(result).toEqual({ status: "not_configured" });
   });
 
-  it("completes a scan and returns discovered URLs", async () => {
+  it("starts the crawl with only the address, which is what keeps ZAP on that host", async () => {
+    process.env.ZAP_API_URL = "http://localhost:8090";
+    process.env.ZAP_API_KEY = "testkey";
+    // ZAP answers 500 to inScope unless a scope was set first, and we set none.
+    fetchMock.mockImplementation(async (url: string, init?: { body?: string }) => {
+      if (url.includes("/action/scan/")) {
+        const asked = new URLSearchParams(init?.body);
+        return asked.get("inScope") === "true" ? { ok: false, status: 500 } : { ok: true, json: async () => ({ Result: "OK" }) };
+      }
+      return { ok: true, json: async () => (url.includes("/view/status/") ? { status: "stopped" } : { fullResults: { inScope: [], outOfScope: [], errors: [] } }) };
+    });
+
+    expect(await runZapAjaxSpider("https://example.com")).toEqual({ status: "completed", urls: [] });
+    const sent = new URLSearchParams(fetchMock.mock.calls[0][1].body);
+    expect(Object.fromEntries(sent)).toEqual({ url: "https://example.com", apikey: "testkey" });
+  });
+
+  it("reports an error, not an empty crawl, when ZAP's results can't be read", async () => {
+    process.env.ZAP_API_URL = "http://localhost:8090";
+    fetchMock.mockImplementation(async (url: string) => ({ ok: true, json: async () => (url.includes("/view/status/") ? { status: "stopped" } : { Result: "OK" }) }));
+    expect((await runZapAjaxSpider("https://example.com")).status).toBe("error");
+  });
+
+  it("completes a scan and returns the site's own addresses, once each", async () => {
     process.env.ZAP_API_URL = "http://localhost:8090";
     process.env.ZAP_API_KEY = "testkey";
 
@@ -41,11 +64,17 @@ describe("runZapAjaxSpider", () => {
         ok: true,
         json: () =>
           Promise.resolve({
-            results: [
-              { url: "https://example.com/app" },
-              { url: "https://example.com/api/data" },
-              { url: "https://example.com/app" }, // duplicate
-            ],
+            // As ZAP 2.17.1 sends it. Scripts from other hosts count as in scope there.
+            fullResults: {
+              inScope: [
+                { statusReason: "OK", method: "GET", messageId: "1", url: "https://example.com/app", statusCode: "200" },
+                { statusReason: "OK", method: "GET", messageId: "3", url: "https://cdn.example.net/lib.js", statusCode: "200" },
+                { statusReason: "OK", method: "GET", messageId: "6", url: "https://example.com/api/data", statusCode: "200" },
+                { statusReason: "OK", method: "GET", messageId: "9", url: "https://example.com/app", statusCode: "200" },
+              ],
+              outOfScope: [{ statusReason: "Forbidden", method: "GET", messageId: "4", url: "https://other.example.net/", statusCode: "403" }],
+              errors: [],
+            },
           }),
       });
 
@@ -53,6 +82,13 @@ describe("runZapAjaxSpider", () => {
     expect(result.status).toBe("completed");
     if (result.status !== "completed") return;
     expect(result.urls).toEqual(["https://example.com/app", "https://example.com/api/data"]);
+  });
+
+  it("keeps at most 500 addresses", async () => {
+    process.env.ZAP_API_URL = "http://localhost:8090";
+    const inScope = Array.from({ length: 600 }, (_, i) => ({ url: `https://example.com/p/${i}` }));
+    fetchMock.mockImplementation(async (url: string) => ({ ok: true, json: async () => (url.includes("/view/status/") ? { status: "stopped" } : { fullResults: { inScope } }) }));
+    expect(await runZapAjaxSpider("https://example.com")).toMatchObject({ status: "completed", urls: { length: 500 } });
   });
 
   it("polls until status is stopped", async () => {
@@ -63,7 +99,7 @@ describe("runZapAjaxSpider", () => {
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ scan: "1" }) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ status: "running" }) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ status: "stopped" }) })
-      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ results: [] }) });
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ fullResults: { inScope: [], outOfScope: [], errors: [] } }) });
 
     const resultPromise = runZapAjaxSpider("https://example.com");
 

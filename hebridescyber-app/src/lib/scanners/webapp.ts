@@ -1100,7 +1100,7 @@ export async function checkWebApp(targetUrl: string, cms: CmsFlags): Promise<Web
 
 /** The part of WebAppResult that collectTechInventory() reads. */
 export type WebVersions =
-  | { status: "checked"; jsLibraries: JsLibraryFinding[]; drupal: { version: string | null } | null; joomla: { version: string | null } | null }
+  | { status: "checked"; jsLibraries: JsLibraryFinding[]; drupal: { version: string | null } | null; joomla: { version: string | null } | null; /** As WebAppResult's: the libraries it couldn't decide on. */ incompleteChecks?: string[] }
   | { status: "error"; note: string };
 
 /**
@@ -1111,12 +1111,13 @@ export type WebVersions =
 export async function readWebVersions(targetUrl: string, cms: string | null): Promise<WebVersions> {
   try {
     const origin = new URL(targetUrl).origin;
+    const unread: Unread = new Set();
     const [jsLibraries, drupal, joomla] = await Promise.all([
-      readJsLibraries(targetUrl),
+      readJsLibraries(targetUrl, unread),
       cms === "drupal" ? readDrupalVersion(origin) : null,
       cms === "joomla" ? readJoomlaVersion(origin) : null,
     ]);
-    return { status: "checked", jsLibraries, drupal: cms === "drupal" ? { version: drupal } : null, joomla: cms === "joomla" ? { version: joomla } : null };
+    return { status: "checked", jsLibraries, drupal: cms === "drupal" ? { version: drupal } : null, joomla: cms === "joomla" ? { version: joomla } : null, ...(unread.size ? { incompleteChecks: [...unread] } : {}) };
   } catch (err) {
     return { status: "error", note: `Could not read the site's versions: ${(err as Error).message}` };
   }

@@ -547,10 +547,10 @@ export function threatReportHtml(data: ThreatReportData, opts: { accountLabel: s
     if (!data.trends) parts.push(`<p class="note">${e(data.truncated ? "Trends need the view's whole history: narrow the view to see them." : COULDNT_CHECK)}</p>`);
     else
       parts.push(
-        `<p class="muted">From each exposure's history. A fix counts when a check confirmed it.</p>`,
+        `<p class="muted">From each exposure's history. A fix counts when a check confirmed it. Settled another way: no longer seen, or not affected. An accepted risk stays open.</p>`,
         table(
-          ["Month", "Confirmed fixes", "Within deadline", "Typical time to fix", "Open and exposed at month end"],
-          data.trends.map((t) => [`${t.month}${t.partial ? " (so far)" : ""}`, String(t.fixed), t.percentInTime === null ? "-" : `${t.percentInTime}%`, fixTimeText(t.medianTimeToFixMs), String(t.openExposedAtEnd)])
+          ["Month", "Opened", "Confirmed fixes", "Settled another way", "Within deadline", "Typical time to fix", "Open and exposed at month end"],
+          data.trends.map((t) => [`${t.month}${t.partial ? " (so far)" : ""}`, String(t.opened), String(t.fixed), String(t.settledOther), t.percentInTime === null ? "-" : `${t.percentInTime}%`, fixTimeText(t.medianTimeToFixMs), String(t.openExposedAtEnd)])
         )
       );
   }

@@ -78,6 +78,8 @@ export type TransitionInput =
       patchDisproved?: boolean;
       /** The evidence hash differs from the row's: what reopens a "not affected" statement. */
       evidenceChanged?: boolean;
+      /** Possibly exposed because an affected version was seen, not because the version is hidden. */
+      affectedVersion?: boolean;
     }
   | { type: "set_status"; to: "open" | "in_progress" | "patched_unverified"; actor: string }
   | { type: "request_risk"; actor: string; kind?: ApprovalKind }
@@ -124,7 +126,8 @@ export function transitionExposure(current: ExposureStatus | null, input: Transi
       if (verdict === "error") return stay(current);
       const affected = verdict === "exposed" || verdict === "possibly_exposed";
       if (current === null) return affected ? move(null, "open", "opened") : stay(null);
-      if (current === "verified_fixed") return verdict === "exposed" ? move(current, "open", "reopened") : stay(current);
+      // A hidden version doesn't undo a confirmed fix; an affected one that's back does, even when we can't be sure of it.
+      if (current === "verified_fixed") return verdict === "exposed" || (verdict === "possibly_exposed" && input.affectedVersion) ? move(current, "open", "reopened") : stay(current);
       if (current === "no_longer_seen") return affected ? move(current, "open", "reopened") : stay(current);
       // A statement covers the evidence it was made on. New evidence of Exposed reopens it.
       if (current === "not_affected") return verdict === "exposed" && input.evidenceChanged ? move(current, "open", "reopened") : stay(current);

@@ -9,6 +9,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiScope, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { SLUG_RE, threatsApiGate, threatsApiOpen, UUID_RE } from "@/lib/threatWatch/apiV1";
+import { tellAssignee } from "@/lib/threatWatch/assignedNotice";
 import { exposureUpdateSchema, updateExposure } from "@/lib/threatWatch/exposureUpdate";
 import { parseBody } from "@/lib/validate";
 
@@ -41,5 +42,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (result.status === 500) return respondInternalError(res, ROUTE, { message: result.error });
     return res.status(result.status).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
   }
+  if (result.assignedTo) await tellAssignee(supabaseAdmin, { ownerId: caller.ownerId, actorId: caller.ownerId, assigneeId: result.assignedTo, count: 1 });
   return res.status(200).json({ exposure: result.exposure });
 }

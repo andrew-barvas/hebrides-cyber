@@ -106,11 +106,13 @@ describe("/api/admin/threats", () => {
     const stale = json(await call(indexHandler, "GET"));
     expect(stale.engine).toMatchObject({ stale: true, lastSuccessAt: lastRun, lastError: "job x: boom" });
     expect(stale.engine.message).toMatch(/13 hours ago \(limit 12\)/);
+    // Each source on its own too, so one that stops doesn't hide behind the engine.
+    expect(stale.sources.map((s: { key: string; stale: boolean; lastError: string }) => [s.key, s.stale, s.lastError])).toEqual([["exploited", true, "job x: boom"], ["vendors", true, "job x: boom"]]);
 
     state.respond = (c) => (c.table === "threat_watch_runs" ? { error: { message: "missing", code: "42P01" } } : { data: [] });
     expect(json(await call(indexHandler, "GET")).engine).toBeNull();
     state.respond = (c) => (c.table === "threat_watch_runs" ? { error: { message: "boom" } } : { data: [] });
-    expect(json(await call(indexHandler, "GET")).engine).toBeNull();
+    expect(json(await call(indexHandler, "GET"))).toMatchObject({ engine: null, sources: null });
   });
 
   it("lists threats with the switches", async () => {

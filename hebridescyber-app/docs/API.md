@@ -880,19 +880,23 @@ session only**, for the account's owner.
 | Query | Values |
 |---|---|
 | `view` | `todo` (default), or `waiting`: fixed, not checked yet |
-| `product` | `scan`, `threat`, `test` |
+| `product` | `scan`, `threat`, `test`, `software`, `lookalike` |
 | `assignee` | `me`, `unassigned`, or a person's id |
 | `page` | from 1 |
 
 Answers `{ items, counts, matching, page, pages, people, me, complete, couldNotCheck }`.
 `couldNotCheck` names any part that couldn't be read (`scan`, `threat`, `test`,
-`people`, `tickets`): that part is missing, not empty.
+`software`, `lookalike`, `people`, `tickets`): that part is missing, not empty.
 
 - `PATCH /api/work/test-finding` `{ id, assignee?, dueOn?, status? }` changes a
   penetration-test finding. `status` is `open`, `in_progress` or `fixed`; only a
   retest can confirm a fix.
 - `POST /api/work/ticket` `{ id }` opens a ticket for one in your tracker, or
   answers with the one it already has.
+- `PATCH /api/work/other` `{ kind, subject, assignee?, dueOn?, status? }` changes a
+  software part or a lookalike domain. `kind` is the item's `product` and `subject`
+  its `id`. Only a software part takes `status`.
+- `POST /api/work/other-ticket` `{ kind, subject }` opens a ticket for one.
 
 Scan findings and threats are changed through their own routes, below.
 
@@ -1811,7 +1815,9 @@ the internal report across clients is under "Every client together" below.
   after it falls due. If its view is deleted it waits until someone chooses
   another. Audited as `threat_report.scheduled` and `threat_report.sent`.
 - `GET /api/threats/trends` returns `{ trends }`, the last six months: `month`,
-  `partial` (the current month), `fixed` (confirmed fixes only), `fixedInTime`,
+  `partial` (the current month), `opened` (one that comes back counts again),
+  `fixed` (confirmed fixes only), `settledOther` (no longer seen or not
+  affected; an accepted risk stays open), `fixedInTime`,
   `percentInTime` (`null` with no fixes), `medianTimeToFixMs` and
   `openExposedAtEnd`. A history that can't be read is `500`, never zeros.
 
