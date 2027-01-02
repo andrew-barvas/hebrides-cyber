@@ -1,4 +1,4 @@
--- Migration 216: Slack and Microsoft Teams alerts a channel didn't accept, kept
+-- Migration 217: Slack and Microsoft Teams alerts a channel didn't accept, kept
 -- until it does or for 3 days (src/lib/chatWaiting.ts).
 --
 --   chat_waiting   one row per message. Two about the same thing (`topic`, such

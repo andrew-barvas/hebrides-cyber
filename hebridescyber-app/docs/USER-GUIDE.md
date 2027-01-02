@@ -157,6 +157,15 @@ answers for you, because other devices may not have the agent. If a device
 contradicts a "Yes", that answer stops counting as met until you fix it or
 change it. A device that has gone quiet counts as not known.
 
+The questions follow the rules in force since April 2026. Four answers would
+fail the whole assessment by themselves: multi-factor authentication (MFA) for
+everyone, MFA for administrators, and updates within 14 days for operating
+systems and for applications. The page names any of them that isn't a "Yes".
+List your **cloud services** too, because none can be left out of the
+assessment: one that offers MFA without it turned on counts against your MFA
+answers. If you already hold a certificate, add the date it runs out and we
+email you 60 days before, 14 days before, and if it runs out.
+
 ### 3.3 Reporting and output
 
 - **Scored report** (0–100, weighted by finding severity) with a plain-
