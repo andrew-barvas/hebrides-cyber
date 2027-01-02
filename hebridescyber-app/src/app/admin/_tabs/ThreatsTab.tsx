@@ -22,6 +22,7 @@ import { EMPTY_FORM, draftFromForm, formFromDraft, type EditorForm } from "@/lib
 import { advisoryUrl } from "@/lib/threatWatch/advisoryText";
 
 type Switch = { name: string; label: string; help: string; disabled: boolean };
+type RunLine = { stale: boolean; message: string; lastError: string | null };
 type ListResponse = {
   enabled: boolean;
   switches: Switch[];
@@ -30,7 +31,9 @@ type ListResponse = {
   /** Why the vendor scores are missing, when they couldn't be read. */
   factsNote?: string | null;
   /** The exposure engine's last run (null before migration 093). */
-  engine?: { stale: boolean; message: string; lastError: string | null } | null;
+  engine?: RunLine | null;
+  /** Each list we download, the same way. `lastError` is from the last try, so it can be there before the list is late. */
+  sources?: Array<RunLine & { key: string }> | null;
 };
 type Detail = { threat: ThreatRow; draft: ThreatDraft; cves: ThreatCveRow[]; versions: VersionRow[]; problems: string[]; safeCheckAllowlist: string[]; facts: AdvisoryFactRow[]; factsNote: string | null };
 
@@ -228,6 +231,12 @@ export default function ThreatsTab({ token }: { token: string }) {
             {list.engine.stale && list.engine.lastError ? ` Last error: ${list.engine.lastError}` : ""}
           </p>
         )}
+        {list?.sources?.map((s) => (
+          <p key={s.key} role={s.stale ? "alert" : undefined} className={`mt-2 text-xs ${s.stale ? "text-danger" : s.lastError ? "text-warning" : "text-cybermuted"}`}>
+            {s.message}
+            {s.lastError ? ` The last try failed: ${s.lastError}` : ""}
+          </p>
+        ))}
       </div>
 
       {err && (

@@ -51,8 +51,8 @@ describe("runDeadlineReminders", () => {
     const mail = d.sendEmail.mock.calls[0][0];
     expect(mail).toMatchObject({ to: ["o1@example.test"], subject: "Fix deadline coming up: 1 asset" });
     expect(mail.html).toContain("Big one on www.example.test: fix it by 26 December 2026.");
-    expect(mail.html).toContain("https://site.test/dashboard/threats/big-one");
-    expect(db.rows("notices")).toMatchObject([{ person: "o1", kind: "threat-deadline", path: "/dashboard/threats/big-one" }]);
+    expect(mail.html).toContain("https://site.test/dashboard/threats/big-one?account=o1");
+    expect(db.rows("notices")).toMatchObject([{ person: "o1", kind: "threat-deadline", path: "/dashboard/threats/big-one?account=o1" }]);
     expect(await run(db, d, new Date(at(1)))).toMatchObject({ due: 0, messagesSent: 0 });
     expect(await run(db, d, new Date(at(2.5)))).toMatchObject({ messagesSent: 1 });
     expect(await run(db, d, new Date(at(3)))).toMatchObject({ messagesSent: 0 });
@@ -78,7 +78,7 @@ describe("runDeadlineReminders", () => {
     expect(mail.html).toContain("Other &lt;b&gt; on shop.example.test: was due by 23 December 2026");
     expect(mail.html.indexOf("was due by")).toBeLessThan(mail.html.indexOf("fix it by"));
     expect(mail.html).toContain("accepted until 27 December 2026");
-    expect(mail.html).toContain("/dashboard/threats/exposures");
+    expect(mail.html).toContain("/dashboard/threats/exposures?account=o1");
   });
 
   it("follows the account's channels, and doesn't save up what it wasn't sent", async () => {

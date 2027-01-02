@@ -78,6 +78,9 @@ describe("Microsoft", () => {
     // The 1999 "Mariner Release Notes" document was revised recently but isn't a month in the window.
     expect(msrcDocumentIds({ value: [{ ID: "1999-Sep", CurrentReleaseDate: "2026-12-13T00:00:00Z" }] }, NOW)).toEqual([]);
     expect(msrcDocumentIds({ error: "throttled" }, NOW)).toBeNull();
+    // A list with nothing in it we know is a changed format, not a quiet month.
+    expect(msrcDocumentIds({ value: [] }, NOW)).toBeNull();
+    expect(msrcDocumentIds({ value: [{ Id: "2026-Dec", Released: "2026-12-13T00:00:00Z" }] }, NOW)).toBeNull();
   });
 
   it("drafts exploited, critical-and-reachable and high-and-likely CVEs from the December document", () => {
@@ -120,6 +123,8 @@ describe("Microsoft", () => {
 
   it("reports a document it can't read as a problem, not as nothing new", () => {
     expect(parseMsrcDocument({ message: "Service unavailable" }, NOW).problem).toMatch(/not a CVRF document/);
+    const renamed = parseMsrcDocument({ Vulnerability: [{ Cve: "CVE-2026-1111", Revisions: [{ Date: "2026-12-13T00:00:00Z" }] }] }, NOW);
+    expect(renamed).toEqual({ candidates: [], problem: expect.stringMatching(/format we don't recognise/) });
   });
 
   it("applies the rule in order", () => {
@@ -228,8 +233,12 @@ describe("NCSC", () => {
     expect(parseNcscRss(rss, NOW)).toEqual({ candidates: [], skipped: [expect.stringMatching(/links off www.ncsc.gov.uk/)] });
   });
 
-  it("can't be read when it isn't RSS", () => {
+  it("can't be read when it isn't RSS, or holds nothing we can date", () => {
     expect(parseNcscRss("<html>Service unavailable</html>", NOW)).toBeNull();
+    for (const inside of ["", "<item><title>Alert: exploitation</title><link>https://www.ncsc.gov.uk/news/x</link><date>9 December</date></item>"]) {
+      expect(parseNcscRss(`<rss><channel><title>News</title>${inside}</channel></rss>`, NOW)).toBeNull();
+      expect(parseOracleRss(`<rss><channel><title>News</title>${inside}</channel></rss>`, NOW)).toBeNull();
+    }
   });
 });
 

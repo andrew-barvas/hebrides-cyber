@@ -9,8 +9,8 @@
 // Requires GOOGLE_SAFE_BROWSING_API_KEY (see .env.example for how to obtain
 // one — Google Cloud Console, enable "Safe Browsing API", create a
 // restricted API key). Degrades to a "not_configured" stub when unset, the
-// same pattern checkZap() in ./index.ts and the GITHUB_PAT-gated checks in
-// ./dependencyManifest.ts use for an optional credential.
+// same pattern the GITHUB_PAT-gated checks in ./dependencyManifest.ts use for
+// an optional credential.
 //
 // API reference: https://developers.google.com/safe-browsing/v4/lookup-api
 

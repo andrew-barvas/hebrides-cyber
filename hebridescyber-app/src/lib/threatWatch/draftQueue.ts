@@ -30,9 +30,9 @@ export async function loadDraftQueue(supabase: SupabaseClient, now: Date = new D
     .sort((a, b) => a.daysLeft - b.daysLeft || a.slug.localeCompare(b.slug));
 }
 
-/** Pure: the daily email, or null when nothing is due today or late. */
+/** Pure: the daily email, or null when nothing is due, late or being exploited. */
 export function draftQueueEmail(queue: QueuedDraft[], adminUrl: string): { subject: string; html: string } | null {
-  const due = queue.filter((d) => d.daysLeft <= 0);
+  const due = queue.filter((d) => d.daysLeft <= 0 || d.exploited);
   if (due.length === 0) return null;
   const late = due.filter((d) => d.daysLeft < 0).length;
   const drafts = `${due.length} Threat Watch draft${due.length === 1 ? "" : "s"} to review`;

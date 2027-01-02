@@ -67,6 +67,19 @@ const show = async (initialQuery = "", account?: string) => {
   return userEvent.setup();
 };
 
+it("keeps the filters someone chose when their sign-in is renewed", async () => {
+  views = { status: 200, body: { views: [saved({ isDefault: true })] } };
+  const { rerender } = render(<ExposureExplorer token="tok" initialQuery="" />);
+  await screen.findByText("s1.example");
+  await userEvent.setup().selectOptions(screen.getByLabelText("Sort by"), "asset");
+  await waitFor(() => expect(asked().at(-1)!.get("sort")).toBe("asset"));
+  rerender(<ExposureExplorer token="tok-2" initialQuery="" />);
+  await waitFor(() => expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes("/views") && c[1].headers.Authorization === "Bearer tok-2")).toHaveLength(1));
+  await waitFor(() => expect(asked().length).toBeGreaterThan(2));
+  expect(asked().at(-1)!.get("sort")).toBe("asset");
+  expect(window.location.search).toContain("sort=asset");
+});
+
 describe("specFromQuery", () => {
   it("reads a link, and says when it can't rather than dropping a filter", () => {
     expect(specFromQuery("")).toBeNull();
