@@ -318,6 +318,8 @@ const ID_ELSEWHERE: Case[] = [
   send("threats/exposures/bulk", "POST", (i) => ({ action: "tag_add", ids: [i.exposure], tag: i.tag2 })),
   send("threats/exposures/bulk", "POST", (i) => ({ action: "request_risk", ids: [i.exposure], reason: "Being replaced next month", until: at(20) }), { silent: true }),
   send("work/test-finding", "PATCH", (i) => ({ id: i.reportItem, status: "in_progress" })),
+  // Given to nobody here, so it isn't even the owner's. Who may see one is tested in given.test.ts.
+  send("work/given", "PATCH", (i) => ({ id: i.reportItem, status: "fixed" }), { owner: 404 }),
   send("work/ticket", "POST", (i) => ({ id: i.reportItem }), { owner: 409 }),
   send("work/other", "PATCH", (i) => ({ kind: "software", subject: partOf(i.softwareList), status: "in_progress" })),
   send("work/other-ticket", "POST", (i) => ({ kind: "software", subject: partOf(i.softwareList) }), { owner: 409 }),

@@ -33,6 +33,7 @@ service-role key. Isolation is tested on real Postgres in
 | `207_finding_tickets.sql` | Dec 2026 | Tickets that follow a test finding: the customer's choice in `engagements.auto_tickets`, and on `engagement_finding_work` who is making the ticket, when the tracker last refused it, when it was last seen open, when it was closed and which retest result was added. Service role only |
 | `213_rule_out_findings.sql` | Jan 2027 | Ruling out a test finding: the status `ruled_out` on `engagement_findings`, with why, our note, who suggested, decided and agreed, and the worst severity it has ever had (a trigger). `engagement_reports.scanner_results`: what became of every scanner result, saved when the report is published. Service role only |
 | `215_engagement_quotes.sql` | Jan 2027 | New `engagement_quotes`: each price sent for a requested test, and the customer's answer. One can wait for an answer at a time, and an accepted one must say who accepted it and when. Service role only |
+| `216_share_test_finding.sql` | Jan 2027 | `engagement_finding_work.details_shared_with`: the colleague the owner lets see how to fix a test finding, while it is also theirs to fix. Service role only |
 
 ## Device agent tables (migration 086, P1-5)
 

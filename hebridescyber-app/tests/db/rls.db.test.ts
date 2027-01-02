@@ -535,6 +535,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         },
         async (eng) => {
           await expectServiceRoleOnly(["engagement_finding_work", "engagement_finding_returns", "engagement_reminders"]);
+          // A colleague can be let see one (216), and it isn't left pointing at nobody.
+          expect(await asActor(db, service, (c) => attempt(c, "update engagement_finding_work set details_shared_with = $1", [A]))).toMatchObject({ ok: true });
+          expect(await asActor(db, service, (c) => attempt(c, "update engagement_finding_work set details_shared_with = gen_random_uuid()", []))).toMatchObject({ ok: false, code: "23503" });
           // Reminded of each date once, and of nothing but a date.
           expect(await asActor(db, service, (c) => attempt(c, REMINDED, [eng, A, "fix:2027-01-19"]))).toMatchObject({ ok: false, code: "23505" });
           expect(await asActor(db, service, (c) => attempt(c, REMINDED, [eng, A, "a.example"]))).toMatchObject({ ok: false, code: "23514" });
