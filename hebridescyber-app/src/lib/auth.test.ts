@@ -38,7 +38,7 @@ vi.mock("./supabaseClient", () => ({
   },
 }));
 
-import { endOldSignIn, getSession, getUser, getMfaAssuranceLevel, signInWithMagicLink, requestPasswordReset, updatePassword } from "./auth";
+import { endIdleSignIn, endOldSignIn, signOut, getSession, getUser, getMfaAssuranceLevel, signInWithMagicLink, requestPasswordReset, updatePassword } from "./auth";
 
 describe("a sign-in that has run its 30 days", () => {
   const session = (days: number) => {
@@ -66,6 +66,38 @@ describe("a sign-in that has run its 30 days", () => {
     getSessionMock.mockResolvedValue({ data: { session: null }, error: null });
     expect(await endOldSignIn()).toBe(false);
     expect(signOutMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("a browser left unused for longer than the person chose", () => {
+  const HOUR = 3_600_000;
+  const signedIn = (hoursAgo: number) => ({ data: { session: { access_token: `h.${btoa(JSON.stringify({ amr: [{ method: "otp", timestamp: (Date.now() - hoursAgo * HOUR) / 1000 }] }))}.s` } }, error: null });
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("hc-idle-sign-out", "60");
+    localStorage.setItem("hc-last-used", String(Date.now() - 2 * HOUR));
+    getSessionMock.mockReset().mockResolvedValue(signedIn(5));
+    signOutMock.mockReset().mockResolvedValue({ error: null });
+  });
+
+  it("is signed out on this device only, and the next sign-in starts afresh", async () => {
+    expect(await endIdleSignIn()).toBe(true);
+    expect(signOutMock).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
+    expect(await endIdleSignIn()).toBe(false);
+  });
+
+  it("is left alone when it is off, or they signed in since", async () => {
+    getSessionMock.mockResolvedValue(signedIn(1));
+    expect(await endIdleSignIn()).toBe(false);
+    getSessionMock.mockResolvedValue(signedIn(5));
+    localStorage.removeItem("hc-idle-sign-out");
+    expect(await endIdleSignIn()).toBe(false);
+    expect(signOutMock).not.toHaveBeenCalled();
+  });
+
+  it("forgets the last use when someone signs out themselves", async () => {
+    await signOut();
+    expect(localStorage.getItem("hc-last-used")).toBeNull();
   });
 });
 
