@@ -4,7 +4,7 @@
 // (finding_lifecycle). It sends no traffic and starts no scan.
 //
 // Something a person wrote by hand has no scan check of its own. Our team can name
-// the scanner's check for the same weakness (migration 209), and from then on it is
+// the scanner's check for the same weakness (migration 213), and from then on it is
 // watched the same way.
 //
 // Back means the scanner first saw it after the retest. One the scanner never
