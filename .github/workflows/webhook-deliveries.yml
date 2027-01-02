@@ -13,10 +13,11 @@ name: Webhook deliveries
 # Also sends new activity log entries to the monitoring systems customers have
 # connected (src/lib/siemActivity.ts), sends again what one of those systems
 # didn't accept before, and emails the owner of one that has failed for an hour
-# (src/lib/siemWaiting.ts).
+# (src/lib/siemWaiting.ts). Before those, the pages PagerDuty or Opsgenie didn't
+# accept, and an email to the owner (src/lib/oncallWaiting.ts).
 #
 # Requires:
-#   CREDENTIALS_ENC_KEY                           - opens the header that signs in to those systems
+#   CREDENTIALS_ENC_KEY                           - opens the header or key that signs in to those systems
 #   RESEND_API_KEY                                - the email about a failing connection
 #   vars.THREAT_WATCH_ENABLED                     - "true" to run at all
 #   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY      - direct Supabase access

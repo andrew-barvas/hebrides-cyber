@@ -121,7 +121,7 @@ const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2 } as const;
 export async function loadThreatCandidates(admin: SupabaseClient, engagement: { id: string; owner: string }): Promise<Loaded<ThreatCandidate[]>> {
   const [scope, findings] = await Promise.all([
     readAllRows<{ id: string; host: string; taken_out_at?: string | null }>(() => admin.from("engagement_scope_hosts").select("id, host, taken_out_at").eq("engagement_id", engagement.id).eq("included", true).is("removed_at", null)),
-    readAllRows<{ id: string; host: string; cve_ids: string[] | null }>(() => admin.from("engagement_findings").select("id, host, cve_ids").eq("engagement_id", engagement.id).in("status", ["draft", "confirmed"])),
+    readAllRows<{ id: string; host: string; cve_ids: string[] | null }>(() => admin.from("engagement_findings").select("id, host, cve_ids").eq("engagement_id", engagement.id).in("status", ["draft", "confirmed", "ruled_out"])),
   ]);
   if (!scope.ok) return { ok: false, error: scope.error };
   if (!findings.ok) return { ok: false, error: findings.error };

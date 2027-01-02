@@ -340,7 +340,7 @@ resource "azurerm_container_app_job" "scan_worker" {
     # ZAP, pinned by digest (the same one scheduled-scans.yml runs). It shares
     # the replica's localhost with the worker, so it binds 127.0.0.1 only; the
     # worker's entrypoint shuts it down when the loop ends, which is what lets
-    # the execution complete.
+    # the execution complete. -silent keeps it on the image's own add-ons.
     container {
       name    = "zap"
       image   = "ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c"
@@ -348,7 +348,7 @@ resource "azurerm_container_app_job" "scan_worker" {
       memory  = "3Gi"
       command = ["/bin/sh", "-c"]
       args = [
-        "exec zap.sh -daemon -host 127.0.0.1 -port 8090 -config api.key=\"$ZAP_API_KEY\" -config api.addrs.addr.name=127.0.0.1",
+        "exec zap.sh -daemon -silent -host 127.0.0.1 -port 8090 -config api.key=\"$ZAP_API_KEY\" -config api.addrs.addr.name=127.0.0.1",
       ]
 
       env {
