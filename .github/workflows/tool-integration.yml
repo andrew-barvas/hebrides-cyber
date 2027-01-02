@@ -238,13 +238,15 @@ jobs:
           # random per-run API key. --network host so the container's loopback
           # reaches the test app bound to 127.0.0.1:8099. ZAP_API_URL and
           # ZAP_API_KEY are exported for the test step via $GITHUB_ENV.
+          # -silent keeps it on the image's own add-ons, as in production; the
+          # next step checks that.
           ZAP_KEY="$(openssl rand -hex 24)"
           echo "::add-mask::$ZAP_KEY"
           echo "ZAP_API_KEY=$ZAP_KEY" >> "$GITHUB_ENV"
           echo "ZAP_API_URL=http://localhost:8090" >> "$GITHUB_ENV"
           docker run -d --name zap --network host \
             ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
-            zap.sh -daemon -host 0.0.0.0 -port 8090 \
+            zap.sh -daemon -silent -host 0.0.0.0 -port 8090 \
             -config api.key="$ZAP_KEY" \
             -config api.addrs.addr.name=.* \
             -config api.addrs.addr.regex=true
@@ -255,6 +257,25 @@ jobs:
             echo "Waiting for ZAP ($i/48)..."; sleep 5
           done
           echo "::error::ZAP did not become ready in time"; exit 1
+
+      - name: Check ZAP runs only the add-ons in the pinned image
+        run: |
+          docker logs zap > /tmp/zap.log 2>&1
+          if ! grep -F "No check-for-update - silent mode enabled" /tmp/zap.log; then
+            tail -40 /tmp/zap.log
+            echo "::error::ZAP did not report that its update check is off"; exit 1
+          fi
+          # Downloaded add-ons go under ZAP's home folder; the image's are in
+          # /zap/plugin. Hidden files are skipped: Java names a marker there after
+          # its user, which is "zap".
+          bundled="$(docker exec zap find /zap/plugin -name '*.zap' | wc -l)"
+          downloaded="$(docker exec zap find /home/zap -name '[!.]*.zap')"
+          echo "$bundled add-ons in the image"
+          test "$bundled" -gt 0
+          if [ -n "$downloaded" ]; then
+            echo "$downloaded"
+            echo "::error::ZAP downloaded add-ons that are not in the pinned image"; exit 1
+          fi
 
       - name: Real-binary integration tests (sqlmap, dalfox, nuclei, gospider, kiterunner, nmap, arjun, zap, testssl.sh)
         env:

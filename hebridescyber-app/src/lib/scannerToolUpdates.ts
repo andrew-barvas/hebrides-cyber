@@ -151,7 +151,7 @@ export function refreshSubset(subsetText: string, data: Record<string, unknown>)
 export const NOT_AUTOMATED: ReadonlyArray<{ tool: string; reason: string; pins?: readonly string[] }> = [
   { tool: "cmsmap", pins: ["CMSMAP_COMMIT"], reason: "pinned to a commit; upstream has no releases and its last commit was in 2021" },
   { tool: "wpscan", pins: ["RUBY_VERSION", "WPSCAN_VERSION"], reason: "gem pin that moves with the Ruby pin (RUBY_VERSION in docker/scan-tools.sh, the Dockerfile's ruby stage and setup-ruby in both workflows); bump them together by hand" },
-  { tool: "zaproxy", reason: "Docker image pinned by digest; bump by hand from the release notes" },
+  { tool: "zaproxy", reason: "Docker image pinned by digest, which also fixes its scan rules; bump by hand from the release notes" },
   { tool: "nmap, hydra", reason: "installed from the runner's signed apt repository, not pinned" },
 ];
 
