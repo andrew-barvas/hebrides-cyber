@@ -46,6 +46,7 @@ import { openScreenshot } from "@/lib/engagementScreenshots";
 import { execTool } from "@/lib/execTool";
 import { auditOffensiveGate, evaluateOffensiveGate } from "@/lib/offensiveGate";
 import { runOffensiveScan } from "@/lib/offensiveWatchdog";
+import { practiceTest } from "@/lib/practiceTest";
 import { STOP_LIMIT_MS } from "@/lib/toolHalt";
 
 // Nothing here may leave the machine.
@@ -451,6 +452,24 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       await call(CUSTOMER, "POST", "account/offensive-authorization", { body: { targetUrl: `https://${SECOND_HOST}`, acknowledge: true, expiresAt: at(2), engagementId: id }, expect: 409 });
       // Nor from outside the engagement.
       expect(await call(CUSTOMER, "POST", "account/offensive-authorization", { body: { targetUrl: `https://${SECOND_HOST}`, acknowledge: true, expiresAt: at(2) }, expect: 409 })).toMatchObject({ reason: "engagement_stopped" });
+    });
+  });
+
+  // Every column the owner's practice-test list reads, against real records (src/lib/practiceTest.ts).
+  describe("the practice-test record", () => {
+    const states = async () => Object.fromEntries((await practiceTest(client)).map((s) => [s.id, s.status]));
+
+    it("leaves a customer's tests out, and sees every step once the tests are our own", async () => {
+      expect(new Set(Object.values(await states()))).toEqual(new Set(["todo", "info"]));
+
+      await db.pool.query("update public.users set is_admin = true where id = $1", [CUSTOMER]);
+      const { id } = await row<{ id: string }>("select id from engagements where reference = 'ENG-REHEARSAL-2'");
+      // The two steps the rehearsal above doesn't take.
+      await db.pool.query("insert into engagement_scope_hosts (engagement_id, owner, host, included, added_by) values ($1, $2, 'left-out.rehearsal.test', false, $3)", [id, CUSTOMER, ANALYST]);
+      await db.pool.query("insert into audit_logs (action, resource_id, metadata) values ('engagement.restarted', $1, '{}')", [id]);
+      const { tool_stop, ...seen } = await states();
+      expect(tool_stop).toBe("info");
+      expect(Object.entries(seen).filter(([, status]) => status !== "done")).toEqual([]);
     });
   });
 });
