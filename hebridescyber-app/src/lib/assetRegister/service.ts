@@ -105,6 +105,8 @@ export async function listAssets(
   const kinds = (query.kind ? input.kinds.filter((k) => query.kind!.includes(k)) : input.kinds).filter((k) => !query.ownership || k === "web_host");
   if (kinds.length === 0) return { ok: true, value: { assets: [], nextCursor: null, summary: null, kinds: input.kinds } };
 
+  // Read beside the page, not after it: most pages have websites on them.
+  const reading = kinds.includes("web_host") ? loadLastTests(sb, ownerId) : null;
   const known = await loadKnownSites(sb, ownerId, now);
   if (!known.ok) return { ok: false, status: 500, error: "sites", cause: known.error };
 
@@ -152,10 +154,7 @@ export async function listAssets(
   const page = rows.slice(0, pageSize);
   const nextCursor = rows.length > pageSize ? cursorFor(query.sort, page[page.length - 1]) : null;
 
-  const [people, tests] = await Promise.all([
-    page.some((r) => r.responsible_user) ? loadTeamPeople(sb, ownerId) : [],
-    page.some((r) => r.kind === "web_host") ? loadLastTests(sb, ownerId) : null,
-  ]);
+  const [people, tests] = await Promise.all([page.some((r) => r.responsible_user) ? loadTeamPeople(sb, ownerId) : [], reading]);
   const testOf = (r: AssetListRow): ListedTest => {
     if (r.kind !== "web_host" || !tests) return null;
     if (!tests.ok) return "unread";
