@@ -12,11 +12,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { getSession } from "@/lib/auth";
+import { CloudServicesCard, RenewalCard } from "@/components/CeScopeCards";
 import { Alert } from "@/components/ui/alert";
 import { Card, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { assessCeReadiness } from "@/lib/cyberEssentialsReadiness";
+import { cloudNotes } from "@/lib/ceCloudServices";
+import type { CeProfile } from "@/lib/ceProfile";
 import { deviceLines, type DeviceCeEvidence } from "@/lib/deviceAgent/ceEvidence";
 import type { KitWatchEvidence } from "@/lib/kitWatch/patchEvidence";
 import type { ThreatFixInput } from "@/lib/threatWatch/fixEvidence";
@@ -60,6 +63,8 @@ export default function CeAssessment({ token }: { token: string | null }) {
   const [threatWatch, setThreatWatch] = useState<ThreatFixInput | null>(null);
   // What the account's devices report (Pro and up), shown beside each answer.
   const [devices, setDevices] = useState<DeviceCeEvidence | "unread" | null>(null);
+  // The cloud services and renewal date. Null leaves both out (before migration 216).
+  const [profile, setProfile] = useState<CeProfile | "unread" | null>(null);
   const [answers, setAnswers] = useState<Map<string, CeAnswer>>(new Map());
   const [loading, setLoading] = useState(true);
   const [available, setAvailable] = useState(true);
@@ -124,6 +129,34 @@ export default function CeAssessment({ token }: { token: string | null }) {
       setDevices("unread");
     }
   }, [token]);
+  // (f) Cloud services and renewal date. A failed read says so: it could be
+  // hiding a service that would fail the assessment.
+  const loadProfile = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetch("/api/account/ce-profile", { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) return setProfile("unread");
+      const body = (await res.json()) as Partial<CeProfile> & { available?: boolean };
+      setProfile(body.available && body.cloudServices ? { cloudServices: body.cloudServices, certificateExpiresOn: body.certificateExpiresOn ?? null } : null);
+    } catch {
+      setProfile("unread");
+    }
+  }, [token]);
+  const saveProfile = useCallback(
+    async (change: Partial<CeProfile>): Promise<string | null> => {
+      const failed = "Couldn't save that. Check your connection and try again.";
+      try {
+        const res = await fetch("/api/account/ce-profile", { method: "PUT", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(change) });
+        if (!res.ok) return failed;
+        setProfile((was) => (was && was !== "unread" ? { ...was, ...change } : was));
+        return null;
+      } catch {
+        return failed;
+      }
+    },
+    [token],
+  );
+  const onProfile = profile === "unread" ? null : profile;
   const onDevices = devices === "unread" ? null : devices;
   const scanReport = useMemo(() => (scanFindings ? assessCeReadiness(scanFindings, { kitWatch, threatWatch }) : null), [scanFindings, kitWatch, threatWatch]);
 
@@ -144,6 +177,7 @@ export default function CeAssessment({ token }: { token: string | null }) {
     void loadKitWatch();
     void loadThreatWatch();
     void loadDevices();
+    void loadProfile();
     Promise.all([loadScan(), loadAnswers()])
       .catch((err: Error) => {
         if (!cancelled) setLoadError(err.message);
@@ -154,9 +188,9 @@ export default function CeAssessment({ token }: { token: string | null }) {
     return () => {
       cancelled = true;
     };
-  }, [loadScan, loadAnswers, loadKitWatch, loadThreatWatch, loadDevices]);
+  }, [loadScan, loadAnswers, loadKitWatch, loadThreatWatch, loadDevices, loadProfile]);
 
-  const combined = useMemo(() => combineReadiness(scanReport, [...answers.values()], onDevices), [scanReport, answers, onDevices]);
+  const combined = useMemo(() => combineReadiness(scanReport, [...answers.values()], onDevices, onProfile?.cloudServices ?? null), [scanReport, answers, onDevices, onProfile]);
 
   const persist = useCallback(
     async (next: Map<string, CeAnswer>) => {
@@ -225,6 +259,23 @@ export default function CeAssessment({ token }: { token: string | null }) {
         </p>
       </Card>
 
+      {combined.automaticFails.length > 0 && (
+        <Alert variant="danger">
+          <p className="font-medium">{combined.automaticFails.length === 1 ? "This would fail the whole assessment by itself:" : "Each of these would fail the whole assessment by itself:"}</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">
+            {combined.automaticFails.map((prompt) => <li key={prompt}>{prompt}</li>)}
+          </ul>
+        </Alert>
+      )}
+
+      {profile === "unread" && <Alert variant="warning">We couldn&apos;t read your cloud services and renewal date, so they aren&apos;t counted below. Reload the page to try again.</Alert>}
+      {onProfile && (
+        <>
+          <CloudServicesCard profile={onProfile} save={saveProfile} />
+          <RenewalCard profile={onProfile} save={saveProfile} />
+        </>
+      )}
+
       {threatWatch === "unread" && <Alert variant="warning">We couldn&apos;t read your Threat Watch fixes, so they aren&apos;t counted below. Reload the page to try again.</Alert>}
       {devices === "unread" && <Alert variant="warning">We couldn&apos;t read your devices, so what they report isn&apos;t shown below. Reload the page to try again.</Alert>}
       {onDevices && (
@@ -254,6 +305,9 @@ export default function CeAssessment({ token }: { token: string | null }) {
                 <li key={q.key}>
                   <p className="text-sm text-cybertext">{q.prompt}</p>
                   <p className="mt-0.5 text-[11px] text-cybermuted">{q.help}</p>
+                  {q.failsAlone && <p className="mt-0.5 text-[11px] font-medium text-warning">Anything but &ldquo;Yes&rdquo; on this question fails the whole assessment, unless it doesn&apos;t apply to you.</p>}
+                  {q.cloudGap && <p className="mt-1 break-words text-xs text-danger">{q.cloudGap}.</p>}
+                  {cloudNotes(onProfile?.cloudServices, q.key).map((note) => <p key={note} className="mt-1 break-words text-xs text-cybermuted">{note}</p>)}
                   {onDevices &&
                     deviceLines(onDevices, q.key).map((line) => (
                       <p key={line.text} className="mt-1 break-words text-xs text-cybermuted">
@@ -298,7 +352,7 @@ export default function CeAssessment({ token }: { token: string | null }) {
 
       <p className="text-[10px] leading-relaxed text-cybermuted">
         This combines automated external scanning with your own answers to the questions a scan can&apos;t see. It is a readiness
-        aid, not a certification. Submit the formal self-assessment to your certification body at{" "}
+        aid, not a certification, and the questions are our own wording of the April 2026 requirements. Submit the formal self-assessment to your certification body at{" "}
         <a href="https://www.ncsc.gov.uk/cyberessentials/overview" target="_blank" rel="noopener noreferrer" className="text-neon/60 hover:text-neon">
           ncsc.gov.uk/cyberessentials
         </a>
