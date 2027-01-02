@@ -2,77 +2,136 @@
 // count of what arrives. toolSpeed.ts marks a program `measured` only on this
 // evidence: until then it is left out of any test that has a limit.
 //
-// A measured program that goes over fails here. The others only have their numbers
-// printed, so that one can be promoted from a CI run where it is installed.
-// Skipped unless RUN_TOOL_INTEGRATION=1.
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+// Each is started by its own wrapper, as a real run starts it, at every speed in
+// SPEEDS and five times over, and is stopped MEASURE_MS after its first request:
+// long enough to reach the later stages, which send differently from the first.
+// One second over the limit in one run is a fail.
+//
+// A measured program that goes over fails here. For the others, and for other
+// ways of asking (TRY), the numbers are only printed. tool-integration.yml's
+// `speed` job runs one program on each machine, with nothing beside it:
+// SPEED_TOOL names it. Skipped unless RUN_TOOL_INTEGRATION=1 and SPEED_TOOL is set.
+import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { execTool } from "@/lib/execTool";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { busiestSecond } from "@/lib/pace";
+import { installPacedFetch } from "@/lib/testPace";
+import { HaltController, runWithHalt } from "@/lib/toolHalt";
 import { PROGRAMS } from "@/lib/toolSpeed";
+import { runContentDiscovery } from "./contentDiscovery";
+import { runDalfox } from "./dalfox";
+import { runKatana } from "./katana";
+import { runNuclei } from "./nuclei";
+import { runSqlmap } from "./sqlmap";
+
+type Hold = (args: readonly string[], perSecond: number) => string[];
+const { chosen } = vi.hoisted(() => ({ chosen: { hold: null as null | ((args: readonly string[], perSecond: number) => string[]) } }));
+// What is being measured counts as measured while it is, or it would never start.
+vi.mock("@/lib/toolSpeed", async (original) => {
+  const real = await original<typeof import("@/lib/toolSpeed")>();
+  return {
+    ...real,
+    speedPlan: (file: string, args: readonly string[], perSecond: number) => {
+      const plan = real.speedPlan(file, args, perSecond);
+      return plan.run === "as_is" ? plan : { run: "alone" as const, args: chosen.hold!(args, perSecond) };
+    },
+  };
+});
+
+const SPEEDS = [1, 2, 5, 10, 20, 50];
+const TIMES = Number(process.env.SPEED_TIMES ?? 5);
+const MEASURE_MS = 25_000;
+/** nuclei reads thousands of templates before it sends anything. */
+const START_MS = 90_000;
+const TOOL = process.env.SPEED_TOOL ?? "";
+const APP = new URL(process.env.TEST_APP_URL ?? "http://127.0.0.1:8099");
+
+const RUN: Record<string, (site: string) => Promise<{ status: string }>> = {
+  dalfox: (site) => runDalfox(`${site}/search?q=hello`),
+  ffuf: (site) => runContentDiscovery(site),
+  katana: (site) => runKatana(`${site}/`),
+  nuclei: (site) => runNuclei(`${site}/`, []),
+  sqlmap: (site) => runSqlmap(`${site}/`),
+};
+
+/** Sets an option, whether or not it is there already. */
+function set(args: readonly string[], ...pairs: string[]): string[] {
+  const out = [...args];
+  for (let i = 0; i < pairs.length; i += 2) {
+    const at = out.indexOf(pairs[i]);
+    if (at < 0) out.push(pairs[i], pairs[i + 1]);
+    else out[at + 1] = pairs[i + 1];
+  }
+  return out;
+}
+/** Other ways to ask for a speed: one request at a time, with a wait between them a tenth longer than it needs. */
+const gap = (perSecond: number) => 1.1 / perSecond;
+const TRY: Record<string, Record<string, Hold>> = {
+  dalfox: { "one worker, delay": (a, n) => set(a, "--workers", "1", "--delay", String(Math.ceil(gap(n) * 1000))) },
+  ffuf: { "one thread, delay": (a, n) => set(a, "-t", "1", "-p", gap(n).toFixed(3)) },
+  katana: { "one at a time, half the rate": (a, n) => set(a, "-c", "1", "-p", "1", "-rl", String(Math.max(1, Math.floor(n / 2)))) },
+  nuclei: { "one at a time, one in each gap": (a, n) => set(a, "-c", "1", "-bs", "1", "-rl", "1", "-rld", `${Math.ceil(gap(n) * 1000)}ms`) },
+  sqlmap: { "delay a tenth longer": (a, n) => set(a, "--delay", gap(n).toFixed(3)) },
+};
 
 const heard: number[] = [];
+const PAGE = `<html><head><title>Practice</title></head><body><form action="/search"><input name="q"></form><a href="/item?id=1">item</a><a href="/search?q=a">search</a>${Array.from({ length: 60 }, (_, i) => `<a href="/p${i}?id=${i}">p</a>`).join("")}</body></html>`;
+// Counts, then hands on to the practice app, which has real holes to find.
 const server = createServer((req, res) => {
   heard.push(performance.now());
-  const url = new URL(req.url ?? "/", "http://x");
-  res.setHeader("content-type", "text/html");
-  // Something to try inputs on, and pages to follow. Encoded: only the count matters here.
-  res.end(`<html><body>${encodeURIComponent(url.searchParams.get("q") ?? "")}<form action="/search"><input name="q"></form>${Array.from({ length: 40 }, (_, i) => `<a href="/p${i}?id=${i}">p</a>`).join("")}</body></html>`);
+  const { pathname } = new URL(req.url ?? "/", "http://x");
+  if (pathname === "/" || /^\/p\d+$/.test(pathname)) return void res.setHeader("content-type", "text/html").end(PAGE);
+  const on = request({ host: APP.hostname, port: APP.port, path: req.url, method: req.method, headers: req.headers }, (from) => {
+    res.writeHead(from.statusCode ?? 502, from.headers);
+    from.pipe(res);
+  });
+  on.on("error", () => res.destroy());
+  req.pipe(on);
 });
+
 let site = "";
-let dir = "";
+let undo = () => undefined as void;
 beforeAll(async () => {
   await new Promise<void>((r) => void server.listen(0, "127.0.0.1", r));
   site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  dir = await mkdtemp(path.join(tmpdir(), "speed-"));
-  await writeFile(path.join(dir, "words.txt"), Array.from({ length: 200 }, (_, i) => `w${i}`).join("\n"));
-  await writeFile(path.join(dir, "t.yaml"), `id: speed\ninfo:\n  name: Speed\n  author: us\n  severity: info\nhttp:\n  - method: GET\n    path:\n${Array.from({ length: 100 }, (_, i) => `      - "{{BaseURL}}/n${i}"`).join("\n")}\n    matchers:\n      - type: word\n        words: ["never here"]\n`);
+  undo = installPacedFetch();
 });
-afterAll(async () => {
+afterAll(() => {
+  undo();
   server.closeAllConnections();
   server.close();
-  await rm(dir, { recursive: true, force: true });
 });
 
-/** What each is asked to do: enough to keep it sending for the whole measurement. */
-const ASK: Record<string, () => string[]> = {
-  dalfox: () => ["scan", `${site}/search?q=hello&${Array.from({ length: 12 }, (_, i) => `a${i}=1`).join("&")}`, "-f", "json", "--no-color"],
-  nuclei: () => ["-u", site, "-t", path.join(dir, "t.yaml"), "-duc", "-silent"],
-  katana: () => ["-u", site, "-d", "3", "-silent"],
-  ffuf: () => ["-u", `${site}/FUZZ`, "-w", path.join(dir, "words.txt"), "-s"],
-  sqlmap: () => ["-u", `${site}/item?id=1`, "--batch"],
-};
-const MEASURE_MS = 12_000;
-
-/** The most that arrived in any second, or null when the program isn't installed. */
-async function measure(name: string, perSecond: number): Promise<{ busiest: number; sent: number } | null> {
+async function measure(perSecond: number, hold: Hold): Promise<{ busiest: number; sent: number; seconds: number; status: string }> {
+  // So the end of the last run can't count towards this one.
+  await new Promise((r) => setTimeout(r, 1500));
   heard.length = 0;
-  try {
-    await execTool(name, PROGRAMS[name].hold!(ASK[name](), perSecond), { timeout: MEASURE_MS, maxBuffer: 20 * 1024 * 1024 });
-  } catch (err) {
-    // Being cut off after MEASURE_MS is the plan.
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-  }
-  return { busiest: busiestSecond(heard), sent: heard.length };
+  chosen.hold = hold;
+  const controller = new HaltController({ speed: { perSecond, engagementId: "measure", hosts: ["127.0.0.1"] } });
+  const began = performance.now();
+  const clock = setInterval(() => {
+    const now = performance.now();
+    if (heard.length ? now - heard[0] > MEASURE_MS : now - began > START_MS) controller.halt("measured");
+  }, 100);
+  const status = await runWithHalt(controller, () => RUN[TOOL](site)).then((r) => r.status, (e: Error) => e.message);
+  clearInterval(clock);
+  await controller.settled();
+  return { busiest: busiestSecond(heard), sent: heard.length, seconds: heard.length ? Math.round((heard.at(-1)! - heard[0]) / 1000) : 0, status };
 }
 
-const known = Object.entries(PROGRAMS).filter(([, p]) => p.hold);
+const program = PROGRAMS[TOOL];
+const ways = program ? [["as listed", program.hold!, Boolean(program.measured)] as const, ...(program.measured ? [] : Object.entries(TRY[TOOL] ?? {}).map(([name, hold]) => [name, hold, false] as const))] : [];
 
-describe.skipIf(process.env.RUN_TOOL_INTEGRATION !== "1")("the speed of the real programs", () => {
-  it.each(known.filter(([, p]) => p.measured).flatMap(([name, p]) => [p.slowest ?? 1, 5, 20, 50].map((n) => [name, n] as const)))("%s keeps to %i a second", async (name, perSecond) => {
-    const got = await measure(name, perSecond);
-    console.log(`[speed] ${name} at ${perSecond}: ${JSON.stringify(got)}`);
-    expect(got, "it isn't installed").not.toBeNull();
-    // Enough to show it was going as fast as it was let.
-    expect(got!.sent).toBeGreaterThanOrEqual(perSecond * 2);
-    expect(got!.busiest).toBeLessThanOrEqual(perSecond);
-  }, 60_000);
-
-  it.each(known.filter(([, p]) => !p.measured))("%s: printed, not yet relied on", async (name, p) => {
-    for (const n of [p.slowest ?? 1, 5, 20, 50]) console.log(`[speed] ${name} at ${n}: ${JSON.stringify(await measure(name, n))}`);
-  }, 120_000);
+describe.skipIf(process.env.RUN_TOOL_INTEGRATION !== "1" || !program)(`the speed of the real ${TOOL}`, () => {
+  it.each(ways.flatMap(([way, hold, counts]) => SPEEDS.filter((n) => n >= (program.slowest ?? 1)).map((n) => [way, n, hold, counts] as const)))(
+    "%s, at %i a second",
+    async (way, perSecond, hold, counts) => {
+      const runs = [];
+      for (let i = 0; i < TIMES; i++) runs.push(await measure(perSecond, hold));
+      const kept = runs.every((r) => r.sent > 0 && r.busiest <= perSecond);
+      console.log(`[speed] ${TOOL} | ${way} | limit ${perSecond} | ${kept ? "KEPT" : "WENT OVER OR SENT NOTHING"} | busiest ${runs.map((r) => r.busiest).join(" ")} | sent ${runs.map((r) => r.sent).join(" ")} | seconds ${runs.map((r) => r.seconds).join(" ")} | ${[...new Set(runs.map((r) => r.status))].join(", ")}`);
+      if (counts) expect(kept).toBe(true);
+    },
+    TIMES * (START_MS + MEASURE_MS + 20_000),
+  );
 });
