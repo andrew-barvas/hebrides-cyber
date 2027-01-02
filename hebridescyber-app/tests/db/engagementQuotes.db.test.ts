@@ -1,5 +1,5 @@
 // @vitest-environment node
-// What the database itself promises about a quote (migration 208), whatever the
+// What the database itself promises about a quote (migration 213), whatever the
 // routes do.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, attempt, createTestDb, type TestDb } from "./harness";

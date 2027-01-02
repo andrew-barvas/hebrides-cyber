@@ -1,4 +1,4 @@
-// A price for a requested test (migration 208): we send one, the customer accepts
+// A price for a requested test (migration 213): we send one, the customer accepts
 // it or turns it down. Accepting makes an ordinary `booked` engagement, the same
 // one an admin makes by hand, so every later step still has its own checks.
 // Nothing here authorises, schedules or charges for anything.
