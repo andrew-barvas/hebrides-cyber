@@ -103,7 +103,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (allowed.problem) return res.status(409).json({ error: allowed.problem });
   const chosen = choices.filter((i) => body.itemIds.includes(i.id));
   // One that came back can only be told apart from one still fixed by reading the work list.
-  if (chosen.length !== new Set(body.itemIds).size && work === null) return res.status(503).json({ error: "We couldn't check which findings can be tested again. Nothing was sent. Try again in a minute." });
+  const mayBeBack = (i: Item) => body.itemIds.includes(i.id) && i.retest_status === "fixed" && canRetestItem(i, true) && inScope.has(i.host);
+  if (work === null && ((items.data ?? []) as Item[]).some(mayBeBack)) return res.status(503).json({ error: "We couldn't check which findings can be tested again. Nothing was sent. Try again in a minute." });
   if (chosen.length !== new Set(body.itemIds).size) return res.status(400).json({ error: "One of those findings can't be tested again. Reload and choose from the list." });
 
   const until = retestUntil(now);

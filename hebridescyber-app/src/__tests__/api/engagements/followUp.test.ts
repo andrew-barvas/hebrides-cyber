@@ -30,7 +30,7 @@ const [HIGH, LOW, FIXED, FALSE_POSITIVE, OUT] = [uuid(11), uuid(12), uuid(13), u
 const HOUR = 3_600_000;
 let db: ReturnType<typeof fakeDb>;
 
-const item = (id: string, over: object = {}) => ({ id, report_id: RID, included: true, priority: 1, host: "a.example", severity: "high", title: `Finding ${id.slice(-2)}`, outcome: "confirmed", retest_status: "not_retested", retested_at: null, ...over });
+const item = (id: string, over: object = {}) => ({ id, report_id: RID, included: true, priority: 1, host: "a.example", severity: "high", title: `Finding ${id.slice(-2)}`, outcome: "confirmed", retest_status: "not_retested", retested_at: null, check_id: `check-${id.slice(-2)}`, remediation: "", business_impact: "", ...over });
 
 beforeEach(() => {
   vi.stubEnv("EXPLOIT_LETTERS_ENABLED", "true");
@@ -49,6 +49,7 @@ beforeEach(() => {
       engagement_coverage: [{ engagement_id: EID, area: "ATHN", status: "done", note: "" }],
       engagement_retests: [],
       engagement_letters: [],
+      engagement_findings: [], engagement_risk_decisions: [], engagement_finding_work: [], finding_triage: [], finding_lifecycle: [],
     },
     { engagement_retests: { status: "requested", answer: "", tested_at: null, answered_at: null }, engagement_retest_items: { result: null, note: "" } },
   );
@@ -93,13 +94,8 @@ describe("asking for a retest", () => {
   describe("and the work list", () => {
     const LATER = "2026-12-20T00:00:00Z";
     beforeEach(() => {
-      const check = (row: Record<string, unknown>) => Object.assign(row, { check_id: `check-${String(row.id).slice(-2)}`, remediation: "", business_impact: "" });
-      db.tables.engagement_report_items.forEach(check);
       itemRow(FIXED).retested_at = "2026-12-10T00:00:00Z";
-      Object.assign(db.tables, {
-        engagement_findings: [], engagement_risk_decisions: [], finding_triage: [], finding_lifecycle: [],
-        engagement_finding_work: [{ id: "w1", engagement_id: EID, owner: "o1", host: "a.example", check_id: itemRow(LOW).check_id, status: "fixed", status_at: LATER, assignee: null, due_on: null, issue_key: null, issue_url: null, updated_at: LATER }],
-      });
+      db.tables.engagement_finding_work.push({ id: "w1", engagement_id: EID, owner: "o1", host: "a.example", check_id: itemRow(LOW).check_id, status: "fixed", status_at: LATER, assignee: null, due_on: null, issue_key: null, issue_url: null, updated_at: LATER });
     });
     const seenAgain = () => db.tables.finding_lifecycle.push({ id: "l1", owner: "o1", target_host: "a.example", check_id: itemRow(FIXED).check_id, first_seen_at: LATER, last_seen_at: LATER, resolved_at: null });
     const listed = async () => (await call(retests, "GET")).json;
@@ -124,6 +120,8 @@ describe("asking for a retest", () => {
       const refused = await ask({ itemIds: [FIXED] });
       expect(refused.status).toBe(503);
       expect(refused.raw).not.toContain("secret table");
+      // Never one a retest could look at, whatever the work list says.
+      expect((await ask({ itemIds: [OUT] })).status).toBe(400);
       expect(db.tables.engagement_retests).toHaveLength(0);
       expect((await ask()).status).toBe(201);
     });
