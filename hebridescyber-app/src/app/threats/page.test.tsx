@@ -73,6 +73,7 @@ describe("/threats", () => {
     expect(container.textContent).not.toContain("Then more.");
     expect(container.textContent).toContain("Known exploited");
     expect(screen.getByRole("link", { name: /RSS/ })).toHaveAttribute("href", "/threats/feed.xml");
+    expect(screen.getByText(/^\/feed subscribe https:\/\/.+\/threats\/feed\.xml$/)).toBeInTheDocument();
     expect(container.textContent).toContain("Serious software vulnerabilities, including the ones attackers are using now, with what to do about each.");
     expect(screen.queryByRole("heading", { name: "Latest vulnerabilities" })).toBeNull();
   });

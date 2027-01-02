@@ -384,7 +384,9 @@ does.
   activity log. It starts from then, every 10 minutes or so. If your system stops
   answering we keep trying and send what it missed, so an event can arrive twice.
   Each has an id. The same connection can take completed scans and Threat Watch
-  alerts, which are sent once.
+  alerts. Ones it doesn't accept wait for up to 7 days and are sent again. After
+  an hour of failures the owner gets one email. Beside each connection you can
+  see how many are waiting, send a test event, and change its address or sign-in.
   The owner can read it, and so can the team's admins and auditors. Entries are
   kept for 12 months and can't be edited: we keep a fingerprint of each, compare them all
   every night, and the page says when we last did and what we found.

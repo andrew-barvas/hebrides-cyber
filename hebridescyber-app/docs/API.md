@@ -793,7 +793,7 @@ tell direct from transitive dependencies.
       "direct": true, "dev": false, "introduced_via": null,
       "file": "web/package-lock.json",
       "severity": "high",
-      "fixed_version": "4.17.21",
+      "malware": false, "fixed_version": "4.17.21",
       "advisories": [{ "id": "GHSA-35jh-r3h4-6jhm", "cve_ids": ["CVE-2021-23337"], "severity": "high", "summary": "…" }]
     }
   ],
@@ -804,7 +804,8 @@ tell direct from transitive dependencies.
 `complete: false` means something couldn't be checked (a lockfile that won't
 parse, more than 2,000 added packages) — **don't treat it as clean**; `notes`
 and each file's `error` say why. A new lockfile (`base: null`) counts every
-package as introduced. If OSV.dev can't be reached the response is `502` with
+package as introduced. `malware: true` means the package was published to do
+harm: it is always `critical`, and the answer is to remove it, not to upgrade. If OSV.dev can't be reached the response is `502` with
 `"code": "lookup_failed"` rather than an empty result. `403`
 `"code": "plan_required"` on Basic.
 
@@ -880,19 +881,23 @@ session only**, for the account's owner.
 | Query | Values |
 |---|---|
 | `view` | `todo` (default), or `waiting`: fixed, not checked yet |
-| `product` | `scan`, `threat`, `test` |
+| `product` | `scan`, `threat`, `test`, `software`, `lookalike` |
 | `assignee` | `me`, `unassigned`, or a person's id |
 | `page` | from 1 |
 
 Answers `{ items, counts, matching, page, pages, people, me, complete, couldNotCheck }`.
 `couldNotCheck` names any part that couldn't be read (`scan`, `threat`, `test`,
-`people`, `tickets`): that part is missing, not empty.
+`software`, `lookalike`, `people`, `tickets`): that part is missing, not empty.
 
 - `PATCH /api/work/test-finding` `{ id, assignee?, dueOn?, status? }` changes a
   penetration-test finding. `status` is `open`, `in_progress` or `fixed`; only a
   retest can confirm a fix.
 - `POST /api/work/ticket` `{ id }` opens a ticket for one in your tracker, or
   answers with the one it already has.
+- `PATCH /api/work/other` `{ kind, subject, assignee?, dueOn?, status? }` changes a
+  software part or a lookalike domain. `kind` is the item's `product` and `subject`
+  its `id`. Only a software part takes `status`.
+- `POST /api/work/other-ticket` `{ kind, subject }` opens a ticket for one.
 
 Scan findings and threats are changed through their own routes, below.
 
@@ -1233,6 +1238,7 @@ changeable per webhook (`PATCH /api/webhooks { id, events }`, audited as
 | `scan.completed` | A scan finishes | Any plan with webhooks |
 | `scan.failed` | A scan has failed for good, after any retries | Any plan with webhooks |
 | `findings.new` | A finished scan found something the scan before it didn't | Any plan with webhooks |
+| `threat.published` | The public threat list has something new for a saved search you send to webhooks. It says what was published, not that you're affected | Pro and up |
 | `threat.exposure.opened` | Threat Watch finds an asset Exposed or Possibly exposed | Pro and up |
 | `threat.exposure.changed` | Its verdict or status changes (an upgrade from Possibly exposed to Exposed, assigned work, a recorded patch) | Pro and up |
 | `threat.exposure.resolved` | It is verified fixed or no longer seen | Pro and up |
@@ -2272,9 +2278,11 @@ Your own lists, or with `?account=<owner id>` those of a team you're on, on its 
 
 What you did about a lookalike domain. Logged-in session only, your own account's domains only. `{ "domain", "status": "new" | "reported" | "down" | "ours" | "unrelated", "reportedTo": ["registrar" | "host" | "ncsc" | "police"], "note" }` → `{ "case" }`. It replaces what was saved before. `404` when the domain isn't on your list.
 
-### `GET /POST /api/threat-searches`, `DELETE /api/threat-searches/{id}`
+### `GET /POST /api/threat-searches`, `PATCH /DELETE /api/threat-searches/{id}`
 
-Searches of the public threat list (`/threats`) that you want emails about. Logged-in session only, any plan. `POST { "query": "?q=exchange&status=exploited" }` saves the search part of a `/threats` address, without its date range and order. A search that narrows nothing is refused, and so is an eleventh. At most one email a day covers all of them.
+Searches of the public threat list (`/threats`) that you want to be told about. Logged-in session only, any plan. `POST { "query": "?q=exchange&status=exploited" }` saves the search part of a `/threats` address, without its date range and order. A search that narrows nothing is refused, and so is an eleventh. At most one email a day covers all of them.
+
+`PATCH { "send_to": "slack" }` sends one to `slack`, `teams` or `webhooks` instead (`threat.published`), after each update of the list. Pro and up: `403` `"code": "plan_required"` otherwise, and `409` for a channel that isn't connected. If the channel goes, or the plan no longer covers it, the search is emailed again. `GET` also returns `channels`, what the account can use now.
 
 ### `GET /api/engagements/{id}/comparison`
 

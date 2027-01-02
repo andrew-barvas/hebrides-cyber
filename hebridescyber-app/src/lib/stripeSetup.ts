@@ -2,9 +2,9 @@
 // admin Overview. Most of this is chosen on Stripe's own pages, where a missed
 // tick shows no error: the customer just pays and nothing happens here.
 //
-// Read-only. It never says payments are ready: only a real purchase shows that.
+// Read-only: stripeApply.ts makes what is missing. It never says payments are ready: only a real purchase shows that.
 import type Stripe from "stripe";
-import { ENTITLEMENTS } from "./entitlements";
+import { priceGbp } from "./entitlements";
 import type { LaunchCheck } from "./exploitReadiness";
 import { PLAN_LABELS, type SubscriptionPlan } from "./planAccess";
 import { PRICE_ENV, billingPeriodOf, soldOnline, type BillingPeriod } from "./stripePrices";
@@ -32,7 +32,7 @@ async function ask(what: string, question: () => Promise<Answer>): Promise<Answe
   }
 }
 
-const money = (amount: number | null, currency: string) =>
+export const money = (amount: number | null, currency: string) =>
   amount === null ? "no fixed amount" : new Intl.NumberFormat("en-GB", { style: "currency", currency, minimumFractionDigits: amount % 100 === 0 ? 0 : 2 }).format(amount / 100);
 
 function judgeEndpoint(endpoint: Stripe.WebhookEndpoint | undefined, address: string): Answer {
@@ -47,13 +47,14 @@ function judgeEvents(endpoint: Stripe.WebhookEndpoint | undefined): Answer {
   return todo(`Turn on ${missing.map(([name, harm]) => `${name} (without it, ${harm})`).join("; ")}.`);
 }
 
-function judgePrice(plan: SubscriptionPlan, period: BillingPeriod, price: Stripe.Price): string | null {
+/** What is wrong with a price, or null when it matches our pricing page. */
+export function judgePrice(plan: SubscriptionPlan, period: BillingPeriod, price: Stripe.Price): string | null {
   const charged = money(price.unit_amount, price.currency);
-  const shown = ENTITLEMENTS[plan].priceGbpPerMonth;
+  const shown = priceGbp(plan, period);
   if (!price.active) return `the ${period} price is archived in Stripe`;
   if (price.currency !== "gbp") return `the ${period} price is in ${price.currency.toUpperCase()}, not pounds`;
   if (billingPeriodOf(price) !== period) return `the ${period} price isn't charged ${period === "annual" ? "yearly" : period}`;
-  if (shown !== null && price.unit_amount !== shown * 100) return `Stripe charges ${charged}, and our pricing page says £${shown}`;
+  if (shown !== null && price.unit_amount !== shown * 100) return `Stripe charges ${charged}, and our pricing page says ${money(shown * 100, "gbp")}`;
   return null;
 }
 
@@ -86,13 +87,16 @@ function judgePortal(config: Stripe.BillingPortal.Configuration | undefined): An
   return cant.length === 0 ? done("Customers can update their card, change plan and cancel.") : todo(`Customers can't ${cant.join(" or ")} there. We send them to that page to do it.`);
 }
 
+/** Where Stripe sends its events. */
+export const webhookAddress = (env: Env) => `${env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk"}/api/stripe/webhook`;
+
 export async function stripeSetup(getStripe: () => Stripe, env: Env = process.env): Promise<LaunchCheck[]> {
   const key = env.STRIPE_SECRET_KEY;
   const mode = { id: "mode", label: "Stripe takes real payments" };
   if (!key) return [{ ...mode, ...todo("Set STRIPE_SECRET_KEY. Nothing can be bought until then.") }];
 
   const stripe = getStripe();
-  const address = `${env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk"}/api/stripe/webhook`;
+  const address = webhookAddress(env);
   let endpoint: Stripe.WebhookEndpoint | undefined;
   const plans = (Object.keys(PRICE_ENV) as SubscriptionPlan[]).filter(soldOnline);
 

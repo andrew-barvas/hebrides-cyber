@@ -2,9 +2,11 @@
 // SIEM/log aggregation systems. Supports webhook (JSON/CEF/LEEF) delivery.
 //
 // Called from scanExecution.ts after scan completion and from audit.ts
-// for security-relevant events. Best-effort — never blocks the action
-// it's forwarding.
+// for security-relevant events. Never blocks the action it's forwarding. An
+// event their system doesn't accept waits in siem_waiting, and siemWaiting.ts
+// sends it again.
 
+import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readForSure } from "./saveForSure";
 import { revealSecrets } from "./credentialEncryption";
@@ -25,6 +27,8 @@ export const SIEM_EVENTS = ["scan.completed", "threat.exposure.opened", "threat.
 export type SiemFormat = "json" | "cef" | "leef";
 
 export type SiemPayload = {
+  /** The same each time an event is sent, so a repeat can be spotted. forwardToSiem adds it. */
+  id?: string;
   eventType: SiemEventType | string;
   timestamp: string;
   actorId?: string | null;
@@ -35,14 +39,16 @@ export type SiemPayload = {
   metadata?: Record<string, unknown>;
 };
 
-type SiemConfig = {
+export type SiemConfig = {
   id: string;
   type: "webhook" | "syslog";
   endpoint: string;
   auth_header: string | null;
   format: SiemFormat;
   event_types: string[];
+  failing_since: string | null;
 };
+export const SIEM_CONFIG = "id, type, endpoint, auth_header, format, event_types, failing_since";
 
 /** Without line breaks or tabs, which would start another event or field. */
 export const oneLine = (v: string) => v.replace(/[\r\n\t]+/g, " ");
@@ -55,6 +61,7 @@ function formatCef(payload: SiemPayload): string {
   const severity = payload.severity === "critical" ? 10 : payload.severity === "high" ? 7 :
     payload.severity === "medium" ? 4 : 1;
   const ext = [
+    payload.id ? `externalId=${cefValue(payload.id)}` : "",
     payload.actorId ? `suid=${cefValue(payload.actorId)}` : "",
     payload.actorEmail ? `suser=${cefValue(payload.actorEmail)}` : "",
     payload.resourceId ? `cs1=${cefValue(payload.resourceId)}` : "",
@@ -66,6 +73,7 @@ function formatCef(payload: SiemPayload): string {
 function formatLeef(payload: SiemPayload): string {
   const fields = [
     `devTime=${payload.timestamp}`,
+    payload.id ? `externalId=${oneLine(payload.id)}` : "",
     payload.actorId ? `usrName=${payload.actorId}` : "",
     payload.actorEmail ? `identSrc=${oneLine(payload.actorEmail)}` : "",
     payload.resourceId ? `objectName=${oneLine(payload.resourceId)}` : "",
@@ -74,7 +82,7 @@ function formatLeef(payload: SiemPayload): string {
   return `LEEF:2.0|HebridesCyber|Scanner|1.0|${payload.eventType}|${fields}`;
 }
 
-function formatPayload(format: SiemFormat, payload: SiemPayload): string {
+export function formatPayload(format: SiemFormat, payload: SiemPayload): string {
   return format === "cef" ? formatCef(payload) : format === "leef" ? formatLeef(payload) : JSON.stringify(payload);
 }
 
@@ -103,9 +111,24 @@ export async function postToSiem(config: Pick<SiemConfig, "endpoint" | "auth_hea
   }
 }
 
+/** Their system accepted something, so any trouble is over. */
+export async function noteSent(db: SupabaseClient, id: string, now: Date = new Date()): Promise<void> {
+  const at = now.toISOString();
+  const { error } = await db.from("siem_integrations").update({ last_sent: at, last_error: null, failing_since: null, updated_at: at }).eq("id", id);
+  if (error) throw new Error(`connection ${id} couldn't be saved: ${error.message}`);
+}
+
+/** It didn't: why, and since when, which a later failure mustn't move. */
+export async function noteFailed(db: SupabaseClient, config: Pick<SiemConfig, "id" | "failing_since">, reason: string | undefined, now: Date = new Date()): Promise<void> {
+  const at = now.toISOString();
+  const { error } = await db.from("siem_integrations").update({ last_error: (reason ?? "Failed").slice(0, 500), failing_since: config.failing_since ?? at, updated_at: at }).eq("id", config.id);
+  if (error) throw new Error(`connection ${config.id} couldn't be saved: ${error.message}`);
+}
+
 /**
- * Forward an event to all enabled SIEM integrations for the given owner.
- * Best-effort: logs errors but never throws.
+ * Forward an event to all enabled SIEM integrations for the given owner. One
+ * that is already failing isn't tried: the event joins those waiting, so a
+ * system that is down doesn't slow a scan. Logs errors but never throws.
  */
 export async function forwardToSiem(
   supabaseAdmin: SupabaseClient,
@@ -114,30 +137,31 @@ export async function forwardToSiem(
 ): Promise<void> {
   try {
     const integrations = await readForSure("the SIEM connections", () =>
-      supabaseAdmin.from("siem_integrations").select("id, type, endpoint, auth_header, format, event_types").eq("owner", ownerId).eq("enabled", true)
+      supabaseAdmin.from("siem_integrations").select(SIEM_CONFIG).eq("owner", ownerId).eq("enabled", true)
     );
 
     if (!integrations || integrations.length === 0) return;
 
+    const event = { id: randomUUID(), ...payload };
     for (const config of integrations as SiemConfig[]) {
-      if (!config.event_types.includes(payload.eventType)) continue;
-
-      if (config.type === "webhook") {
-        const result = await postToSiem(config, formatPayload(config.format, payload));
-        if (!result.ok) {
-          console.error(`[siem] webhook ${config.id} failed: ${forPublicLog(result.error)}`);
-          await supabaseAdmin
-            .from("siem_integrations")
-            .update({ last_error: result.error, updated_at: new Date().toISOString() })
-            .eq("id", config.id);
-        } else {
-          await supabaseAdmin
-            .from("siem_integrations")
-            .update({ last_sent: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() })
-            .eq("id", config.id);
-        }
-      }
       // syslog type: future — needs UDP/TCP socket, not fetch
+      if (config.type !== "webhook" || !config.event_types.includes(event.eventType)) continue;
+      // One connection's trouble mustn't keep the event from the next.
+      try {
+        if (!config.failing_since) {
+          const result = await postToSiem(config, formatPayload(config.format, event));
+          if (result.ok) {
+            await noteSent(supabaseAdmin, config.id);
+            continue;
+          }
+          console.error(`[siem] webhook ${config.id} failed: ${forPublicLog(result.error)}`);
+          await noteFailed(supabaseAdmin, config, result.error).catch((err: Error) => console.error(`[siem] ${forPublicLog(err.message)}`));
+        }
+        const { error } = await supabaseAdmin.from("siem_waiting").insert({ owner: ownerId, integration_id: config.id, event_type: event.eventType, payload: event });
+        if (error) throw new Error(`an event couldn't be kept for connection ${config.id}: ${error.message}`);
+      } catch (err) {
+        console.error(`[siem] ${forPublicLog((err as Error).message)}`);
+      }
     }
   } catch (err) {
     console.error("[siem] forwardToSiem threw:", (err as Error).message);
