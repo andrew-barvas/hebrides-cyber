@@ -234,6 +234,31 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       expect((await seen()).findings).toEqual([]);
       const { findings } = await call<{ findings: Array<{ id: string }> }>(ANALYST, "GET", "admin/engagement-progress", { query: { engagementId: id } });
       expect(findings).toHaveLength(3);
+
+      // A scanner's false alarm is ruled out with a reason, can be reopened, and never reaches the customer.
+      await progress({ action: "import_results", items: [{ ...item, checkId: "import:nessus:20007", title: "Old server version", severity: "high" }] });
+      const alarm = async () => (await call<{ findings: Array<{ id: string; title: string; status: string; updated_at: string; rule_out: Answer | null }> }>(ANALYST, "GET", "admin/engagement-progress", { query: { engagementId: id } })).findings.find((f) => f.title === "Old server version")!;
+      const ruleOut = async (expected = 200) => {
+        const { id: findingId, updated_at } = await alarm();
+        return progress({ action: "rule_out_finding", findingId, reason: "false_alarm", note: "The fix is applied; only the banner is old.", seen: updated_at }, expected);
+      };
+      // It is high, so a second admin has to agree, and never the one who decided.
+      const agree = async (who: string, expected = 200) => {
+        const { id: findingId, updated_at } = await alarm();
+        return call(who, "POST", "admin/engagement-progress", { body: { engagementId: id, action: "agree_rule_out", findingId, seen: updated_at }, expect: expected });
+      };
+      expect(await ruleOut()).toMatchObject({ stage: "waiting" });
+      await agree(ANALYST, 409);
+      expect(await agree(APPROVER)).toMatchObject({ stage: "done" });
+      await ruleOut(409);
+      await progress({ action: "edit_finding", findingId: (await alarm()).id, status: "confirmed" }, 409);
+      await progress({ action: "reopen_finding", findingId: (await alarm()).id });
+      expect(await alarm()).toMatchObject({ status: "draft", rule_out: null });
+      await ruleOut();
+      await agree(APPROVER);
+      expect(await alarm()).toMatchObject({ status: "ruled_out", rule_out: { stage: "done", reason: "false_alarm" } });
+      expect((await seen()).findings).toEqual([]);
+
       for (const f of findings) await progress({ action: "edit_finding", findingId: f.id, status: "confirmed", changes: { businessImpact: "Customers could lose trust in the shop." } });
       const { findings: shown } = await seen();
       expect(shown.map((f) => f.title).sort()).toEqual([CRITICAL, "Expired certificate", "Old TLS"]);
@@ -287,8 +312,11 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       expect((await call<{ check: { must_fix: unknown[] } }>(ANALYST, "GET", "admin/engagement-reports/index", { query: { engagementId: id } })).check.must_fix).toEqual([]);
       await publish(200);
 
-      const read = await call<{ report: { updated_at: string }; items: Array<{ title: string; evidence: string }> }>(CUSTOMER, "GET", "engagements/[id]/report", { query: query() });
+      const read = await call<{ report: { updated_at: string; scanner_results: unknown }; items: Array<{ title: string; evidence: string }> }>(CUSTOMER, "GET", "engagements/[id]/report", { query: query() });
       expect(read.items.find((i) => i.title === CRITICAL)?.evidence).toContain("order 1002");
+      // Found by hand isn't a scanner result, and how many were ruled out is all they are told.
+      expect(read.report.scanner_results).toMatchObject({ total: 3, confirmed: 2, ruled_out: { false_alarm: 1 }, open: 0 });
+      expect(JSON.stringify(read)).not.toMatch(/Old server version|only the banner/);
       await call(CUSTOMER, "POST", "engagements/[id]/report", { query: query(), body: { action: "acknowledge", seen_updated_at: read.report.updated_at } });
     });
 

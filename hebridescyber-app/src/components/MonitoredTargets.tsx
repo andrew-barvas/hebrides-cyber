@@ -13,6 +13,7 @@ import { isMissingSchemaError } from "@/lib/dbErrors";
 import { CRITICALITIES, ENVIRONMENTS, type Criticality, type Environment } from "@/lib/targetCriticality";
 import type { SiteClients } from "@/lib/clients";
 import { AddManySites } from "./AddManySites";
+import { NeverVisitConfig } from "./NeverVisitConfig";
 import { ScanWindowConfig } from "./ScanWindowConfig";
 import { PausedSites } from "./PausedSites";
 import { SiteSignIn, type SignInStatus } from "./SiteSignIn";
@@ -83,6 +84,8 @@ export default function MonitoredTargets({ clients = false }: { clients?: boolea
   // null = migration 067 not applied (or the read failed): the control is hidden
   // rather than offering a setting that can't be saved.
   const [importance, setImportance] = useState<Record<string, Importance> | null>(null);
+  /** Each site's pages never to visit (migration 218). null hides the control: the list couldn't be read, so it can't be safely replaced. */
+  const [neverVisit, setNeverVisit] = useState<Record<string, string[]> | null>(null);
   const [newUrl, setNewUrl] = useState("");
   const [loading, setLoading] = useState(true);
   const [listUnread, setListUnread] = useState(false);
@@ -122,6 +125,9 @@ export default function MonitoredTargets({ clients = false }: { clients?: boolea
     const accounts = session ? await loadSharedAccounts(session.access_token) : null;
     setTheirs(new Map(shared.map((t) => [t.id, accounts?.get(t.owner as string)?.role ?? null])));
     setTargets(list);
+
+    const { data: lists, error: listsError } = await supabase.from("monitored_targets").select("id, never_visit");
+    setNeverVisit(listsError ? null : Object.fromEntries(((lists ?? []) as { id: string; never_visit: string[] | null }[]).map((l) => [l.id, l.never_visit ?? []])));
 
     // Separate from the main select so a database without migration 067
     // still lists its targets.
@@ -324,6 +330,7 @@ export default function MonitoredTargets({ clients = false }: { clients?: boolea
                       current={{ start: t.scan_window_start ?? null, end: t.scan_window_end ?? null, tz: t.scan_window_tz ?? null }}
                       onChange={load}
                     />
+                    {neverVisit?.[t.id] && <NeverVisitConfig targetUrl={t.target_url} paths={neverVisit[t.id]} onChange={load} />}
                   </>
                 )}
                 {importance && (!theirs.has(t.id) || rightsFor(theirs.get(t.id) ?? null).siteImportance) && (

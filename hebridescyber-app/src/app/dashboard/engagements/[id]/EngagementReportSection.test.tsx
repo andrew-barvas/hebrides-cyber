@@ -47,6 +47,13 @@ describe("EngagementReportSection", () => {
     expect(screen.getByRole("button", { name: "Download PDF" })).toBeInTheDocument();
   });
 
+  it("says what became of the scanner results, when the report was published with that", async () => {
+    const scanner_results = { total: 3, confirmed: 1, ruled_out: { false_alarm: 2, duplicate: 0, not_a_problem: 0, not_reproduced: 0 }, withdrawn: 0, information: 0, open: 0 };
+    fetchMock.mockImplementation((url: string) => (url.includes("/report-versions") ? reply(200, { versions: [] }) : reply(200, { report: { ...REPORT, scanner_results }, items: ITEMS })));
+    render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    expect(await screen.findByText("We checked 3 scanner results: 1 confirmed, 2 ruled out. Ruled out: 2 false alarms.")).toBeInTheDocument();
+  });
+
   it("lists a finding's related controls, and says what they aren't", async () => {
     const control_refs = [{ framework: "iso-27001", framework_name: "ISO 27001", control: "A.9 – Access Control" }];
     fetchMock.mockImplementation((url: string) => (url.includes("/report-versions") ? reply(200, { versions: [] }) : reply(200, { report: REPORT, items: [{ ...ITEMS[0], control_refs }, ITEMS[1]] })));
@@ -75,6 +82,19 @@ describe("EngagementReportSection", () => {
     page.unmount();
     show(null);
     expect(await screen.findByText(/couldn't check whether later scans/)).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ state: "not_seen", at: "2027-01-06T00:00:00Z" }, /last looked for this on 6 January 2027, and didn't see it/],
+    [{ state: "not_looked", at: null }, /can't be sure that any of your scans/],
+    [{ state: "unwatched", at: null }, /regular scans can't look for this one/],
+    [{ state: "still_reported", at: null }, /doesn't mean the fix failed/],
+    [{ state: "set_aside", at: null }, /already decided what to do about it/],
+    [null, /couldn't check which fixed findings/],
+  ])("says where a fixed finding stands: %j", async (state, words) => {
+    fetchMock.mockImplementation((url: string) => (url.endsWith("/watch") ? (state ? reply(200, { watch: { i1: state } }) : reply(500, {})) : url.includes("/report-versions") ? reply(200, { versions: [] }) : reply(200, { report: REPORT, items: ITEMS, returned: {} })));
+    render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    expect(await screen.findByText(words)).toBeInTheDocument();
   });
 
   it("offers the report as data, and says so when it can't be made", async () => {

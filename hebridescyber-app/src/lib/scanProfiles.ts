@@ -209,6 +209,25 @@ export const PASSIVE_TOOLS: ReadonlySet<ExtendedToolName> = new Set<ExtendedTool
   "prowler",
 ]);
 
+/**
+ * The tools that may run on a site with a list of pages never to visit
+ * (leftOut.ts): they ask only for the site's first page, send through our own
+ * fetch, take the list themselves (zap, katana), or don't contact the site. An
+ * allow-list, so a tool added later stays off such a site until someone checks it.
+ * nuclei has no option for it; gospider and photon do katana's job and haven't been checked.
+ */
+export const KEEPS_TO_LEFT_OUT: ReadonlySet<ExtendedToolName> = new Set<ExtendedToolName>([
+  "httpx", "m365", "workspace", "networkExposure", "nmap", "zap", "deepTls", "metadataLeak", "subdomains",
+  "secretScan", "dependencyManifest", "dockerBaseImage", "trivyImage", "trivyConfig", "sast", "workflowSecurity", "scorecard",
+  "authCheck", "apiSignedIn", "katana", "jwtAnalysis", "badsecrets", "cloudPosture", "prowler",
+]);
+
+/** The tools in `config` that would have run, but can't be held to the site's list. */
+export function notRunForLeftOut(config: Record<ExtendedToolName, boolean>): ExtendedToolName[] {
+  const wanted = applyActiveTestingSwitch(config);
+  return EXTENDED_TOOL_NAMES.filter((n) => wanted[n] && !KEEPS_TO_LEFT_OUT.has(n));
+}
+
 /** Passive only in the modes isNonIntrusiveProfile() puts them in; under any other profile they send test input. */
 const ACTIVE_MODE_TOOLS: ReadonlySet<ExtendedToolName> = new Set<ExtendedToolName>(["nuclei", "zap", "deepTls"]);
 

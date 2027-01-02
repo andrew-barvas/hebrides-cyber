@@ -77,6 +77,7 @@ import { checkDirectoryListing } from "./directoryListing";
 import { checkDns } from "./dns";
 import { checkExposure } from "./exposure";
 import { checkFingerprint } from "./fingerprint";
+import { checkAiTools } from "./aiTools";
 import { checkGraphql } from "./graphql";
 import { checkJsSecrets } from "./jsSecrets";
 import { checkOpenPorts } from "./ports";
@@ -164,6 +165,8 @@ const WEB: Case[] = [
     open: ["graphql.ide:/graphiql"],
     also: { "/graphql": `{"data":{"__typename":"Query"}}` },
   },
+  { check: "checkAiTools", key: "aiTools", run: () => checkAiTools(SITE), // Not Ollama or Flowise: the front page alone rules those out, and it loads here.
+    open: ["ai-tools.unclaimed:n8n:443", "ai-tools.no-sign-in:open-webui:443", "ai-tools.known-flaw:langflow:443"] },
   {
     check: "checkWebApp",
     key: "webapp",

@@ -13,10 +13,11 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { downloadFile } from "@/lib/downloadFile";
 import { OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, controlsByFramework } from "@/lib/engagementReportRules";
 import type { FindingThreat } from "@/lib/engagementThreats";
+import { scannerResultsText, type ScannerResults } from "@/lib/ruleOut";
 import type { Screenshot } from "@/lib/screenshotRules";
-import type { Returned } from "@/lib/testFindingWatch";
+import type { Returned, Watch } from "@/lib/testFindingWatch";
 
-type Report = { id: string; status: "published" | "acknowledged"; summary: string; published_at: string | null; acknowledged_at: string | null; updated_at?: string };
+type Report = { id: string; status: "published" | "acknowledged"; summary: string; published_at: string | null; acknowledged_at: string | null; updated_at?: string; scanner_results?: ScannerResults | null };
 type Version = { version: number; sha256: string; published_at: string; content_deleted_at: string | null };
 type Item = { id: string; host: string; severity: string; title: string; priority: number; outcome: string; retest_status: string; business_impact: string; control_refs?: Array<{ framework: string; framework_name: string; control: string }>; screenshots?: Screenshot[]; cve_ids?: string[]; threats?: FindingThreat[] | null };
 /** Fixed findings a regular scan has seen since their retest. Null when that couldn't be read. */
@@ -24,10 +25,24 @@ type Loaded = { report: Report; items: Item[]; returned?: Record<string, Returne
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 
-function SinceRetest({ back }: { back: Returned | undefined }) {
-  if (!back) return null;
-  const on = new Date(back.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-  return <p className="mt-1 text-xs text-warning">Your regular scan has seen this since the retest, first on {on}. It is back on your work list.</p>;
+const longDay = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
+/** What their own scans say now. Silence would read as "still fixed", so each case is said. */
+function SinceRetest({ back, watch }: { back: Returned | undefined; watch: Watch | undefined }) {
+  if (back) return <p className="mt-1 text-xs text-warning">Your regular scan has seen this since the retest, first on {longDay(back.at)}. It is back on your work list.</p>;
+  const text =
+    watch?.state === "not_seen" && watch.at
+      ? `Your regular scan last looked for this on ${longDay(watch.at)}, and didn't see it.`
+      : watch?.state === "not_looked"
+        ? "We can't be sure that any of your scans since the retest has looked for this."
+        : watch?.state === "unwatched"
+          ? "Your regular scans can't look for this one, so we won't know if it comes back. After a big change to this system, ask us to check it again."
+          : watch?.state === "still_reported"
+            ? "Your regular scan still reports this, as it did before the retest. A scan can't see every kind of fix, so that doesn't mean the fix failed."
+            : watch?.state === "set_aside"
+              ? "Your regular scan reports this, and you've already decided what to do about it there."
+              : null;
+  return text ? <p className="mt-1 text-xs text-cybermuted">{text}</p> : null;
 }
 
 function RelatedControls({ refs }: { refs: NonNullable<Item["control_refs"]> }) {
@@ -55,18 +70,23 @@ function RelatedControls({ refs }: { refs: NonNullable<Item["control_refs"]> }) 
 export default function EngagementReportSection({ engagementId, accessToken, onLoaded }: { engagementId: string; accessToken: string; onLoaded?: (published: boolean) => void }) {
   const [data, setData] = useState<Loaded | null>(null);
   const [versions, setVersions] = useState<Version[] | "failed">([]);
+  const [watch, setWatch] = useState<Record<string, Watch> | "failed">({});
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const r = await fetch(`/api/engagements/${engagementId}/report`, { headers: { Authorization: `Bearer ${accessToken}` } }).catch(() => null);
-    if (r?.ok) setData((await r.json()) as Loaded);
+    const loaded = r?.ok ? ((await r.json()) as Loaded) : null;
+    if (loaded) setData(loaded);
     else setFailed(r?.status !== 404);
     onLoaded?.(r?.ok === true);
     if (!r?.ok) return;
     const v = await fetch(`/api/engagements/${engagementId}/report-versions`, { headers: { Authorization: `Bearer ${accessToken}` } }).catch(() => null);
     setVersions(v?.ok ? ((await v.json()) as { versions: Version[] }).versions : "failed");
+    if (!loaded?.items.some((i) => i.retest_status === "fixed")) return;
+    const w = await fetch(`/api/engagements/${engagementId}/watch`, { headers: { Authorization: `Bearer ${accessToken}` } }).catch(() => null);
+    setWatch(w?.ok ? (((await w.json()) as { watch?: Record<string, Watch> }).watch ?? "failed") : "failed");
   }, [engagementId, accessToken, onLoaded]);
 
   useEffect(() => {
@@ -106,6 +126,7 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
 
   if (!data) return failed ? <p className="mt-6 text-sm text-cybermuted">Your report couldn&apos;t be loaded. Refresh to try again.</p> : null;
   const { report, items } = data;
+  const scanned = scannerResultsText(report.scanner_results);
   const counts = SEVERITIES.map((s) => [s, items.filter((i) => i.severity === s).length] as const).filter(([, n]) => n > 0);
   const paragraphs = report.summary
     .split(/\r?\n\s*\r?\n/)
@@ -130,8 +151,11 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
       </div>
 
       <p className="mt-3 text-sm font-medium">{counts.length ? counts.map(([s, n]) => `${n} ${s}`).join(" · ") : "No findings were recorded."}</p>
+      {scanned.length > 0 && <p className="mt-1 text-sm text-cybermuted">{scanned.join(" ")}</p>}
 
       {data.returned === null && <p className="mt-3 text-sm text-warning">We couldn&apos;t check whether later scans have seen a fixed finding again. Reload the page to try again.</p>}
+
+      {watch === "failed" && data.returned !== null && <p className="mt-3 text-sm text-cybermuted">We couldn&apos;t check which fixed findings your scans have looked for since. Reload the page to try again.</p>}
 
       {items.length > 0 && (
         <ol className="mt-3 space-y-2">
@@ -145,7 +169,7 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
               <p className="mt-1 text-xs">
                 {OUTCOME_LABEL[it.outcome] ?? it.outcome} · {RETEST_LABEL[it.retest_status] ?? it.retest_status}
               </p>
-              <SinceRetest back={data.returned?.[it.id]} />
+              <SinceRetest back={data.returned?.[it.id]} watch={data.returned === null || watch === "failed" ? undefined : watch[it.id]} />
               {it.business_impact && <p className="mt-1 text-xs text-cybermuted">{it.business_impact}</p>}
               <FindingCves cves={it.cve_ids} threats={it.threats} />
               <RelatedControls refs={it.control_refs ?? []} />

@@ -3981,3 +3981,18 @@ person to ask for the same address can be given it without signing in.
 To check it, ask for the endpoint while signed in and look at the headers:
 
     curl -sS -D - -o /dev/null -H "Authorization: Bearer YOUR_TOKEN" https://your-api/path`;
+
+// ---- AI tools open to the internet (aiTools.ts) -----------------------------
+const AI_TOOL_STEPS: Record<"ollama" | "open-webui" | "flowise" | "langflow" | "n8n", string> = {
+  ollama: "Ollama has no sign-in of its own, so it must not be reachable. Set `OLLAMA_HOST=127.0.0.1` and restart it. If other machines need it, put it behind a reverse proxy that asks for a sign-in.",
+  "open-webui": "Set `WEBUI_AUTH=true`, make the admin account yourself, then turn off new sign-ups in Admin Settings (or set `ENABLE_SIGNUP=false`).",
+  flowise: "Update to version 3 or later, which has accounts, and make the admin account yourself. On version 2, set `FLOWISE_USERNAME` and `FLOWISE_PASSWORD`. Then change every key saved in it, because they may have been read.",
+  langflow: "Update to the latest version. Set `LANGFLOW_AUTO_LOGIN=false` with your own `LANGFLOW_SUPERUSER`, `LANGFLOW_SUPERUSER_PASSWORD` and `LANGFLOW_SECRET_KEY`. If it was older than 1.3.0, check the server for signs of a break-in and change every key it held.",
+  n8n: "Open it and make the owner account now, before somebody else does. Then turn on two-step sign-in for it.",
+};
+export function aiToolRemediation(tool: keyof typeof AI_TOOL_STEPS, port: number): string {
+  return `1. **Take it off the internet first.** Close port ${port} in the firewall, or let in only your office or VPN. With Docker, publish it as \`127.0.0.1:${port}:${port}\`: Docker's own rules can open a port that the server's firewall looks to have closed.
+2. ${AI_TOOL_STEPS[tool]}
+3. **If people need it from outside**, serve it over HTTPS behind your VPN or single sign-on.
+4. **Look back.** Check its logs for visitors you don't recognise, and its bill if it uses a paid AI service.`;
+}

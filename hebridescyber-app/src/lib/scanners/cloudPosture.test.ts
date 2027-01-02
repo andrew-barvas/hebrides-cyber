@@ -33,6 +33,10 @@ describe("runCloudPostureChecks", () => {
     expect(result.status).toBe("not_configured");
   });
 
+  it("has nothing to check in a Cloudflare account, which only lists DNS", async () => {
+    expect((await runCloudPostureChecks(mockSupabase([{ provider: "cloudflare", credentials_encrypted: {} }]), "o1")).status).toBe("not_configured");
+  });
+
   it("returns not_configured when query returns null", async () => {
     const result = await runCloudPostureChecks(mockSupabase(null), "owner-1");
     expect(result.status).toBe("not_configured");

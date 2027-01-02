@@ -100,6 +100,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
 
   // Compliance paperwork
   ce_self_assessment: {},
+  ce_profiles: {},
   questionnaires: {},
   questionnaire_answers: {},
   trust_documents: { omit: ["object_key"] },
@@ -149,6 +150,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   kev_alerts: WORKING,
   webhook_deliveries: WORKING,
   siem_waiting: WORKING,
+  oncall_waiting: WORKING,
   threat_alerts: WORKING,
   threat_follows: NO_ACCOUNT,
   threat_change_alerts: WORKING,
@@ -172,6 +174,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   engagement_fix_dates: ON_REQUEST,
   engagement_letters: ON_REQUEST,
   engagement_messages: ON_REQUEST,
+  engagement_quotes: ON_REQUEST,
   engagement_readiness: ON_REQUEST,
   engagement_report_items: ON_REQUEST,
   engagement_report_versions: ON_REQUEST,

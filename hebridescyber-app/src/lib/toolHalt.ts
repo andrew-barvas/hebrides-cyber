@@ -271,6 +271,14 @@ export async function followRedirects(from: URL, init: RequestInit, send: (url: 
   }
 }
 
+/** Any call to fetch, sent through `send` one request at a time (followRedirects). */
+export async function fetchByHop(input: string | URL | Request, init: RequestInit = {}, send: (url: URL, init: RequestInit) => Promise<Response>): Promise<Response> {
+  if (!(input instanceof Request)) return followRedirects(new URL(input), init, send);
+  const { method, headers, signal, redirect } = input;
+  const body = method === "GET" || method === "HEAD" ? undefined : await input.clone().arrayBuffer();
+  return followRedirects(new URL(input.url), { method, headers, signal, redirect, body, ...init }, send);
+}
+
 const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 /** What fetch itself allows. */
 const MAX_REDIRECTS = 20;

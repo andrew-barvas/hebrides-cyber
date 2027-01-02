@@ -25,6 +25,7 @@
 //   requests, or unreadable robots.txt → "partial". findingLifecycle.ts
 //   treats "partial" like "error" for resolving findings, so a page the crawl
 //   didn't reach this time is not read as a page that got fixed.
+import { isLeftOut } from "../leftOut";
 import { buildHeaderAnalysis } from "./headers";
 import { isNoAnswer } from "./httpProbe";
 import { pagePath } from "./crawlFindings";
@@ -223,6 +224,7 @@ export function describeUnvisited(urls: URL[]): string {
 
 /** Why a URL must not be fetched, or null. */
 export function skipReason(url: URL, authenticated = false): string | null {
+  if (isLeftOut(url)) return "never to be visited";
   if (BINARY_EXT_RE.test(url.pathname)) return "not a page";
   if (ACTION_URL_RE.test(url.pathname) || ACTION_URL_RE.test(url.search)) return "action link";
   if (authenticated && (AUTH_ACTION_URL_RE.test(url.pathname) || AUTH_ACTION_URL_RE.test(url.search))) return "action link";

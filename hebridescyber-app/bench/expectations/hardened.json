@@ -12,6 +12,7 @@
     "webapp.*",
     "business-logic.*",
     "graphql.*",
+    "ai-tools.*",
     "crawl.*",
     "malware.*",
     "js-secrets.*"

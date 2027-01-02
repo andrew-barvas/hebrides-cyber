@@ -47,7 +47,8 @@ function view(state: string, hostAuthorised = state !== "scoped") {
   };
 }
 
-const REPORT = { id: "r1", status: "published", summary: "Two issues need attention.", published_at: "2026-12-10T10:00:00Z", acknowledged_at: null as string | null };
+const REPORT = { id: "r1", status: "published", summary: "Two issues need attention.", published_at: "2026-12-10T10:00:00Z", acknowledged_at: null as string | null,
+  scanner_results: { total: 42, confirmed: 9, ruled_out: { false_alarm: 30, duplicate: 1, not_a_problem: 0, not_reproduced: 2 }, withdrawn: 0, information: 0, open: 0 } };
 const REPORT_ITEMS = [
   { id: "i1", host: "shop.example.com", severity: "high", title: "Outdated server software on the checkout", priority: 1, outcome: "confirmed", retest_status: "fixed", business_impact: "Customers could be shown a fake payment page." },
 ];
@@ -338,6 +339,7 @@ test("a published report shows its findings, offers the PDF and records that it 
   await expect(page.getByRole("heading", { name: "Your security testing report" })).toBeVisible();
   await expect(page.getByText("Outdated server software on the checkout")).toBeVisible();
   await expect(page.getByText("Confirmed · Fixed (verified)")).toBeVisible();
+  await expect(page.getByText(/We checked 42 scanner results: 9 confirmed, 33 ruled out/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Download PDF" })).toBeVisible();
   await page.getByRole("button", { name: "I've read this report" }).click();
   await expect(page.getByText("You confirmed you've read this report on 2026-12-11.")).toBeVisible();
@@ -562,4 +564,32 @@ test("a customer asks for a test, and messages the team, on a phone", async ({ p
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByRole("list", { name: "Messages" }).getByText("The shop is slow")).toBeVisible();
   await fits();
+});
+
+test("a customer accepts a quote for a test, on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  const quote: Record<string, unknown> = { id: "k1", request_id: "q1", status: "sent", reference: "ENG-7", systems: ["a-long-system-name.shop.example.com"], includes: "Testing signed in as two customers, and a report", days: 3, price_pence: 400000, vat: "extra", valid_until: "2999-01-01", sent_at: "2026-12-21T00:00:00Z", answered_at: null, accepted_name: null, decline_reason: "" };
+  const request = { id: "q1", status: "open", organisation: "Acme Ltd", systems: ["a-long-system-name.shop.example.com"], goal: "G", timing: "", answer: "", engagement_id: null, created_at: "2026-12-20T00:00:00Z", quote };
+  await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
+  const api = await mockApi(page, {
+    "GET /api/engagements": { json: { engagements: [] } },
+    "GET /api/engagement-requests": () => ({ json: { enabled: true, requests: [request] } }),
+    "POST /api/engagement-requests": () => {
+      request.status = "booked";
+      Object.assign(quote, { status: "accepted", accepted_name: "Sam Owner", answered_at: "2026-12-22T00:00:00Z" });
+      return { status: 201, json: { engagementId: ID, notAdded: ["a-long-system-name.shop.example.com"] } };
+    },
+  });
+  await page.goto("/dashboard/engagements");
+  await expect(page.getByText("£4,000 plus VAT (£4,800 in all, at 20%)")).toBeVisible();
+  await page.getByRole("button", { name: "Accept this quote" }).click();
+  await expect(page.getByText(/doesn't give us permission to test/)).toBeVisible();
+  await page.getByLabel("Your full name").fill("Sam Owner");
+  await fits();
+  await page.getByRole("button", { name: "Accept and book the test" }).click();
+  await expect(page.getByText(/Your test is booked\. Nothing is tested yet\./)).toBeVisible();
+  await expect(page.getByText(/Accepted by Sam Owner/)).toBeVisible();
+  await fits();
+  expect(api.to("POST", "/api/engagement-requests")[0].body).toEqual({ action: "accept_quote", quoteId: "k1", name: "Sam Owner" });
 });

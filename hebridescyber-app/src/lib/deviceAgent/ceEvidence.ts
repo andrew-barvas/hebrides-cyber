@@ -53,6 +53,8 @@ const CHECKS: Record<string, Check[]> = {
     { label: "High-risk updates more than 14 days old", good: "none waiting", bad: "some waiting", conflict: "high-risk updates are more than 14 days late", read: patchState },
     { label: "Automatic updates", good: "on", bad: "off", read: "auto_updates" },
   ],
+  // A late update can be the system's or an application's. It counts against the question above, and is shown here too.
+  "updates.patch-window-apps": [{ label: "High-risk updates more than 14 days old, system or application", good: "none waiting", bad: "some waiting", read: patchState }],
 };
 const ADMIN_KEY = "user-access.admin-separation";
 export const CE_DEVICE_QUESTIONS: readonly string[] = [...Object.keys(CHECKS), ADMIN_KEY];

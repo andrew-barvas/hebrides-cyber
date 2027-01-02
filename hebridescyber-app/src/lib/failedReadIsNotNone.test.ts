@@ -146,7 +146,7 @@ describe("the insurance and Cyber Essentials evidence pack", () => {
     expect((await loadEvidencePack(seed().client, "o1", new Date(AT))).company).toBe("Shop Ltd");
   });
 
-  it.each(["ce_self_assessment", "m365_tenants", "workspace_connections", "users", "agent_devices"])("isn't made when %s can't be read", async (table) => {
+  it.each(["ce_self_assessment", "ce_profiles", "m365_tenants", "workspace_connections", "users", "agent_devices"])("isn't made when %s can't be read", async (table) => {
     const db = seed();
     db.fail({ table, op: "select", message: "timeout" });
     await expect(loadEvidencePack(db.client, "o1", new Date(AT))).rejects.toThrow();
