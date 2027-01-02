@@ -41,12 +41,12 @@ async function checksFor(sb: SupabaseClient, ownerId: string, fixed: readonly Fi
   const hand = new Map(fixed.filter((f) => byHand(f.check_id)).map((f) => [key(f.engagementId, f.host, f.check_id), f.id]));
   for (const ids of chunk([...new Set(fixed.map((f) => f.check_id).filter(byHand))])) {
     const read = await readAllRows<{ id: string; engagement_id: string; host: string; check_id: string; watch_check_id: string | null }>(() =>
-      sb.from("engagement_findings").select("id, engagement_id, host, check_id, watch_check_id").eq("owner", ownerId).in("check_id", ids).not("watch_check_id", "is", null)
+      sb.from("engagement_findings").select("id, engagement_id, host, check_id, watch_check_id").eq("owner", ownerId).in("check_id", ids)
     );
     if (!read.ok) throw new Error(read.error.message);
     for (const r of read.rows) {
       const id = hand.get(key(r.engagement_id, r.host, r.check_id));
-      if (id) out.set(id, r.watch_check_id!);
+      if (id && r.watch_check_id) out.set(id, r.watch_check_id);
     }
   }
   return out;

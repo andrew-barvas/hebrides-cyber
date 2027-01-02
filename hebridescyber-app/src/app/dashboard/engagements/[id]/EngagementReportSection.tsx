@@ -85,7 +85,7 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
     setVersions(v?.ok ? ((await v.json()) as { versions: Version[] }).versions : "failed");
     if (!loaded?.items.some((i) => i.retest_status === "fixed")) return;
     const w = await fetch(`/api/engagements/${engagementId}/watch`, { headers: { Authorization: `Bearer ${accessToken}` } }).catch(() => null);
-    setWatch(w?.ok ? ((await w.json()) as { watch: Record<string, Watch> }).watch : "failed");
+    setWatch(w?.ok ? (((await w.json()) as { watch?: Record<string, Watch> }).watch ?? "failed") : "failed");
   }, [engagementId, accessToken, onLoaded]);
 
   useEffect(() => {
