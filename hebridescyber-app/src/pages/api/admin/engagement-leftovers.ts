@@ -40,6 +40,7 @@ const bodySchema = z.discriminatedUnion("action", [
   z.object({ engagementId, action: z.literal("still_there"), id }),
   z.object({ engagementId, action: z.literal("delete"), id }),
 ]);
+const DONE = { removed: "engagement_leftover.removed", ask_customer: "engagement_leftover.customer_asked", still_there: "engagement_leftover.still_there", delete: "engagement_leftover.deleted" } as const;
 const MOVED = "That has just changed. Reload the page.";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -65,8 +66,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (loaded.status === "not_found") return res.status(404).json({ error: "Engagement not found." });
   if (loaded.status !== "ok") return fail(loaded.status === "error" ? loaded.error : null, "Could not load the engagement");
   const engagement = loaded.data;
-  const audit = (verb: string, metadata: Record<string, unknown>) =>
-    logAuditEvent(db, { actorId: staff.id, ownerId: engagement.owner, action: `engagement_leftover.${verb}`, resourceType: "engagement", resourceId: engagement.id, metadata });
+  const audit = (action: string, metadata: Record<string, unknown>) =>
+    logAuditEvent(db, { actorId: staff.id, ownerId: engagement.owner, action, resourceType: "engagement", resourceId: engagement.id, metadata });
 
   if (body.action === "add") {
     const closed = whyNotRecordable(engagement.state);
@@ -81,7 +82,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (list.data.length >= MAX_LEFTOVERS) return res.status(409).json({ error: `This list holds ${MAX_LEFTOVERS} at most, and it's full. Put several together in one entry.` });
     const added = await addLeftover(db, engagement, staff.id, { host, kind: body.kind, what: body.what, how_to_remove: body.howToRemove });
     if (!added.ok) return fail(added.error);
-    await audit("added", { kind: body.kind, host });
+    await audit("engagement_leftover.added", { kind: body.kind, host });
     return res.status(201).json({ id: added.data });
   }
 
@@ -96,7 +97,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           : await deleteLeftover(db, engagement.id, body.id);
   if (!moved.ok) return fail(moved.error);
   if (!moved.data) return res.status(409).json({ error: MOVED });
-  await audit(({ removed: "removed", ask_customer: "customer_asked", still_there: "still_there", delete: "deleted" } as const)[body.action], { kind: moved.data });
+  await audit(DONE[body.action], { kind: moved.data });
   if (body.action === "ask_customer") {
     await notifyCustomer(db, engagement, "please remove something our test left", "Our test added something to one of your systems that we can't remove ourselves. Your engagement page says what it is, where it is and how to remove it.");
   }

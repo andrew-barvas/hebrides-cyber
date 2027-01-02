@@ -6,6 +6,7 @@ vi.mock("next/navigation", () => ({ useParams: () => ({ id: "e1" }) }));
 vi.mock("@/components/app-shell/AppShell", () => ({ useAppSession: () => ({ accessToken: "t" }) }));
 // Each of these has its own tests, and loads its own data.
 vi.mock("@/components/engagements/FixDates", () => ({ FixDates: () => null }));
+vi.mock("@/components/engagements/Leftovers", () => ({ Leftovers: () => null }));
 vi.mock("@/components/engagements/MessageThread", () => ({ MessageThread: () => null }));
 vi.mock("@/components/engagements/ReadinessList", () => ({ ReadinessList: () => null }));
 vi.mock("@/components/engagements/RiskDecisions", () => ({ RiskDecisions: () => null }));
