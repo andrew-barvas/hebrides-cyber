@@ -71,6 +71,13 @@ describe("WorkList", () => {
     expect(screen.queryByRole("option", { name: /Confirmed/ })).toBeNull();
   });
 
+  it("says how to get a test finding marked as fixed checked, and only that one", async () => {
+    list = body({ items: [{ ...TEST, state: "fixed_unchecked" }, { ...SCAN, state: "fixed_unchecked" }] });
+    render(<WorkList token="tok" />);
+    expect(await screen.findByRole("link", { name: "ask for one on the test's page" })).toHaveAttribute("href", "/dashboard/engagements/g1#retests");
+    expect(screen.getAllByText(/Only a retest can confirm this/)).toHaveLength(1);
+  });
+
   it("takes the middle step where a product's own rules need one", async () => {
     list = body({ items: [{ ...THREAT, state: "fixed_unchecked" }, { ...SCAN, state: "in_progress", fixFailed: true }] });
     render(<WorkList token="tok" />);

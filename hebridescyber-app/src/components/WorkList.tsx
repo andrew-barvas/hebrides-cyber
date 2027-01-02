@@ -86,6 +86,15 @@ function Row({ item, people, busy, send }: { item: WorkItem; people: Assignee[];
         </p>
         <p className="break-all text-xs text-cybermuted">{item.host}</p>
         {item.returned && <p className="text-xs text-warning">A retest showed this was fixed, but a later scan has seen it again.</p>}
+        {item.product === "test" && item.state === "fixed_unchecked" && item.href && (
+          <p className="text-xs text-cybermuted">
+            Only a retest can confirm this. Once your report is published,{" "}
+            <Link href={`${item.href}#retests`} className="underline">
+              ask for one on the test&apos;s page
+            </Link>
+            .
+          </p>
+        )}
         {item.fixFailed && <p className="text-xs text-warning">Marked as fixed, but our last check still found it.</p>}
         <p className="text-xs text-cybermuted">Why here: {item.reason}</p>
       </div>

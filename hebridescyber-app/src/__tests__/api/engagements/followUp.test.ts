@@ -90,6 +90,45 @@ describe("asking for a retest", () => {
     expect(json.terms).toMatchObject({ left: 2, problem: null });
   });
 
+  describe("and the work list", () => {
+    const LATER = "2026-12-20T00:00:00Z";
+    beforeEach(() => {
+      const check = (row: Record<string, unknown>) => Object.assign(row, { check_id: `check-${String(row.id).slice(-2)}`, remediation: "", business_impact: "" });
+      db.tables.engagement_report_items.forEach(check);
+      itemRow(FIXED).retested_at = "2026-12-10T00:00:00Z";
+      Object.assign(db.tables, {
+        engagement_findings: [], engagement_risk_decisions: [], finding_triage: [], finding_lifecycle: [],
+        engagement_finding_work: [{ id: "w1", engagement_id: EID, owner: "o1", host: "a.example", check_id: itemRow(LOW).check_id, status: "fixed", status_at: LATER, assignee: null, due_on: null, issue_key: null, issue_url: null, updated_at: LATER }],
+      });
+    });
+    const seenAgain = () => db.tables.finding_lifecycle.push({ id: "l1", owner: "o1", target_host: "a.example", check_id: itemRow(FIXED).check_id, first_seen_at: LATER, last_seen_at: LATER, resolved_at: null });
+    const listed = async () => (await call(retests, "GET")).json;
+
+    it("says which findings are marked as fixed", async () => {
+      const json = await listed();
+      expect(json.work_read).toBe(true);
+      expect(json.items).toMatchObject([{ id: HIGH, marked_fixed: false, returned: false }, { id: LOW, marked_fixed: true, returned: false }]);
+    });
+
+    it("lets one that has come back since its retest be tested again, and only then", async () => {
+      expect((await ask({ itemIds: [FIXED] })).status).toBe(400);
+      seenAgain();
+      expect((await listed()).items.find((i: { id: string }) => i.id === FIXED)).toMatchObject({ returned: true, marked_fixed: false });
+      expect((await ask({ itemIds: [FIXED] })).status).toBe(201);
+    });
+
+    it("still takes a request when it can't be read, but not for one that may have come back", async () => {
+      seenAgain();
+      db.failing.engagement_finding_work = { message: "secret table" };
+      expect(await listed()).toMatchObject({ work_read: false, items: [{ id: HIGH, marked_fixed: false }, { id: LOW, marked_fixed: false }] });
+      const refused = await ask({ itemIds: [FIXED] });
+      expect(refused.status).toBe(503);
+      expect(refused.raw).not.toContain("secret table");
+      expect(db.tables.engagement_retests).toHaveLength(0);
+      expect((await ask()).status).toBe(201);
+    });
+  });
+
   it("stores who gave permission, for what and until when, in our words", async () => {
     expect((await ask()).status).toBe(201);
     const [stored] = db.tables.engagement_retests;

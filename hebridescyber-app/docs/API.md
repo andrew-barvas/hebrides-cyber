@@ -1966,6 +1966,10 @@ while the board is paused, and 600 requests an hour per account (`429` with
   the caller's own side's pause. The account's owner, an admin or an assigned
   tester can pause; a tester can't restart. Signed-in sessions only. Restarting
   extends nothing and authorises nothing.
+- `GET /api/engagements/{id}/retests` → `items` also says, for each finding, whether
+  the work list has it `marked_fixed`, and whether it has `returned`: a scan saw it
+  after a retest passed, so it can be chosen again. `work_read` is `false` when that
+  couldn't be read.
 - `POST /api/admin/engagement-retests { action: "plan", retestId, plannedFor }`
   sets the date of a waiting retest, or clears it with `null`. It must be in the
   future and inside the customer's permission (`400`), and the retest must still
