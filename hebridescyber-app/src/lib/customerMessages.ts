@@ -94,6 +94,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
       { id: "new-sign-in", title: "New sign-in", when: "Your account is signed in to from a browser we haven't seen you use before.", goesTo: "Email to the person whose sign-in it is", control: { note: ALWAYS } },
       { id: "two-factor", title: "Two-factor sign-in needed", when: "Your team's owner asks everyone to use it and you haven't set it up.", goesTo: "Email to that team member", control: { note: ALWAYS } },
       { id: "access-review", title: "Team access review due", when: "It is time to confirm who should still be on your team. Once each time one is due.", goesTo: OWNER, control: { note: "Set how often, or turn it off, on your account page" } },
+      { id: "ce-renewal", title: "Cyber Essentials renewal", when: "The certificate you told us about runs out: 60 days before, 14 days before, and once it has.", goesTo: OWNER, control: { note: "Only if you give us the date" } },
       { id: "document-request", title: "Document request", when: "Someone asks for a document on your public profile. They are emailed your answer.", goesTo: OWNER, control: { note: "Only for documents you offer on request" } },
     ],
   },

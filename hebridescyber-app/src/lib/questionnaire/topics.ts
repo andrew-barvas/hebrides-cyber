@@ -11,6 +11,7 @@
 //     answers it, such as an uploaded document;
 //   - the customer's own self-assessment answers are cited as theirs, at
 //     medium confidence, never as something we checked.
+import { cloudGap, MFA_ADMINS, MFA_EVERYONE } from "../ceCloudServices";
 import { deviceConflict, deviceLines, deviceSupport } from "../deviceAgent/ceEvidence";
 import { AGENT_AVAILABLE } from "../deviceAgent/agentRelease";
 import { CE_QUESTIONS, type CeAnswerValue } from "../ceSelfAssessment";
@@ -75,11 +76,13 @@ const PRACTICE: Record<string, string> = {
   "secure-config.device-lock": "every device needs a PIN, password or biometric to unlock, with brute-force protection",
   "user-access.unique-accounts": "every user has their own named account, created through an approved process",
   "user-access.admin-separation": "administrator rights are limited to those who need them, used from separate admin accounts and reviewed",
-  "user-access.mfa": "multi-factor authentication is enabled on all cloud services and for administrative access where available",
+  "user-access.mfa": "multi-factor authentication is on for everyone who uses our cloud services, wherever it is offered",
+  "user-access.mfa-admins": "multi-factor authentication is on for every administrator of our cloud services, wherever it is offered",
   "malware.protection": "anti-malware software or application allow-listing is active on every in-scope device",
   "malware.updates": "malware protection updates automatically and scans files on access",
   "updates.supported": "all software on in-scope devices is licensed and supported by its vendor",
-  "updates.patch-window": "critical and high-risk security updates are applied within 14 days of release",
+  "updates.patch-window": "critical and high-risk security updates for operating systems, routers and firewalls are installed within 14 days of release",
+  "updates.patch-window-apps": "critical and high-risk security updates for applications are installed within 14 days of release",
 };
 
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -165,7 +168,13 @@ function mfa({ facts }: Ctx): Resolved {
     const where = facts.m365CheckedAt && facts.workspaceCheckedAt ? "Microsoft 365 and Google Workspace" : facts.m365CheckedAt ? "Microsoft 365" : "Google Workspace";
     return draft(`Yes. Multi-factor authentication is in place for our ${where} accounts; a check of the tenant found no accounts without it.`, "high", checked);
   }
-  return fromDeclared(facts, ["user-access.mfa"]) ?? needsAnswer("Connect Microsoft 365 or Google Workspace in Integrations to have MFA checked, or answer it yourself.");
+  const mfaKeys = [MFA_EVERYONE, MFA_ADMINS];
+  const off = cloudGap(facts.cloud, MFA_EVERYONE, { names: false });
+  if (off) {
+    const found = mfaKeys.map((k) => declaredOf(facts, k)).filter((a): a is DeclaredAnswer => a !== null);
+    return draft(`No, not on every service. ${off}.`, "medium", [{ source: "ce_self_assessment", label: "Your list of cloud services", detail: `${off}.`, date: null }, ...found.map(declaredCite)], "This goes by the cloud services on your Cyber Essentials page. Turn MFA on where it's off, or correct the list.");
+  }
+  return fromDeclared(facts, mfaKeys) ?? needsAnswer("Connect Microsoft 365 or Google Workspace in Integrations to have MFA checked, or answer it yourself.");
 }
 
 const EMAIL_GAP = /^dns\.(spf|dmarc|dkim)/;
@@ -236,7 +245,7 @@ function patching({ facts }: Ctx): Resolved {
   if (dev && scanned && dev.reporting === dev.total) {
     return draft(`Yes. All ${dev.reporting} of our enrolled devices apply high-risk security updates within 14 days, and our internet-facing systems show no known-vulnerable software.`, "high", cites);
   }
-  const declared = fromDeclared(facts, ["updates.patch-window"], cites);
+  const declared = fromDeclared(facts, ["updates.patch-window", "updates.patch-window-apps"], cites);
   if (declared) return declared;
   if (dev || scanned) {
     const what = dev ? `${dev.reporting} enrolled device${dev.reporting === 1 ? "" : "s"}` : "our internet-facing systems";
