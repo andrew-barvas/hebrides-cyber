@@ -113,7 +113,7 @@ export function speedLimitOf(results: Record<string, unknown> | null | undefined
 }
 
 /** What a scan held to a list of pages never to visit (leftOut.ts) stores: the list, and the checks that can't keep to one. */
-export type LeftOutResult = { status: "checked"; paths: string[]; notRun: string[] };
+export type LeftOutResult = { status: "checked"; paths: string[]; notRun: string[]; since?: string | null };
 
 export function leftOutOf(results: Record<string, unknown> | null | undefined): LeftOutResult | null {
   const v = results?.leftOut as LeftOutResult | null | undefined;

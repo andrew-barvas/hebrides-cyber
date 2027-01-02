@@ -1152,7 +1152,7 @@ export async function executeScan(
     baseResults = results;
     // Stored with the scan, so the report and the next comparison know what wasn't looked at.
     const own = currentLeftOut();
-    const leftOut: LeftOutResult | null = own ? { status: "checked", paths: own.paths, notRun: [] } : null;
+    const leftOut: LeftOutResult | null = own ? { status: "checked", paths: own.paths, notRun: [], since: own.since ?? null } : null;
     if (leftOut) Object.assign(results, { leftOut });
     ({ findings } = summariseResults(results));
 

@@ -201,13 +201,13 @@ describe("findings on a listed page", () => {
 
 describe("reading the list", () => {
   const rows = [
-    { id: "1", owner: "o1", target_url: "https://shop.test/", never_visit: ["/admin"] },
-    { id: "2", owner: "o1", target_url: "https://www.shop.test/app", never_visit: ["/admin", "/pay"] },
+    { id: "1", owner: "o1", target_url: "https://shop.test/", never_visit: ["/admin"], never_visit_since: "2026-12-01T00:00:00Z" },
+    { id: "2", owner: "o1", target_url: "https://www.shop.test/app", never_visit: ["/admin", "/pay"], never_visit_since: "2027-01-01T00:00:00Z" },
     { id: "3", owner: "o1", target_url: "https://other.test/", never_visit: ["/other"] },
     { id: "4", owner: "o2", target_url: "https://shop.test/", never_visit: ["/theirs"] },
   ];
   it("joins every list the account keeps for the same host", async () => {
-    expect(await loadLeftOut(memoryDb({ monitored_targets: rows }).client, "o1", "https://shop.test/new")).toEqual({ ok: true, leftOut: { host: "shop.test", paths: ["/admin", "/pay"] } });
+    expect(await loadLeftOut(memoryDb({ monitored_targets: rows }).client, "o1", "https://shop.test/new")).toEqual({ ok: true, leftOut: { host: "shop.test", paths: ["/admin", "/pay"], since: "2027-01-01T00:00:00Z" } });
     expect(await loadLeftOut(memoryDb({ monitored_targets: [] }).client, "o1", "https://shop.test/")).toEqual({ ok: true, leftOut: null });
   });
   it("is an error when it can't be read, and no list before the migration", async () => {
@@ -219,5 +219,21 @@ describe("reading the list", () => {
     };
     expect(await loadLeftOut(failing("57014"), "o1", "https://shop.test/")).toEqual({ ok: false, error: "no" });
     expect(await loadLeftOut(failing("42703"), "o1", "https://shop.test/")).toEqual({ ok: true, leftOut: null });
+  });
+});
+
+describe("a finding whose id doesn't say which page it was on", () => {
+  const sees = (since: string | null) => canDetectFromResults({ leftOut: { status: "checked", paths: ["/admin"], notRun: [], since }, tls: { status: "checked" }, crawl: { status: "checked" } });
+  const gap = { checkId: "crawl.header-gap:x-frame-options" };
+  it("isn't fixed just because we stopped visiting where it was", () => {
+    expect(sees("2027-01-01T00:00:00Z")({ ...gap, lastSeenAt: "2026-12-31T00:00:00Z" })).toBe(false);
+    expect(sees("2027-01-01T00:00:00Z")(gap)).toBe(false);
+    expect(sees(null)({ ...gap, lastSeenAt: "2026-12-31T00:00:00Z" })).toBe(false);
+  });
+  it("can be fixed once a scan that kept to the list has seen it", () => {
+    expect(sees("2027-01-01T00:00:00Z")({ ...gap, lastSeenAt: "2027-01-01T04:00:00Z" })).toBe(true);
+  });
+  it("can be fixed as usual when it isn't about a page", () => {
+    expect(sees("2027-01-01T00:00:00Z")({ checkId: "tls.weak-protocol", lastSeenAt: "2026-12-31T00:00:00Z" })).toBe(true);
   });
 });

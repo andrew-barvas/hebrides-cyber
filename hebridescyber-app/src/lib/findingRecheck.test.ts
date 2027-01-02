@@ -11,6 +11,7 @@ vi.mock("./scanners/fingerprint", () => ({ checkFingerprint: m.fingerprint }));
 import { ACTIVE_TESTING_OFF_SINCE } from "./activeTesting";
 import { executeFindingRecheck } from "./findingRecheck";
 import { recheckTools, toolsForRecheck } from "./findingRetest";
+import { leavingOut } from "./leftOut";
 import { memoryDb } from "./threatWatch/testDb";
 import { HaltController, runWithHalt } from "./toolHalt";
 
@@ -83,6 +84,31 @@ describe("executeFindingRecheck", () => {
     expect(lifecycle(db).resolved_at).toBeNull();
     expect(db.rows("scans")[0].status).toBe("running");
     expect(outcomeOf(db)).toBeUndefined();
+  });
+
+  describe("on a site with a list of pages never to visit", () => {
+    const held = <T>(fn: () => Promise<T>) => leavingOut({ host: "shop.test", paths: ["/admin"], since: "2026-12-15T00:00:00Z" }, fn);
+    const ZAP = "zap.alert:Old script";
+    const zap = { checkIds: [ZAP], tools: ["zap" as const], profile: "full" as const };
+    const zapSaw = () => m.run.mockResolvedValue({ extended: { zap: { status: "completed" } }, findings: [], supersedesReconSubdomains: false });
+
+    it("doesn't start a tool that can't keep to it, or look for a worker that could", async () => {
+      const db = seed();
+      expect(await held(() => executeFindingRecheck(db.client, job, "s1", plan))).toEqual({ ok: true, outcome: "not_checked" });
+      expect(m.run).not.toHaveBeenCalled();
+      expect(lifecycle(db).resolved_at).toBeNull();
+    });
+    it("doesn't call it fixed when it may have been on one of those pages", async () => {
+      zapSaw();
+      const db = seed({ finding_lifecycle: [row(ZAP)] });
+      expect(await held(() => executeFindingRecheck(db.client, job, "s1", zap))).toEqual({ ok: true, outcome: "not_checked" });
+      expect(lifecycle(db, ZAP).resolved_at).toBeNull();
+    });
+    it("does when it was seen since the list began, and now isn't", async () => {
+      zapSaw();
+      const db = seed({ finding_lifecycle: [row(ZAP, { last_seen_at: "2026-12-20T00:00:00Z" })] });
+      expect(await held(() => executeFindingRecheck(db.client, job, "s1", zap))).toEqual({ ok: true, outcome: "fixed" });
+    });
   });
 
   it("never calls a tool that failed a fix", async () => {

@@ -17,7 +17,8 @@ import { leftOutPattern, matchesLeftOut, sameSiteHost } from "./leftOutPaths";
 import { readAllRows } from "./pagedRead";
 import { fetchByHop } from "./toolHalt";
 
-export type LeftOut = { host: string; paths: string[] };
+/** `since`: when the list last gained an entry. */
+export type LeftOut = { host: string; paths: string[]; since?: string | null };
 const list = new AsyncLocalStorage<LeftOut>();
 
 export class LeftOutError extends Error {
@@ -79,9 +80,13 @@ export async function keepBrowserOut(page: Pick<Page, "route">, start: string): 
 export async function loadLeftOut(sb: SupabaseClient, ownerId: string, targetUrl: string): Promise<{ ok: true; leftOut: LeftOut | null } | { ok: false; error: string }> {
   if (!URL.canParse(targetUrl)) return { ok: true, leftOut: null };
   const host = new URL(targetUrl).hostname;
-  const read = await readAllRows<{ id: string; target_url: string; never_visit: string[] | null }>(() => sb.from("monitored_targets").select("id, target_url, never_visit").eq("owner", ownerId));
+  const read = await readAllRows<{ id: string; target_url: string; never_visit: string[] | null; never_visit_since?: string | null }>(() => sb.from("monitored_targets").select("id, target_url, never_visit, never_visit_since").eq("owner", ownerId));
   // Before migration 213 nobody can have a list.
   if (!read.ok) return isMissingSchemaError(read.error) ? { ok: true, leftOut: null } : { ok: false, error: read.error.message };
-  const paths = read.rows.filter((r) => URL.canParse(r.target_url) && sameSiteHost(new URL(r.target_url).hostname, host)).flatMap((r) => r.never_visit ?? []);
-  return { ok: true, leftOut: paths.length ? { host, paths: [...new Set(paths)] } : null };
+  const rows = read.rows.filter((r) => r.never_visit?.length && URL.canParse(r.target_url) && sameSiteHost(new URL(r.target_url).hostname, host));
+  if (rows.length === 0) return { ok: true, leftOut: null };
+  const times = rows.map((r) => r.never_visit_since ?? null);
+  // One list whose start we don't know leaves the whole start unknown.
+  const since = times.includes(null) ? null : times.reduce((a, b) => (Date.parse(b!) > Date.parse(a!) ? b : a));
+  return { ok: true, leftOut: { host, paths: [...new Set(rows.flatMap((r) => r.never_visit ?? []))], since } };
 }

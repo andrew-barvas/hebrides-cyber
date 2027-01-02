@@ -57,7 +57,7 @@ describe("POST /api/account/never-visit", () => {
   it("refuses an entry that would leave out a page a scan starts from, on any site with that host", async () => {
     const res = await post({ targetUrl: "https://shop.test/", paths: ["/app"] });
     expect(res._getStatusCode()).toBe(400);
-    expect(res._getJSONData().error).toContain("https://www.shop.test/app");
+    expect((res._getJSONData() as { error: string }).error).toContain("https://www.shop.test/app");
     expect(site("mine").never_visit).toEqual([]);
   });
 

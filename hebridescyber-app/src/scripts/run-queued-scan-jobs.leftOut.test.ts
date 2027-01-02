@@ -17,7 +17,7 @@ function setup(): MemoryDb {
     scans: [{ id: "scan-1", owner: "o1", target_url: SITE, status: "queued" }],
     subscriptions: [{ owner: "o1", plan: "tier_a", status: "active" }],
     users: [{ id: "o1", email: "owner@x.test", is_admin: false }],
-    monitored_targets: [{ id: "t1", owner: "o1", target_url: SITE, never_visit: ["/admin"] }],
+    monitored_targets: [{ id: "t1", owner: "o1", target_url: SITE, never_visit: ["/admin"], never_visit_since: "2027-01-01T00:00:00Z" }],
     exposure_rechecks: [],
     threat_rechecks: [],
   });
@@ -37,7 +37,7 @@ describe("a site with a list", () => {
       return { ok: true, score: 90 };
     });
     await run(setup());
-    expect(held).toEqual({ host: "shop.test", paths: ["/admin"] });
+    expect(held).toEqual({ host: "shop.test", paths: ["/admin"], since: "2027-01-01T00:00:00Z" });
     expect(currentLeftOut()).toBeUndefined();
   });
 

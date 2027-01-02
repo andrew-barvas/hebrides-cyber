@@ -12,11 +12,13 @@
 // doesn't have are all "not checked". They are never "fixed".
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "./audit";
+import type { LeftOutResult } from "./checkGaps";
 import { hostOf } from "./findingLifecycle";
 import { recheckOutcome, type RetestOutcome } from "./findingRetest";
+import { currentLeftOut } from "./leftOut";
 import { pickRepoForTarget, type RepoConnectionRow } from "./repoTargets";
 import { MAX_AUTO_RETRIES } from "./scanFailure";
-import { EXTENDED_TOOL_NAMES, isNonIntrusiveProfile, type ExtendedToolName, type ScanProfile } from "./scanProfiles";
+import { EXTENDED_TOOL_NAMES, isNonIntrusiveProfile, KEEPS_TO_LEFT_OUT, type ExtendedToolName, type ScanProfile } from "./scanProfiles";
 import { activeTestingEnabled } from "./activeTesting";
 import { runExtendedTools } from "./scanExecution";
 import { checkFingerprint } from "./scanners/fingerprint";
@@ -32,7 +34,7 @@ const REPO_TOOLS: ReadonlySet<ExtendedToolName> = new Set<ExtendedToolName>(["se
 /** Thrown when another worker may do better. */
 class TryAnotherWorker extends Error {}
 
-/** When a scan last saw it. A passive run can only call it fixed if a passive run has seen it (activeTesting.ts). */
+/** When a scan last saw it: a passive run, or one held to a list of pages never to visit, can only call it fixed if one like it has seen it. */
 async function lastSeenAt(sb: SupabaseClient, job: RecheckJob, checkId: string): Promise<string | null> {
   const { data, error } = await sb.from("finding_lifecycle").select("last_seen_at").eq("owner", job.owner).eq("target_host", hostOf(job.target_url) ?? "").eq("check_id", checkId).maybeSingle();
   if (error) throw new Error(`Could not read when the finding was last seen: ${error.message}`);
@@ -45,6 +47,9 @@ async function look(sb: SupabaseClient, job: RecheckJob, plan: FindingRecheckPla
   const disabled = disabledToolsForScan(switches);
   // One of the tools that reported it won't run, so its silence would prove nothing.
   if (plan.tools.length === 0 || plan.tools.some((t) => disabled.has(t))) return "not_checked";
+  // The same for a tool that can't keep to the site's list of pages never to visit (leftOut.ts).
+  const own = currentLeftOut();
+  if (own && plan.tools.some((t) => !KEEPS_TO_LEFT_OUT.has(t))) return "not_checked";
 
   let repo: string | null = null;
   if (plan.tools.some((t) => REPO_TOOLS.has(t))) {
@@ -67,7 +72,8 @@ async function look(sb: SupabaseClient, job: RecheckJob, plan: FindingRecheckPla
   const { extended, findings } = await runExtendedTools(job.target_url, repo, null, technologies, config, sb, job.owner, [], isNonIntrusiveProfile(plan.profile));
   // A stopped tool also sees nothing, and that isn't a fix.
   assertNotHalted();
-  const outcome = recheckOutcome(plan.checkIds, { findings, extended }, activeTestingEnabled() ? null : await lastSeenAt(sb, job, plan.checkIds[0]));
+  const leftOut: LeftOutResult | null = own ? { status: "checked", paths: own.paths, notRun: [], since: own.since ?? null } : null;
+  const outcome = recheckOutcome(plan.checkIds, { findings, extended, ...(leftOut ? { leftOut } : {}) }, activeTestingEnabled() && !own ? null : await lastSeenAt(sb, job, plan.checkIds[0]));
   // The quick-scan worker has none of these tools and can pick this job up first.
   const missing = plan.tools.some((t) => (extended[t] as { status?: string } | undefined)?.status === "not_configured");
   if (outcome === "not_checked" && missing && (job.retry_count ?? 0) < MAX_AUTO_RETRIES) throw new TryAnotherWorker("This worker doesn't have the tool that found it.");
