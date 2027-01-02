@@ -18,15 +18,16 @@ import { loadEligibleOwners } from "../emergingThreatAlerts";
 import { escapeHtml } from "../email";
 import { FEED_LABELS, type AdvisoryFeed } from "./advisoryFacts";
 import { peopleChannels } from "./alertRouting";
-import { accessFor, loadOwnerSettings, loadThreatMeta, MAX_SEND_ATTEMPTS, realDeps, emailsOf, recipientIds, releaseLease, selectIn, settingsFor, takeLease, threatLink, threatPath, UNSENT_MAX_DAYS, type AlertDeps, type ThreatMeta } from "./alerts";
+import { accessFor, loadOwnerSettings, loadThreatMeta, MAX_SEND_ATTEMPTS, realDeps, retryDue, emailsOf, recipientIds, releaseLease, settingsFor, takeLease, threatLink, threatPath, UNSENT_MAX_DAYS, type AlertDeps, type ThreatMeta } from "./alerts";
 import { readThreatSwitches, threatWatchEnabled } from "./config";
 import { SETTLED_STATUSES, type ExposureStatus } from "./transitions";
 import { recordNotice } from "../notices";
+import { chunk, PAGE_ROWS } from "../pagedRead";
 
 export type ChangeKind = "ransomware" | "exploited" | "exploit_public" | "likelihood" | "fix_advice";
 export type ThreatChange = { id: string; threat_id: string; cve_id: string; kind: ChangeKind; from_score: number | string | null; to_score: number | string | null; source: string | null; created_at: string };
 type Exposure = { id: string; owner: string; threat_id: string; verdict: string; status: string | null; first_seen_at: string };
-type Ledger = { change_id: string; owner: string; channels_sent: string[]; attempts: number; notified_at: string | null; gave_up_at: string | null };
+type Ledger = { change_id: string; owner: string; channels_sent: string[]; attempts: number; notified_at: string | null; gave_up_at: string | null; created_at: string };
 export type ChangeAlertSummary = { skipped: string | null; changes: number; messagesSent: number; accountsTold: number; gaveUp: number; errors: string[] };
 
 const percent = (v: number | string | null) => `${Math.round(Number(v) * 100)}%`;
@@ -57,12 +58,12 @@ function changeLines(changes: ThreatChange[]): string[] {
   return [...changes.map(changeLine), ...(changes.some((c) => c.kind === "likelihood") ? [EPSS_NOTE] : [])];
 }
 
-export function changeEmail(threat: ThreatMeta, changes: ThreatChange[], assets: number, siteUrl: string): { subject: string; html: string } {
+export function changeEmail(threat: ThreatMeta, changes: ThreatChange[], assets: number, siteUrl: string, owner: string): { subject: string; html: string } {
   const lines = changes.map((c) => `<li>${escapeHtml(changeLine(c))}</li>`).join("");
   const note = changes.some((c) => c.kind === "likelihood") ? `<p style="color:#666;font-size:12px">${escapeHtml(EPSS_NOTE)}</p>` : "";
   const html =
     `<p>Something has changed about ${escapeHtml(threat.name)}, which affects or may affect ${assets === 1 ? "1 of your assets" : `${assets} of your assets`}.</p><ul>${lines}</ul>` +
-    `<p><a href="${escapeHtml(threatLink(siteUrl, threat.slug))}">See the fix and every affected asset</a></p>${note}` +
+    `<p><a href="${escapeHtml(threatLink(siteUrl, threat.slug, owner))}">See the fix and every affected asset</a></p>${note}` +
     `<p style="color:#666;font-size:12px">You can switch these off under Integrations, Threat Watch alerts.</p>`;
   return { subject: changeTitle(threat, changes), html };
 }
@@ -77,6 +78,33 @@ export function affectedBy(change: ThreatChange, exposures: Exposure[]): Exposur
       !SETTLED_STATUSES.has(e.status as ExposureStatus) &&
       Date.parse(e.first_seen_at) < Date.parse(change.created_at)
   );
+}
+
+/**
+ * Who has been told about these changes, all of them: one change can have a
+ * row for more accounts than a single answer holds, and a missing row reads as
+ * "not told yet". The table has no id, so this pages by position; only the
+ * job holding the lease writes to it.
+ */
+async function readLedger(supabase: SupabaseClient, changeIds: string[]): Promise<Ledger[]> {
+  const out: Ledger[] = [];
+  for (const ids of chunk(changeIds)) {
+    for (let from = 0; ; ) {
+      const { data, error } = await supabase
+        .from("threat_change_alerts")
+        .select("change_id, owner, channels_sent, attempts, notified_at, gave_up_at, created_at")
+        .in("change_id", ids)
+        .order("change_id", { ascending: true })
+        .order("owner", { ascending: true })
+        .range(from, from + PAGE_ROWS - 1);
+      if (error) throw new Error(`Could not read who was told: ${error.message}`);
+      const rows = (data ?? []) as Ledger[];
+      if (rows.length === 0) break;
+      out.push(...rows);
+      from += rows.length;
+    }
+  }
+  return out;
 }
 
 export async function runChangeAlerts(supabase: SupabaseClient, opts: { now?: Date; siteUrl?: string; deps?: Partial<AlertDeps> } = {}): Promise<ChangeAlertSummary> {
@@ -117,7 +145,7 @@ export async function runChangeAlerts(supabase: SupabaseClient, opts: { now?: Da
     }
     const threats = await loadThreatMeta(supabase, threatIds);
     const settings = await loadOwnerSettings(supabase, [...new Set(exposures.map((e) => e.owner))]);
-    const ledger = new Map((await selectIn<Ledger>(supabase, "threat_change_alerts", "change_id, owner, channels_sent, attempts, notified_at, gave_up_at", "change_id", changes.map((c) => c.id))).map((l) => [`${l.change_id}|${l.owner}`, l]));
+    const ledger = new Map((await readLedger(supabase, changes.map((c) => c.id))).map((l) => [`${l.change_id}|${l.owner}`, l]));
 
     // One message per account and threat, however many changes it covers.
     const groups = new Map<string, { owner: string; threat: ThreatMeta; changes: ThreatChange[]; exposures: Map<string, Exposure> }>();
@@ -126,7 +154,7 @@ export async function runChangeAlerts(supabase: SupabaseClient, opts: { now?: Da
       if (!threat) continue;
       for (const e of affectedBy(c, exposures)) {
         const done = ledger.get(`${c.id}|${e.owner}`);
-        if (done?.notified_at || done?.gave_up_at) continue;
+        if (done?.notified_at || done?.gave_up_at || (done && !retryDue(done.attempts, done.created_at, now))) continue;
         const key = `${e.owner}|${c.threat_id}`;
         const g = groups.get(key) ?? { owner: e.owner, threat, changes: [] as ThreatChange[], exposures: new Map<string, Exposure>() };
         if (!g.changes.includes(c)) g.changes.push(c);
@@ -157,15 +185,15 @@ export async function runChangeAlerts(supabase: SupabaseClient, opts: { now?: Da
         const sent = new Map(g.changes.map((c) => [c.id, new Set(ledger.get(`${c.id}|${g.owner}`)?.channels_sent ?? [])]));
         // Once, on the first try: a retry is for a channel that failed.
         const firstTry = g.changes.filter((c) => !ledger.has(`${c.id}|${g.owner}`));
-        if (firstTry.length > 0) await recordNotice(supabase, { owner: g.owner, people, kind: "threat-change", title: changeTitle(g.threat, firstTry), path: threatPath(g.threat.slug) });
+        if (firstTry.length > 0) await recordNotice(supabase, { owner: g.owner, people, kind: "threat-change", title: changeTitle(g.threat, firstTry), path: threatPath(g.threat.slug, g.owner) });
         const failures: string[] = [];
         for (const channel of needed) {
           const lacking = g.changes.filter((c) => !sent.get(c.id)!.has(channel));
           if (lacking.length === 0) continue;
-          const link = threatLink(siteUrl, g.threat.slug);
+          const link = threatLink(siteUrl, g.threat.slug, g.owner);
           try {
             if (channel === "email") {
-              const r = await deps.sendEmail({ to: emails, ...changeEmail(g.threat, lacking, g.exposures.size, siteUrl) });
+              const r = await deps.sendEmail({ to: emails, ...changeEmail(g.threat, lacking, g.exposures.size, siteUrl, g.owner) });
               if (!r.ok) throw new Error(r.error ?? "the email provider refused it");
             } else if (channel === "slack") await deps.sendSlack(owner.slackWebhookUrl!, changeTitle(g.threat, lacking), changeLines(lacking), link);
             else await deps.sendTeams(owner.teamsWebhookUrl!, changeTitle(g.threat, lacking), changeLines(lacking), link);
