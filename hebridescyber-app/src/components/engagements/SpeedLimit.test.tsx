@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { RUNS_UNDER_A_LIMIT } from "@/lib/checkGaps";
+import { toolsUnderALimit } from "@/lib/checkGaps";
 import { SpeedLimit } from "./SpeedLimit";
 
 const answer = (ok: boolean, body: object) => vi.fn(async () => ({ ok, json: async () => body }) as Response);
@@ -19,9 +19,10 @@ describe("the speed limit", () => {
     show();
     expect(screen.getByText("No more than 5 requests a second to each system.")).toBeInTheDocument();
     expect(screen.getByText(/can't hold back what a person sends by hand/)).toBeInTheDocument();
-    // Whatever toolSpeed.ts says has been measured is what the page lists.
-    if (RUNS_UNDER_A_LIMIT.length === 0) expect(screen.getByText(/At the moment that is all of our attack tools/)).toBeInTheDocument();
-    else for (const name of RUNS_UNDER_A_LIMIT) expect(screen.getByText(/Attack tools that can run under it:/)).toHaveTextContent(name, { normalizeWhitespace: true });
+    const { run, not } = toolsUnderALimit(5);
+    if (run.length === 0) expect(screen.getByText(/At the moment that is all of our attack tools/)).toBeInTheDocument();
+    else expect(screen.getByText(/^Attack tools that can run at this speed:/)).toHaveTextContent(run.join(", "));
+    expect(screen.getByText(/^Don't run with a limit this low, or at all:/)).toHaveTextContent(not.join(", "));
   });
 
   it("says before one is set that a low limit takes longer and may leave checks unfinished", () => {

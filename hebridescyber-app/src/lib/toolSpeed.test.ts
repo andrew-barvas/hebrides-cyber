@@ -95,5 +95,8 @@ describe("speedPlan", () => {
     expect(hold("katana", ["-rl", "10", "-u", "x"], 5)).toEqual(["-rl", "5", "-u", "x"]);
     expect(hold("katana", ["-rl", "10"], 20)).toEqual(["-rl", "10"]);
     expect(hold("sqlmap", ["-u", "x"], 4)).toEqual(["-u", "x", "--delay", "0.250"]);
+    // One at a time, a tenth slower than the limit. Without its own -maxtime, which ends it half-way as if it had finished.
+    expect(hold("ffuf", ["-rate", "20", "-t", "10", "-maxtime", "120"], 5)).toEqual(["-rate", "20", "-t", "1", "-maxtime", "0", "-p", "0.220"]);
+    expect(hold("nuclei", ["-rl", "50"], 10)).toEqual(["-rl", "1", "-c", "1", "-bs", "1", "-rld", "110ms"]);
   });
 });

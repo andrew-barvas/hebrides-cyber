@@ -8,7 +8,7 @@
 // as are the programs with an option that went over.
 
 type Args = readonly string[];
-type Program = {
+export type Program = {
   /** The checks that need it, by their name in a scan's results. */
   checks: string[];
   hold?: (args: Args, perSecond: number) => string[];
@@ -26,6 +26,9 @@ function option(args: Args, name: string, value: string): string[] {
   const at = args.indexOf(name);
   return at < 0 ? [...args, name, value] : args.map((a, i) => (i === at + 1 ? value : a));
 }
+const set = (args: Args, options: Record<string, string>): string[] => Object.entries(options).reduce((a, [name, value]) => option(a, name, value), [...args]);
+/** Seconds between requests, a tenth longer than the limit needs. */
+const gap = (perSecond: number) => 1.1 / perSecond;
 /** As above, for one that may already be slower than the limit. */
 function slower(args: Args, name: string, perSecond: number): string[] {
   const now = Number(args[args.indexOf(name) + 1]);
@@ -34,14 +37,15 @@ function slower(args: Args, name: string, perSecond: number): string[] {
 
 /** Each program we know of. One that isn't `measured` is left out of a run with a limit. */
 export const PROGRAMS: Readonly<Record<string, Program>> = {
-  // 3.2.4 went over the number it was given. Asked for less it kept to 2, 5 and 20, but sent
-  // 54 at a limit of 50. So it stays off until the version the workers install
-  // (docker/scan-tools.sh) is measured keeping to every limit.
-  dalfox: { checks: ["dalfox"], hold: (args, n) => slower(args, "--rate-limit", n - Math.max(1, Math.ceil(n / 10))), slowest: 2 },
-  nuclei: { checks: ["nuclei"], hold: (args, n) => slower(args, "-rl", n) },
+  // It goes over the number it is given by one or so, so it is given a tenth less.
+  dalfox: { checks: ["dalfox"], hold: (args, n) => slower(args, "--rate-limit", n - Math.max(1, Math.ceil(n / 10))), slowest: 2, measured: "3.3.0" },
+  // Told only the rate, it sends two seconds' worth at once. One in each gap keeps to 5 and above, not to 1 or 2.
+  nuclei: { checks: ["nuclei"], hold: (args, n) => set(args, { "-rl": "1", "-c": "1", "-bs": "1", "-rld": `${Math.round(gap(n) * 1000)}ms` }), slowest: 5, measured: "v3.11.1" },
+  // Sends up to four times the limit, even one at a time at half the rate.
   katana: { checks: ["katana"], hold: (args, n) => slower(args, "-rl", n) },
-  ffuf: { checks: ["contentDiscovery"], hold: (args, n) => slower(args, "-rate", n) },
-  sqlmap: { checks: ["sqlmap"], hold: (args, n) => option(args, "--delay", (1 / n).toFixed(3)) },
+  // Its own rate goes over by one. Its own -maxtime is off: that ends it half-way as if it had finished.
+  ffuf: { checks: ["contentDiscovery"], hold: (args, n) => set(args, { "-t": "1", "-maxtime": "0", "-p": gap(n).toFixed(3) }), measured: "2.3.0" },
+  sqlmap: { checks: ["sqlmap"], hold: (args, n) => option(args, "--delay", (1 / n).toFixed(3)), measured: "1.10.12" },
   arjun: { checks: ["arjun"] },
   badsecrets: { checks: ["badsecrets"] },
   cairn: { checks: ["cairn"] },
@@ -63,8 +67,11 @@ export const PROGRAMS: Readonly<Record<string, Program>> = {
   wpscan: { checks: ["wpscan"] },
 };
 
-/** The checks whose program may run in a test with a limit. The customer's page lists them. */
-export const MEASURED_CHECKS: readonly string[] = Object.values(PROGRAMS).flatMap((p) => (p.measured ? p.checks : []));
+/** Whether it was measured keeping to this limit. */
+export const keepsTo = (p: Program, perSecond: number): boolean => Boolean(p.hold && p.measured) && perSecond >= (p.slowest ?? 1);
+
+/** Checks with no program to hold to a speed, which refuse for themselves. */
+export const NEVER_HELD: readonly string[] = ["playwright", "sessionCheck", "zap", "zapAjaxSpider"];
 
 /** Programs that read code, a cloud account or someone else's records, and send the tested systems nothing. */
 const SENDS_NOTHING: ReadonlySet<string> = new Set(["cdncheck", "git", "gitleaks", "opengrep", "prowler", "subfinder", "trivy", "zizmor"]);
@@ -80,7 +87,7 @@ export function speedPlan(file: string, args: Args, perSecond: number, installed
   const name = file.split(/[\\/]/).at(-1)!.toLowerCase().replace(/\.exe$/, "");
   if (SENDS_NOTHING.has(name) || ASKS_ITSELF.has(args.join(" "))) return { run: "as_is" };
   const program = Object.hasOwn(programs, name) ? programs[name] : undefined;
-  if (program?.hold && program.measured && perSecond >= (program.slowest ?? 1) && sameVersion(installed?.[name], program.measured))
+  if (program?.hold && program.measured && keepsTo(program, perSecond) && sameVersion(installed?.[name], program.measured))
     return { run: "alone", args: program.hold(args, perSecond), checks: program.checks, limitMs: LONGEST_MS };
   return { run: "no", checks: program?.checks ?? ["other"] };
 }

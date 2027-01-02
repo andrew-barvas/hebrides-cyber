@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { GAP_WORDS, checkGaps, speedLimitResult } from "./checkGaps";
+import { GAP_WORDS, checkGaps, speedLimitResult, toolsUnderALimit } from "./checkGaps";
 import { EXTENDED_TOOL_NAMES } from "./scanProfiles";
 
 const names = (r: Record<string, unknown> | null) => checkGaps(r).map((g) => [g.name, g.status]);
@@ -41,6 +41,18 @@ it("says the customer's own checks are paused, but nothing when they have none",
   expect(names({ extended: { customNuclei: { status: "paused" } } })).toEqual([["Your own checks", "paused"]]);
   expect(GAP_WORDS.paused).toMatch(/paused.*active testing/);
   expect(names({ extended: { customNuclei: { status: "not_configured" } } })).toEqual([]);
+});
+
+it("names the attack tools that run at a given limit, and those that don't", () => {
+  const hold = (a: readonly string[]) => [...a];
+  const programs = { dalfox: { checks: ["dalfox"], hold, measured: "1", slowest: 2 }, sqlmap: { checks: ["sqlmap"], hold, measured: "1" }, nmap: { checks: ["nmap"] }, nuclei: { checks: ["nuclei"], hold } };
+  const at = (n: number | null) => toolsUnderALimit(n, programs);
+  expect(at(2).run).toEqual(["Cross-site scripting check", "Database injection check"]);
+  expect(at(1).run).toEqual(["Database injection check"]);
+  // Nothing chosen yet: what could run at some limit.
+  expect(at(null).run).toEqual(at(2).run);
+  expect(at(1).not).toEqual(expect.arrayContaining(["Cross-site scripting check", "Network services", "Browser checks", "Web application scan"]));
+  expect(at(2).not).not.toContain("Cross-site scripting check");
 });
 
 it("doesn't say a check ran under the speed limit when it failed or was cut short", () => {

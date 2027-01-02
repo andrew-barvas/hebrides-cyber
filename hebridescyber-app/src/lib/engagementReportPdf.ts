@@ -146,7 +146,7 @@ function speedSection(engagement: EngagementPdfInput["engagement"]): string {
   const list = (names: string[]) => `<ul>${names.map((n) => `<li>${e(n)}</li>`).join("")}</ul>`;
   return `<p><b>Speed limit:</b> ${e(speedText(limit))}. Automated tests are held to it. What a tester sends by hand is not measured.</p>
   ${left.length ? `<p><b>${e("Not run, because they can't be held to that speed")}</b> ${e("(this doesn't mean they found nothing)")}</p>${list(left)}` : ""}
-  ${unfinished.length ? `<p><b>${e("Started but not finished, because that speed made them take too long")}</b> ${e("(what they found is in this report; the rest wasn't checked)")}</p>${list(unfinished)}` : ""}
+  ${unfinished.length ? `<p><b>${e("Started but not finished, because that speed made them take too long")}</b> ${e("(so finding nothing with these doesn't mean nothing is there)")}</p>${list(unfinished)}` : ""}
   ${ran.length ? `<p><b>${e("Attack tools that ran, held to that speed")}</b></p>${list(ran)}` : ""}`;
 }
 

@@ -8,8 +8,8 @@
 // One second over the limit in one run is a fail. So is a run that sent too little
 // to have gone over: that shows nothing.
 //
-// A measured program that goes over fails here. For the others, and for other
-// ways of asking (TRY), the numbers are only printed. tool-integration.yml's
+// A measured program that goes over fails here. For the others the numbers are
+// only printed. tool-integration.yml's
 // `speed` job runs one program on each machine, with nothing beside it:
 // SPEED_TOOL names it. Skipped unless RUN_TOOL_INTEGRATION=1 and SPEED_TOOL is set.
 import { createServer, request } from "node:http";
@@ -18,15 +18,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { busiestSecond } from "@/lib/pace";
 import { installPacedFetch } from "@/lib/testPace";
 import { HaltController, runWithHalt } from "@/lib/toolHalt";
-import { PROGRAMS } from "@/lib/toolSpeed";
+import { LONGEST_MS, PROGRAMS } from "@/lib/toolSpeed";
 import { runContentDiscovery } from "./contentDiscovery";
 import { runDalfox } from "./dalfox";
 import { runKatana } from "./katana";
 import { runNuclei } from "./nuclei";
 import { runSqlmap } from "./sqlmap";
 
-type Hold = (args: readonly string[], perSecond: number) => string[];
-const { chosen } = vi.hoisted(() => ({ chosen: { hold: null as null | ((args: readonly string[], perSecond: number) => string[]) } }));
+const { TOOL } = vi.hoisted(() => ({ TOOL: process.env.SPEED_TOOL ?? "" }));
 // What is being measured counts as measured while it is, or it would never start.
 vi.mock("@/lib/toolSpeed", async (original) => {
   const real = await original<typeof import("@/lib/toolSpeed")>();
@@ -34,7 +33,7 @@ vi.mock("@/lib/toolSpeed", async (original) => {
     ...real,
     speedPlan: (file: string, args: readonly string[], perSecond: number) => {
       const plan = real.speedPlan(file, args, perSecond, null);
-      return plan.run === "as_is" ? plan : { run: "alone" as const, args: chosen.hold!(args, perSecond), checks: [], limitMs: real.LONGEST_MS };
+      return plan.run === "as_is" ? plan : { run: "alone" as const, args: real.PROGRAMS[TOOL].hold!(args, perSecond), checks: [TOOL], limitMs: real.LONGEST_MS };
     },
   };
 });
@@ -44,7 +43,6 @@ const TIMES = Number(process.env.SPEED_TIMES ?? 5);
 const MEASURE_MS = 25_000;
 /** nuclei reads thousands of templates before it sends anything. */
 const START_MS = 90_000;
-const TOOL = process.env.SPEED_TOOL ?? "";
 const APP = new URL(process.env.TEST_APP_URL ?? "http://127.0.0.1:8099");
 
 const RUN: Record<string, (site: string) => Promise<{ status: string }>> = {
@@ -53,26 +51,6 @@ const RUN: Record<string, (site: string) => Promise<{ status: string }>> = {
   katana: (site) => runKatana(`${site}/`),
   nuclei: (site) => runNuclei(`${site}/`, []),
   sqlmap: (site) => runSqlmap(`${site}/`),
-};
-
-/** Sets an option, whether or not it is there already. */
-function set(args: readonly string[], ...pairs: string[]): string[] {
-  const out = [...args];
-  for (let i = 0; i < pairs.length; i += 2) {
-    const at = out.indexOf(pairs[i]);
-    if (at < 0) out.push(pairs[i], pairs[i + 1]);
-    else out[at + 1] = pairs[i + 1];
-  }
-  return out;
-}
-/** Other ways to ask for a speed: one request at a time, with a wait between them a tenth longer than it needs. */
-const gap = (perSecond: number) => 1.1 / perSecond;
-const TRY: Record<string, Record<string, Hold>> = {
-  dalfox: { "one worker, delay": (a, n) => set(a, "--workers", "1", "--delay", String(Math.ceil(gap(n) * 1000))) },
-  ffuf: { "one thread, delay": (a, n) => set(a, "-t", "1", "-p", gap(n).toFixed(3)) },
-  katana: { "one at a time, half the rate": (a, n) => set(a, "-c", "1", "-p", "1", "-rl", String(Math.max(1, Math.floor(n / 2)))) },
-  nuclei: { "one at a time, one in each gap": (a, n) => set(a, "-c", "1", "-bs", "1", "-rl", "1", "-rld", `${Math.ceil(gap(n) * 1000)}ms`) },
-  sqlmap: { "delay a tenth longer": (a, n) => set(a, "--delay", gap(n).toFixed(3)) },
 };
 
 const heard: number[] = [];
@@ -105,38 +83,50 @@ afterAll(() => {
   server.close();
 });
 
-async function measure(perSecond: number, hold: Hold): Promise<{ busiest: number; sent: number; seconds: number; status: string }> {
+async function measure(perSecond: number, whole = false) {
   // So the end of the last run can't count towards this one.
   await new Promise((r) => setTimeout(r, 1500));
   heard.length = 0;
-  chosen.hold = hold;
   const controller = new HaltController({ speed: { perSecond, engagementId: "measure", hosts: ["127.0.0.1"] } });
   const began = performance.now();
   const clock = setInterval(() => {
+    if (whole) return;
     const now = performance.now();
     if (heard.length ? now - heard[0] > MEASURE_MS : now - began > START_MS) controller.halt("measured");
   }, 100);
   const status = await runWithHalt(controller, () => RUN[TOOL](site)).then((r) => r.status, (e: Error) => e.message);
   clearInterval(clock);
   await controller.settled();
-  return { busiest: busiestSecond(heard), sent: heard.length, seconds: heard.length ? Math.round((heard.at(-1)! - heard[0]) / 1000) : 0, status };
+  return { busiest: busiestSecond(heard), sent: heard.length, seconds: heard.length ? Math.round((heard.at(-1)! - heard[0]) / 1000) : 0, status, unfinished: controller.pace!.unfinished.size > 0 };
 }
 
 const program = PROGRAMS[TOOL];
-const ways = program ? [["as listed", program.hold!, Boolean(program.measured)] as const, ...(program.measured ? [] : Object.entries(TRY[TOOL] ?? {}).map(([name, hold]) => [name, hold, false] as const))] : [];
+/** The most requests in a second can't be known from a burst that was over at once. */
+const enough = (r: { sent: number; seconds: number }, perSecond: number) => r.sent > perSecond && r.seconds >= 3;
+const verdict = (runs: { busiest: number; sent: number; seconds: number }[], perSecond: number) =>
+  runs.some((r) => r.busiest > perSecond) ? "WENT OVER" : runs.every((r) => enough(r, perSecond)) ? "KEPT" : "SENT TOO LITTLE TO TELL";
 
 describe.skipIf(process.env.RUN_TOOL_INTEGRATION !== "1" || !program)(`the speed of the real ${TOOL}`, () => {
-  it.each(ways.flatMap(([way, hold, counts]) => SPEEDS.filter((n) => n >= (program.slowest ?? 1)).map((n) => [way, n, hold, counts] as const)))(
-    "%s, at %i a second",
-    async (way, perSecond, hold, counts) => {
+  it.each(SPEEDS.filter((n) => n >= (program?.slowest ?? 1)))(
+    "at %i a second",
+    async (perSecond) => {
       const runs = [];
-      for (let i = 0; i < TIMES; i++) runs.push(await measure(perSecond, hold));
-      const over = runs.some((r) => r.busiest > perSecond);
-      const enough = runs.every((r) => r.sent >= perSecond * 3);
-      const kept = enough && !over;
-      console.log(`[speed] ${TOOL} | ${way} | limit ${perSecond} | ${over ? "WENT OVER" : enough ? "KEPT" : "SENT TOO LITTLE TO TELL"} | busiest ${runs.map((r) => r.busiest).join(" ")} | sent ${runs.map((r) => r.sent).join(" ")} | seconds ${runs.map((r) => r.seconds).join(" ")} | ${[...new Set(runs.map((r) => r.status))].join(", ")}`);
-      if (counts) expect(kept).toBe(true);
+      for (let i = 0; i < TIMES; i++) runs.push(await measure(perSecond));
+      const said = verdict(runs, perSecond);
+      console.log(`[speed] ${TOOL} | limit ${perSecond} | ${said} | busiest ${runs.map((r) => r.busiest).join(" ")} | sent ${runs.map((r) => r.sent).join(" ")} | seconds ${runs.map((r) => r.seconds).join(" ")} | ${[...new Set(runs.map((r) => r.status))].join(", ")}`);
+      if (program.measured) expect(said).toBe("KEPT");
     },
     TIMES * (START_MS + MEASURE_MS + 20_000),
+  );
+
+  // Its later stages too, and whether it gets to the end in the time it is given.
+  it.runIf(program?.measured).each([5, 50])(
+    "from start to finish, at %i a second",
+    async (perSecond) => {
+      const r = await measure(perSecond, true);
+      console.log(`[speed] ${TOOL} | limit ${perSecond}, whole run | ${verdict([r], perSecond)} | busiest ${r.busiest} | sent ${r.sent} | seconds ${r.seconds} | ${r.unfinished ? "STOPPED, OUT OF TIME" : "finished"} | ${r.status}`);
+      expect(r.busiest).toBeLessThanOrEqual(perSecond);
+    },
+    LONGEST_MS + 60_000,
   );
 });

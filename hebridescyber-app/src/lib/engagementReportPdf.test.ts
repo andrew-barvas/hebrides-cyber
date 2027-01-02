@@ -356,6 +356,7 @@ describe("loadEngagementReportForPdf", () => {
     expect(html).toMatch(/Attack tools that ran, held to that speed<\/b><\/p><ul><li>Cross-site scripting check<\/li><\/ul>/);
     expect(html).toMatch(/Started but not finished[^]*?<ul><li>Database injection check<\/li><\/ul>/);
     expect(html).not.toContain("Another check");
+    expect(html).toContain("finding nothing with these doesn&#39;t mean nothing is there");
   });
 
   it("says a system was taken out part-way and when, never that it wasn't tested", async () => {

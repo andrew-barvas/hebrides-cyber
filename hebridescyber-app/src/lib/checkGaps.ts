@@ -7,7 +7,7 @@
 // then list a page of checks nobody asked for.
 import { signedInCrawlStatus } from "./signedInCrawlStatus";
 import type { ExtendedToolName } from "./scanProfiles";
-import { MEASURED_CHECKS } from "./toolSpeed";
+import { NEVER_HELD, PROGRAMS, keepsTo, type Program } from "./toolSpeed";
 
 export type CheckGapStatus = "error" | "partial" | "not_configured" | "paused" | "speed_limit";
 export type CheckGap = { key: string; name: string; status: CheckGapStatus };
@@ -134,8 +134,13 @@ export function speedLimitOf(results: Record<string, unknown> | null | undefined
 /** A check's name in plain words, from its key in the results. */
 export const checkName = (key: string): string => DEEP_NAMES[key as ExtendedToolName] ?? BASE_NAMES[key] ?? UNNAMED;
 
-/** The attack tools that can run in a test with a speed limit, by name. */
-export const RUNS_UNDER_A_LIMIT: readonly string[] = [...new Set(MEASURED_CHECKS.map(checkName))].sort();
+/** The attack tools that run with this speed limit and those that don't, by name. With no limit chosen yet, what runs at the highest. */
+export function toolsUnderALimit(perSecond: number | null, programs: Readonly<Record<string, Program>> = PROGRAMS): { run: string[]; not: string[] } {
+  const all = Object.values(programs);
+  const names = (checks: readonly string[]) => [...new Set(checks.map(checkName))].sort();
+  const run = names(all.filter((p) => keepsTo(p, perSecond ?? 50)).flatMap((p) => p.checks));
+  return { run, not: names([...all.flatMap((p) => p.checks), ...NEVER_HELD]).filter((n) => !run.includes(n)) };
+}
 
 export function checkGaps(results: Record<string, unknown> | null | undefined): CheckGap[] {
   // Listed from what the run says it left out, not from what each check stored in its place.
