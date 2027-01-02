@@ -1,4 +1,4 @@
-// Slack and Teams alerts a channel didn't accept (chat_waiting, migration 215):
+// Slack and Teams alerts a channel didn't accept (chat_waiting, migration 216):
 // sent again until it does, or for a few days. Without this an alert is lost
 // whenever Slack has a bad minute, and the customer isn't told which one.
 //

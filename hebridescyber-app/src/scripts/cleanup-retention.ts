@@ -209,7 +209,7 @@ async function main() {
     console.log(`[retention] deleted ${pages.deleted} expired oncall_waiting row(s).`);
   }
 
-  // Alerts a Slack or Teams channel never accepted (migration 215).
+  // Alerts a Slack or Teams channel never accepted (migration 216).
   const chat = await deleteExpiredChatAlerts(supabaseAdmin);
   if (chat.error) {
     console.error("[retention] chat_waiting cleanup failed:", chat.error);
