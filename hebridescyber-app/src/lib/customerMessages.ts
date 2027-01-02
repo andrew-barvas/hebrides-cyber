@@ -74,7 +74,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
   {
     title: "Penetration tests",
     messages: [
-      { id: "engagement", title: "Test progress", when: "Testing opens or stops, we take a system out of it, want to add one or lower its speed limit, a critical finding is confirmed, a report or retest is ready, somebody closes a finding's ticket in your tracker, we reply to you, or an agreed fix date or a risk to review is near.", goesTo: `${OWNER}. Progress alerts also go to Slack and Teams if you turn that on for the test`, control: { note: ALWAYS } },
+      { id: "engagement", title: "Test progress", when: "Testing opens or stops, we take a system out of it, want to add one or lower its speed limit, a critical finding is confirmed, a report or retest is ready, somebody closes a finding's ticket in your tracker, or we reply to you. We also remind you when you can sign for your systems, before testing starts or ends, about retests, and when an agreed fix date or a risk to review is near.", goesTo: `${OWNER}. Progress alerts also go to Slack and Teams if you turn that on for the test`, control: { note: ALWAYS } },
       { id: "test-finding-assigned", title: "Test finding assigned", when: "You give a penetration-test finding to a colleague to fix.", goesTo: "Email to that colleague", control: { note: ALWAYS } },
       { id: "test-finding-back", title: "A fixed problem may be back", when: "A regular scan sees something again that a retest showed was fixed.", goesTo: OWNER, control: { note: ALWAYS } },
     ],

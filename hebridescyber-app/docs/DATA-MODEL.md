@@ -161,7 +161,7 @@ Written by the service role only.
 | `threat_exposures` (197, extended) | Which fix deadline, and which end of an accepted risk, the account has been told about, so each date is told once per stage | Unchanged |
 | `threat_exposure_notes` | What people wrote about one exposure: author, words (2,000 characters at most), when. Its author can delete it. Goes with the exposure | The account and its team read. No client writes |
 
-## Exploit: findings, pauses and retests (migrations 196, 199, 200)
+## Exploit: findings, pauses, retests and reminders (migrations 196, 199, 200, 210)
 
 | Table | What | Access |
 |---|---|---|
@@ -169,6 +169,7 @@ Written by the service role only.
 | `engagements` (199, extended) | `customer_paused_at`, `team_paused_at` and a reason for each. While either is set, nothing may be tested | Unchanged |
 | `engagement_retests` (200, extended) | `planned_for`: when we plan to test again, never after the customer's permission ends | Unchanged |
 | `engagement_retest_items`, `engagement_report_items` (200, extended) | Two more results: `partly_fixed` and `could_not_retest`. Only `fixed` counts as fixed. `prior_status` and `prior_at` on a retest's item keep what stood before it, for when it couldn't look | Unchanged |
+| `engagement_alerts` (210, extended) | Six reminders as well as the alerts. `subject` is the date each is about, so it goes once | Unchanged |
 
 ## Threat Watch views, tags and mitigations (migration 101)
 
@@ -198,7 +199,7 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §7, §8, §9. Written by the servi
 | `software_flaw_statements` (186) | "This flaw doesn't affect us", for one flaw in one exact part and version of a `software_lists` row: a VEX reason, how they know, and `review_on`, the last day it holds. `exploited_when_set` is false when CISA didn't list the flaw as exploited at the time, so it lapses if CISA lists it later. Unique on list, part, version and flaw; deleted with its list | The owner reads; only the server writes, through `/api/threats/software/{id}/flaws` |
 | `other_work` (209) | Who is dealing with a software part that has known flaws, or a lookalike domain: person, due date, ticket, and for a part how far they are. Service-role only. |
 | `lookout_contacts` (181) | Who to contact at a Lookout customer: name, role, email, phone, `gets_reports` (emailed when a report is published) and `urgent_order` (the order we ring them; null means not on the call list, and no two share a place). At most 10 an account, checked in the route. Contacts have no access to the account | The owner reads; only the server writes, through `/api/lookout/contacts` |
-| `threat_searches` (142) | A person's saved searches of the public threat list: the filters, what each has listed before, when it was last sent, and `send_to`, where it goes: email, Slack, Teams or webhooks (210) | Service role only; read and changed through `/api/threat-searches` |
+| `threat_searches` (142) | A person's saved searches of the public threat list: the filters, what each has listed before, when it was last sent, and `send_to`, where it goes: email, Slack, Teams or webhooks (211) | Service role only; read and changed through `/api/threat-searches` |
 | `threat_follows` (162) | What people follow on the public threat list without an account: email address, filters, the link's token, when they confirmed, and what has been listed before. Deleted when they stop, or after 7 days unconfirmed | Service role only; changed through `/api/threat-follows` |
 | `threat_changes` (123) | One row per change to a published threat: a CVE's EPSS score jumped, a source changed its fix advice, or (167) it reached a new stage: exploit code public, on CISA's list, used in ransomware. Unique per threat, CVE, kind and new value | Service role only |
 | `sla_policies.threat_important_days` (167) | Days to fix a threat on an asset marked high importance, 1 to 14. Null: the usual deadline | As `sla_policies` |

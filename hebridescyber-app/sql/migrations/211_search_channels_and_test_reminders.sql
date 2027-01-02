@@ -1,4 +1,4 @@
--- Migration 210: where new threats for a saved search are sent
+-- Migration 211: where new threats for a saved search are sent
 -- (src/lib/threatWatch/threatSearchChannels.ts), and which of the
 -- dates agreed after a penetration test the customer was reminded of
 -- (src/lib/fixDateReminders.ts).

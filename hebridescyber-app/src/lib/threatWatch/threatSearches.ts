@@ -124,7 +124,7 @@ export async function runThreatSearches(
   const out: SearchEmailSummary = { skipped: null, searches: 0, due: 0, emailsSent: 0, posted: 0, notPosted: 0, errors: [] };
 
   const read = await readAllRows<Row>(() => supabase.from("threat_searches").select("id, owner, query, seen, emailed_at, send_to"));
-  if (!read.ok) return isMissingSchemaError(read.error) ? { ...out, skipped: "migrations 142 and 210 are not both applied" } : { ...out, errors: [`Could not read the saved searches: ${read.error.message}`] };
+  if (!read.ok) return isMissingSchemaError(read.error) ? { ...out, skipped: "migrations 142 and 211 are not both applied" } : { ...out, errors: [`Could not read the saved searches: ${read.error.message}`] };
   out.searches = read.rows.length;
   if (read.rows.length === 0) return out;
   const items = await (opts.load ?? loadPublicItems)(supabase);

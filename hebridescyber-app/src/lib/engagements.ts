@@ -127,7 +127,7 @@ type ScopeRow = { host: string; included: boolean };
 type LinkedAuthorization = { target_host: string; authorized_at: string; expires_at: string | null; revoked_at: string | null; agreed?: unknown };
 
 /** The active scope list, included and excluded. */
-async function loadScope(admin: SupabaseClient, engagementId: string): Promise<EngagementResult<ScopeRow[]>> {
+export async function loadScope(admin: SupabaseClient, engagementId: string): Promise<EngagementResult<ScopeRow[]>> {
   const { data, error } = await admin.from("engagement_scope_hosts").select("host, included").eq("engagement_id", engagementId).is("removed_at", null).order("host", { ascending: true });
   return error ? failure(error) : { status: "ok", data: (data ?? []) as ScopeRow[] };
 }
