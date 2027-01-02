@@ -300,6 +300,8 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "engagement_finding.ticket_closed": show("testing", "Tickets for test findings were closed in your tracker", ["count"]),
   "engagement_finding.ticket_updated": show("testing", "Retest result added to a ticket", ["issue_key", "result"]),
   "engagement_finding.ticket_created": show("testing", "Ticket created for a test finding", ["issue_key", "provider"]),
+  "work_item.updated": show("findings", "Work list item updated", ["title", "status", "due_on"]),
+  "work_item.ticket_created": show("findings", "Ticket created for a work list item", ["title", "issue_key", "provider"]),
   "engagement_tester_access.given": show("testing", "Tester given access to your test"),
   "engagement_tester_access.changed": show("testing", "Tester's access to your test changed"),
   "engagement_tester_access.ended": show("testing", "Tester's access to your test ended"),
@@ -389,6 +391,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "admin.scan_retried": hide("our own support work"),
   "admin.stale_jobs_recovered": hide(NOT_AN_ACCOUNT),
   "admin.sentry_test_sent": hide(NOT_AN_ACCOUNT),
+  "admin.stripe_set_up": hide(NOT_AN_ACCOUNT),
   "admin.tool_disabled": hide(NOT_AN_ACCOUNT),
   "admin.tool_enabled": hide(NOT_AN_ACCOUNT),
 };
