@@ -4,7 +4,14 @@ import { filterFromParams, filterToQuery, LIKELIHOOD_OPTIONS, SOURCE_LABELS, STA
 import { kindById } from "./vulnKinds";
 import { weaknessLabel } from "./weaknesses";
 
-export type SavedSearch = { id: string; query: string };
+/** Where new threats for a saved search go (threatSearchChannels.ts). */
+export const SEARCH_DESTINATIONS = ["email", "slack", "teams", "webhooks"] as const;
+export type SearchDestination = (typeof SEARCH_DESTINATIONS)[number];
+export const DESTINATION_NAMES: Record<SearchDestination, string> = { email: "Email", slack: "Slack", teams: "Teams", webhooks: "Webhooks" };
+/** What an account can use besides email. */
+export type SearchChannels = { pro: boolean } & Record<Exclude<SearchDestination, "email">, boolean>;
+
+export type SavedSearch = { id: string; query: string; send_to: SearchDestination };
 
 export const filterOf = (query: string): VulnFilter => {
   const p = new URLSearchParams(query);

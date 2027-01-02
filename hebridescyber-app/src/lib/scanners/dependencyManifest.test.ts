@@ -200,6 +200,32 @@ describe("scanDependencyManifest — lockfile path", () => {
     expect(r.findings.map((f) => f.checkId)).toEqual(["dependency-manifest.ruby:rack-lite", "dependency-manifest.cargo:byte-tools", "dependency-manifest.nuget:Demo.Json"]);
   });
 
+  it("calls a malicious package what it is, critical, and says to remove it", async () => {
+    const mal = `MAL-2026-${++n}`;
+    world({
+      files: { "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "": { dependencies: { evil: "*" } }, "node_modules/evil": { version: "1.0.0" } } }) },
+      vulns: { "npm:evil@1.0.0": [{ id: mal }] },
+      // Its id alone says what it is.
+      detailFails: [mal],
+    });
+    const f = completed(await scan()).findings.find((x) => x.checkId === "dependency-manifest.npm:evil")!;
+    expect(f).toMatchObject({ severity: "critical", title: "Malicious package: evil@1.0.0", metadata: { malware: true } });
+    expect(f.detail).toContain("published to do harm");
+    expect(f.remediation).toContain("npm uninstall evil");
+    expect(f.remediation).toMatch(/change every password, key and token/i);
+    expect(f.remediation).not.toMatch(/upgrad|update \*\*evil/i);
+  });
+
+  it("lists a malicious package even when there are too many findings to list", async () => {
+    const names = [...Array.from({ length: 35 }, (_, i) => `a${String(i).padStart(2, "0")}`), "zzz"];
+    const mal = `MAL-2026-${++n}`;
+    world({
+      files: { "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "": { dependencies: {} }, ...Object.fromEntries(names.map((x) => [`node_modules/${x}`, { version: "1.0.0" }])) } }) },
+      vulns: Object.fromEntries(names.map((x) => [`npm:${x}@1.0.0`, [{ id: x === "zzz" ? mal : advisory(x) }]])),
+    });
+    expect(completed(await scan()).findings[0]).toMatchObject({ checkId: "dependency-manifest.npm:zzz", severity: "critical" });
+  });
+
   it("caps listed findings per ecosystem with a summary finding", async () => {
     const packages: Record<string, unknown> = { "": { dependencies: {} } };
     const vulns: Record<string, Vuln[]> = {};
@@ -239,6 +265,13 @@ describe("scanDependencyManifest — manifest fallback", () => {
     expect(f.detail).toContain("Fixed in 2.31.0");
     expect(f.remediation).toContain("not a lockfile");
     expect(r.inventory!.files[0]).toEqual({ file: "requirements.txt", ecosystem: "PyPI", kind: "manifest", graph: false });
+  });
+
+  it("rates malware high, not critical, when the installed version isn't known", async () => {
+    world({ files: { "package.json": JSON.stringify({ dependencies: { evil: "^1.0.0" } }) }, vulns: { "npm:evil@1.0.0": [{ id: `MAL-2026-${++n}` }] } });
+    const f = completed(await scan()).findings.find((x) => x.checkId === "dependency-manifest.npm:evil")!;
+    expect(f.severity).toBe("high");
+    expect(f.detail).toContain("may differ");
   });
 
   it("falls back when the lockfile can't be parsed", async () => {

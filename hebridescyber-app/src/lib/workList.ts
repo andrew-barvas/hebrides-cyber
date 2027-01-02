@@ -1,5 +1,6 @@
-// The work list (docs/WORK-LIST.md): open scan findings, Threat Watch exposures
-// and penetration-test findings in one order, each with who is on it, when it is
+// The work list (docs/WORK-LIST.md): open scan findings, Threat Watch exposures,
+// penetration-test findings, software parts with known flaws and lookalike
+// domains (otherWork.ts) in one order, each with who is on it, when it is
 // due, its ticket and one shared word for where it stands (fixState.ts).
 //
 // It reads what each product already stores. The one thing of its own is
@@ -19,6 +20,7 @@ import { buildHostSignals, contextFactors, DEFAULT_TARGET_CONTEXT, explainFactor
 import { exposureFixState, scanFixState, testFixState, UNFINISHED, type FixState, type TestWorkStatus } from "./fixState";
 import { loadAssignees, type Assignee } from "./findingAssignments";
 import { loadFindingsView, type FindingSeverity } from "./findingsView";
+import { loadLookalikeWork, loadSoftwareWork, type OtherWorkKind } from "./otherWork";
 import { chunk, readAllRows } from "./pagedRead";
 import { planGate } from "./planAccess";
 import { findingPenalty } from "./scanners/riskScore";
@@ -27,13 +29,13 @@ import { LIST_PAGE_MAX, loadExposureList, type ListedExposure } from "./threatWa
 import { findReturned, type Returned } from "./testFindingWatch";
 import { UNRESOLVED_WORK_STATUSES } from "./threatWatch/filters";
 
-export type WorkProduct = "scan" | "threat" | "test";
+export type WorkProduct = "scan" | "threat" | "test" | OtherWorkKind;
 export type WorkPart = WorkProduct | "people" | "tickets";
 
 export type WorkItem = {
   key: string;
   product: WorkProduct;
-  /** The exposure's or penetration-test finding's id. Null for a scan finding, which is addressed by host and check. */
+  /** The exposure's or penetration-test finding's id, or an other-work subject. Null for a scan finding, which is addressed by host and check. */
   id: string | null;
   checkId: string | null;
   severity: FindingSeverity;
@@ -218,7 +220,7 @@ export async function loadWorkList(sb: SupabaseClient, ownerId: string, now: Dat
     }
   };
 
-  const [view, targets, threats, tests, people, tickets] = await Promise.all([
+  const [view, targets, threats, tests, software, lookalikes, people, tickets] = await Promise.all([
     attempt("scan", async () => {
       const loaded = await loadFindingsView(sb, ownerId, now);
       return loaded.ok ? loaded.data : fail({ message: loaded.error });
@@ -226,6 +228,8 @@ export async function loadWorkList(sb: SupabaseClient, ownerId: string, now: Dat
     loadTargetContexts(sb, ownerId).catch((): TargetContextResult => ({ available: true, complete: false, contexts: new Map() })),
     attempt("threat", () => loadThreats(sb, ownerId, now)),
     attempt("test", () => loadTestFindings(sb, ownerId, now)),
+    attempt("software", () => loadSoftwareWork(sb, ownerId, now)),
+    attempt("lookalike", () => loadLookalikeWork(sb, ownerId)),
     attempt("people", async () => {
       const loaded = await loadAssignees(sb, ownerId);
       return loaded.ok ? loaded.assignees : fail({ message: "could not load the account's people" });
@@ -319,8 +323,34 @@ export async function loadWorkList(sb: SupabaseClient, ownerId: string, now: Dat
     });
   }
 
+  for (const o of [...(software ?? []), ...(lookalikes ?? [])]) {
+    const assignee = person.get(o.work?.assignee ?? "") ?? null;
+    const factors = flawFactors({ severity: o.severity, cvssScore: null, knownExploited: o.knownExploited, ransomware: false, epss: null });
+    const dueOn = o.work?.due_on ?? null;
+    items.push({
+      key: `${o.kind}-${o.subject}`,
+      product: o.kind,
+      id: o.subject,
+      checkId: null,
+      severity: o.severity,
+      title: o.title,
+      host: o.host,
+      href: o.href,
+      score: weighted(findingPenalty({ severity: o.severity, threatIntel: { knownExploited: o.knownExploited } }), factors),
+      reason: [explainFactors(factors), o.note].filter(Boolean).join(". "),
+      // Someone who has left the account isn't on it.
+      state: o.state === "open" || o.state === "assigned" ? (assignee ? "assigned" : "open") : o.state,
+      fixFailed: o.fixFailed,
+      returned: o.returned,
+      assignee,
+      dueAt: dueOn,
+      overdue: Boolean(dueOn && dueOn < today),
+      ticket: o.work?.issue_url ? { key: o.work.issue_key ?? "Ticket", url: o.work.issue_url } : null,
+    });
+  }
+
   items.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
-  const order: WorkPart[] = ["scan", "threat", "test", "people", "tickets"];
+  const order: WorkPart[] = ["scan", "threat", "test", "software", "lookalike", "people", "tickets"];
   return {
     items,
     people: people ?? [],
@@ -339,7 +369,8 @@ const isWaiting = (i: WorkItem) => i.state === "fixed_unchecked";
 export function workCounts(items: readonly WorkItem[]): { total: number; waiting: number; todo: number } & Record<WorkProduct, number> {
   const count = (test: (i: WorkItem) => boolean) => items.filter(test).length;
   const waiting = count(isWaiting);
-  return { total: items.length, scan: count((i) => i.product === "scan"), threat: count((i) => i.product === "threat"), test: count((i) => i.product === "test"), waiting, todo: items.length - waiting };
+  const of = (product: WorkProduct) => count((i) => i.product === product);
+  return { total: items.length, scan: of("scan"), threat: of("threat"), test: of("test"), software: of("software"), lookalike: of("lookalike"), waiting, todo: items.length - waiting };
 }
 
 /** `assignee` is "me", "unassigned" or a person's id. */

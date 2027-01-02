@@ -2,7 +2,8 @@
 //   GET     the connections, never with the header that signs us in to them
 //   POST    adds one, after a test event has reached it. Agency and up.
 //   PATCH   changes one. `activity: true` starts sending the activity log
-//           (siemActivity.ts, migration 208), from that moment on
+//           (siemActivity.ts, migration 208), from that moment on. `test: true`
+//           sends a test event and changes nothing else
 //   DELETE  removes one
 // Changing anything needs a signed-in session, as webhooks do.
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -13,7 +14,9 @@ import { logAuditEvent } from "@/lib/audit";
 import { ENCRYPTION_NOT_CONFIGURED_MESSAGE, isCredentialEncryptionConfigured, sealSecrets } from "@/lib/credentialEncryption";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { planGate } from "@/lib/planAccess";
-import { SIEM_EVENTS, validateSiemWebhook } from "@/lib/siemIntegration";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { SIEM_EVENTS, noteFailed, noteSent, validateSiemWebhook, type SiemFormat } from "@/lib/siemIntegration";
+import { countWaiting } from "@/lib/siemWaiting";
 import { parseBody } from "@/lib/validate";
 
 const ROUTE = "account/siem-integration";
@@ -46,11 +49,12 @@ const updateSchema = z.object({
   format: format.optional(),
   eventTypes: eventTypes.optional(),
   activity: z.boolean().optional(),
+  test: z.literal(true).optional(),
 });
 
 const deleteSchema = z.object({ id: z.string().uuid() });
 
-type Stored = { id: string; endpoint: string; format: "json" | "cef" | "leef"; activity_from: string | null };
+type Stored = { id: string; endpoint: string; auth_header: string | null; format: SiemFormat; activity_from: string | null; failing_since: string | null };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!["GET", "POST", "PATCH", "DELETE"].includes(req.method ?? "")) {
@@ -72,11 +76,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     else if (gate === "denied") res.status(403).json({ error: "Connecting a monitoring system needs the Agency plan." });
     return gate === "ok";
   };
+  /** Sends a test event. Answers for itself when there have been too many. */
+  const reach = async (address: string, header: string | null, as: SiemFormat) => {
+    const limit = await checkRateLimit(owner, "siem-test", { max: 60, windowSeconds: 60 * 60 });
+    if (limit.allowed) return validateSiemWebhook(address, header, as);
+    res.setHeader("Retry-After", String(limit.retryAfterSeconds));
+    res.status(429).json({ error: "Too many test events. Try again later." });
+    return null;
+  };
 
   if (req.method === "GET") {
     const { data, error } = await supabaseAdmin.from("siem_integrations").select(SHOWN).eq("owner", owner).order("created_at", { ascending: false });
     if (error) return failed(error);
-    return res.status(200).json({ integrations: data });
+    const list = (data ?? []) as unknown as Array<{ id: string }>;
+    const waiting = await countWaiting(supabaseAdmin, list.map((c) => c.id));
+    return res.status(200).json({ integrations: list.map((c) => ({ ...c, waiting: waiting.get(c.id) ?? null })) });
   }
 
   if (req.method === "POST") {
@@ -93,7 +107,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (count.error) return failed(count.error);
     if ((count.data ?? []).length >= MAX_CONNECTIONS) return res.status(409).json({ error: `You can have up to ${MAX_CONNECTIONS} connections. Remove one first.` });
 
-    const reached = await validateSiemWebhook(body.endpoint, body.authHeader, body.format);
+    const reached = await reach(body.endpoint, body.authHeader, body.format);
+    if (!reached) return;
     if (!reached.ok) return res.status(400).json({ error: `Webhook validation failed: ${reached.error}` });
 
     const row = sealSecrets(
@@ -111,17 +126,30 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "PATCH") {
     const body = parseBody(updateSchema, req.body, res);
     if (!body) return;
-    const found = await supabaseAdmin.from("siem_integrations").select("id, endpoint, format, activity_from").eq("id", body.id).eq("owner", owner).maybeSingle();
+    const found = await supabaseAdmin.from("siem_integrations").select("id, endpoint, auth_header, format, activity_from, failing_since").eq("id", body.id).eq("owner", owner).maybeSingle();
     if (found.error) return failed(found.error);
     if (!found.data) return res.status(404).json({ error: "Connection not found" });
     const now = found.data as Stored;
+
+    if (body.test) {
+      if (!(await included())) return;
+      const reached = await reach(now.endpoint, now.auth_header, now.format);
+      if (!reached) return;
+      try {
+        await (reached.ok ? noteSent(supabaseAdmin, now.id) : noteFailed(supabaseAdmin, now, reached.error));
+      } catch (err) {
+        return respondInternalError(res, ROUTE, { message: (err as Error).message });
+      }
+      return reached.ok ? res.status(200).json({ ok: true }) : res.status(400).json({ error: `The test event wasn't accepted: ${reached.error}` });
+    }
 
     if (body.activity === true && !now.activity_from && !(await included())) return;
     if (body.authHeader && !isCredentialEncryptionConfigured()) return res.status(503).json({ error: ENCRYPTION_NOT_CONFIGURED_MESSAGE });
     if (body.endpoint !== undefined || body.authHeader !== undefined) {
       // The saved header belongs to the saved address.
       if (body.authHeader === undefined) return res.status(400).json({ error: "Send authHeader again with a new endpoint, or null if it needs none." });
-      const reached = await validateSiemWebhook(body.endpoint ?? now.endpoint, body.authHeader, body.format ?? now.format);
+      const reached = await reach(body.endpoint ?? now.endpoint, body.authHeader, body.format ?? now.format);
+      if (!reached) return;
       if (!reached.ok) return res.status(400).json({ error: `Webhook validation failed: ${reached.error}` });
     }
 
@@ -131,6 +159,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (body.enabled !== undefined) updates.enabled = body.enabled;
     if (body.endpoint !== undefined) updates.endpoint = body.endpoint;
     if (body.authHeader !== undefined) updates.auth_header = body.authHeader || null;
+    // A test event has just reached it.
+    if (body.authHeader !== undefined) Object.assign(updates, { last_error: null, failing_since: null });
     if (body.format !== undefined) updates.format = body.format;
     if (body.eventTypes !== undefined) updates.event_types = body.eventTypes;
     // Turning on what is already on mustn't lose its place in the log.

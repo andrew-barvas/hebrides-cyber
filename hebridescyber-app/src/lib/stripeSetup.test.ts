@@ -90,6 +90,13 @@ describe("stripeSetup", () => {
     expect(plan_basic.detail).toMatch(says);
   });
 
+  it("checks what Lookout costs too, for each way of paying", async () => {
+    const env = { ...ENV, STRIPE_PRICE_LOOKOUT_ASSURED_ANNUAL: "price_year" };
+    const year = { active: true, currency: "gbp", unit_amount: 299000, recurring: { interval: "year", interval_count: 1 } };
+    expect((await check({ prices: { ...PRICES, price_year: year } }, env)).plan_lookout_assured.detail).toContain("Right: £2,990 annual");
+    expect((await check({ prices: { ...PRICES, price_year: { ...year, unit_amount: 29900 } } }, env)).plan_lookout_assured.detail).toMatch(/Stripe charges £299, and our pricing page says £2,990/);
+  });
+
   it("says a plan with no price can't be bought, and doesn't list one we don't sell online", async () => {
     const all = await check({}, { ...ENV, STRIPE_PRICE_PRO: undefined });
     expect(all.plan_pro).toMatchObject({ status: "todo", detail: expect.stringContaining("STRIPE_PRICE_PRO") });

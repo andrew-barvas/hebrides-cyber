@@ -62,6 +62,17 @@ describe("/api/account/siem-integration", () => {
     expect(json.integrations[0]).not.toHaveProperty("activity_cursor");
   });
 
+  it("counts what waits for each, and says it can't tell rather than none", async () => {
+    const now = new Date().toISOString();
+    db = memoryDb({ siem_integrations: [row()], siem_waiting: [{ integration_id: ID, created_at: now }, { integration_id: ID, created_at: FROM.replace("2026", "2025") }, { integration_id: THEIRS, created_at: now }] });
+    holder.client = db.client;
+    expect((await call("GET")).json.integrations[0]).toMatchObject({ waiting: 1 });
+    db.fail({ table: "siem_waiting", op: "select", message: "down" });
+    const r = await call("GET");
+    expect(r.status).toBe(200);
+    expect(r.json.integrations[0]).toMatchObject({ waiting: null });
+  });
+
   it("says so before the migration, and hides any other database error", async () => {
     db.fail({ table: "siem_integrations", op: "select", code: "42703", message: "column does not exist", once: true });
     expect((await call("GET")).status).toBe(503);
@@ -154,12 +165,42 @@ describe("/api/account/siem-integration", () => {
       expect((await call("PATCH", { id: ID, activity: false })).status).toBe(200);
     });
 
+    it("sends a test to the saved address with the saved header, and records how it went", async () => {
+      seed([row({ last_error: "HTTP 503", failing_since: FROM })]);
+      expect((await call("PATCH", { id: ID, test: true, enabled: false })).status).toBe(200);
+      expect(validateMock).toHaveBeenCalledWith(HOOK, "enc:v1:a:b:c", "json");
+      expect(rows()[0]).toMatchObject({ enabled: true, last_error: null, failing_since: null, last_sent: expect.any(String) });
+      validateMock.mockResolvedValue({ ok: false, error: "HTTP 401" });
+      const r = await call("PATCH", { id: ID, test: true });
+      expect(r.status).toBe(400);
+      expect(JSON.stringify(r.json)).toContain("HTTP 401");
+      expect(rows()[0]).toMatchObject({ last_error: "HTTP 401", failing_since: expect.any(String) });
+    });
+
+    it("tests only the caller's own, and only on the Agency plan", async () => {
+      expect((await call("PATCH", { id: THEIRS, test: true })).status).toBe(404);
+      seed([row()], "pro");
+      expect((await call("PATCH", { id: ID, test: true })).status).toBe(403);
+      expect(validateMock).not.toHaveBeenCalled();
+    });
+
+    it("stops after too many test events in an hour", async () => {
+      authMock.mockResolvedValue({ ownerId: "owner-busy", via: "session" });
+      db = memoryDb({ siem_integrations: [row({ owner: "owner-busy" })], subscriptions: [{ owner: "owner-busy", plan: "agency", status: "active" }], users: [{ id: "owner-busy", is_admin: false }] });
+      holder.client = db.client;
+      for (let i = 0; i < 60; i++) await call("PATCH", { id: ID, test: true });
+      expect((await call("PATCH", { id: ID, test: true })).status).toBe(429);
+      expect(validateMock).toHaveBeenCalledTimes(60);
+    });
+
     it("never sends a saved header to a new address", async () => {
+      seed([row({ last_error: "HTTP 503", failing_since: FROM })]);
       expect((await call("PATCH", { id: ID, endpoint: "https://other.example.com" })).status).toBe(400);
       expect(validateMock).not.toHaveBeenCalled();
       expect((await call("PATCH", { id: ID, endpoint: "https://other.example.com", authHeader: "Bearer new" })).status).toBe(200);
       expect(validateMock).toHaveBeenCalledWith("https://other.example.com", "Bearer new", "json");
       expect(decryptSecret(rows()[0].auth_header as string)).toBe("Bearer new");
+      expect(rows()[0]).toMatchObject({ last_error: null, failing_since: null });
     });
   });
 
