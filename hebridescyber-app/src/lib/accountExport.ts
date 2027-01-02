@@ -148,6 +148,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   lookalike_domain_sweeps: WORKING,
   kev_alerts: WORKING,
   webhook_deliveries: WORKING,
+  siem_waiting: WORKING,
   threat_alerts: WORKING,
   threat_follows: NO_ACCOUNT,
   threat_change_alerts: WORKING,
