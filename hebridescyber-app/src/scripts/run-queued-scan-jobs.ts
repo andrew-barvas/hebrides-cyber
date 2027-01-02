@@ -27,6 +27,7 @@ import { pathToFileURL } from "node:url";
 import { validateNoSsrf, isDomainVerified } from "../lib/ownership";
 import { onlyPublic, ourDatabase } from "../lib/publicNetwork";
 import { executeScan } from "../lib/scanExecution";
+import { leavingOut, loadLeftOut } from "../lib/leftOut";
 import { executeVersionRecheck } from "../lib/versionRecheck";
 import { executeFindingRecheck } from "../lib/findingRecheck";
 import { fullRetestRefusal, toolsForRecheck } from "../lib/findingRetest";
@@ -396,6 +397,16 @@ export async function runOne(
   workerId: string = "local",
   options: RunOptions = {}
 ): Promise<boolean> {
+  // Read before anything contacts the site. Not knowing what to keep away from means not starting.
+  const list = await loadLeftOut(supabaseAdmin, job.owner, job.target_url);
+  if (!list.ok) {
+    await failJobRow(supabaseAdmin, job, workerId, `Could not read which pages never to visit: ${list.error}`, { ...options, stage: "job", failure: { temporary: true, code: "temporary" } });
+    return false;
+  }
+  return leavingOut(list.leftOut, () => runJob(supabaseAdmin, job, workerId, options));
+}
+
+async function runJob(supabaseAdmin: SupabaseClient, job: QueuedJob, workerId: string, options: RunOptions): Promise<boolean> {
   // Declared before failJob (which reads it for log prefixes and correlation).
   let scanId = job.scan_id;
 

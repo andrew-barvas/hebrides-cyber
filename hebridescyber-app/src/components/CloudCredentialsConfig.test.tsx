@@ -71,6 +71,19 @@ describe("connected cloud accounts", () => {
     expect(calls.some((c) => c.url.endsWith("cloud-systems"))).toBe(true);
   });
 
+  it("connects Cloudflare with a token alone, and says what access to give it", async () => {
+    render(<CloudCredentialsConfig />);
+    await row();
+    fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "cloudflare" } });
+    expect(screen.getByText(/two permissions, Zone Read and DNS Read/)).toBeInTheDocument();
+    expect(screen.getByLabelText("API token")).toHaveAttribute("type", "password");
+    fireEvent.change(screen.getByLabelText("Label"), { target: { value: "DNS" } });
+    fireEvent.change(screen.getByLabelText("API token"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and check" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ provider: "cloudflare", label: "DNS", credentials: { apiToken: "x" } }));
+  });
+
   it("shows the exact read-only access before connecting", async () => {
     render(<CloudCredentialsConfig />);
     await row();

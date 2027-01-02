@@ -17,6 +17,7 @@ export const CLOUD_SERVICES = {
   "aws-cloudfront": "Amazon CloudFront",
   "aws-rds": "Amazon RDS",
   "aws-s3": "Amazon S3",
+  "cloudflare-dns": "Cloudflare DNS",
 } as const;
 export type CloudService = keyof typeof CLOUD_SERVICES;
 

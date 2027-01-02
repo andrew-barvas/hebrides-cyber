@@ -8,10 +8,10 @@
 import { signedInCrawlStatus } from "./signedInCrawlStatus";
 import type { ExtendedToolName } from "./scanProfiles";
 
-export type CheckGapStatus = "error" | "partial" | "not_configured" | "paused" | "speed_limit";
+export type CheckGapStatus = "error" | "partial" | "not_configured" | "paused" | "speed_limit" | "left_out";
 export type CheckGap = { key: string; name: string; status: CheckGapStatus };
 
-export const GAP_WORDS: Record<CheckGapStatus, string> = { error: "could not complete", partial: "completed only in part", not_configured: "was not available", paused: "paused while active testing is switched off", speed_limit: "was not run, to keep to the agreed speed limit" };
+export const GAP_WORDS: Record<CheckGapStatus, string> = { error: "could not complete", partial: "completed only in part", not_configured: "was not available", paused: "paused while active testing is switched off", speed_limit: "was not run, to keep to the agreed speed limit", left_out: "was not run, because it can't keep to your list of pages never to visit" };
 
 const BASE_NAMES: Record<string, string> = {
   tls: "Certificate and encryption",
@@ -112,6 +112,14 @@ export function speedLimitOf(results: Record<string, unknown> | null | undefined
   return v && Array.isArray(v.notRun) ? v : null;
 }
 
+/** What a scan held to a list of pages never to visit (leftOut.ts) stores: the list, and the checks that can't keep to one. */
+export type LeftOutResult = { status: "checked"; paths: string[]; notRun: string[] };
+
+export function leftOutOf(results: Record<string, unknown> | null | undefined): LeftOutResult | null {
+  const v = results?.leftOut as LeftOutResult | null | undefined;
+  return v && Array.isArray(v.paths) && Array.isArray(v.notRun) ? v : null;
+}
+
 /** A check's name in plain words, from its key in the results. */
 export const checkName = (key: string): string => DEEP_NAMES[key as ExtendedToolName] ?? BASE_NAMES[key] ?? UNNAMED;
 
@@ -119,8 +127,9 @@ export function checkGaps(results: Record<string, unknown> | null | undefined): 
   // Listed from what the run says it left out, not from what each check stored in its place.
   const slow = new Set(speedLimitOf(results)?.notRun);
   const out: CheckGap[] = [...slow].map((key) => ({ key: `speed.${key}`, name: checkName(key), status: "speed_limit" }));
+  for (const key of leftOutOf(results)?.notRun ?? []) if (!slow.has(key)) out.push({ key: `left-out.${key}`, name: checkName(key), status: "left_out" });
   for (const [key, value] of Object.entries(results ?? {})) {
-    if (key === "extended" || slow.has(key)) continue;
+    if (key === "extended" || key === "leftOut" || slow.has(key)) continue;
     const status = statusOf(value);
     if (status === "not_configured" && OPTIONAL.has(key)) continue;
     if (status === "error" || status === "partial" || status === "not_configured") out.push({ key, name: BASE_NAMES[key] ?? UNNAMED, status });

@@ -4,6 +4,7 @@
 // scriptInventory.ts: a tag manager injects most of a site's third-party
 // scripts at runtime, where a plain HTML fetch can't see them.
 import { chromium, type Page, type Request } from "playwright";
+import { keepBrowserOut } from "../leftOut";
 import type { SiteHealth } from "../siteHealth";
 import { collectSiteHealth, visitAsPhone, warmUp, watchRequests } from "./siteHealth";
 import { refuseIfPaced } from "../testPace";
@@ -97,6 +98,7 @@ export async function checkPlaywrightPageLoad(targetUrl: string): Promise<Playwr
     refuseIfPaced("playwright");
     browser = await chromium.launch({ args: ["--no-sandbox", "--disable-setuid-sandbox"] });
     const page = await browser.newPage();
+    await keepBrowserOut(page, targetUrl);
     const warm = await warmUp(page);
     const finished = watchRequests(page);
 
@@ -170,6 +172,7 @@ export async function checkPlaywrightPageLoad(targetUrl: string): Promise<Playwr
     const domXss = await confirmDomXss(targetUrl, async (probeUrl, tag) => {
       const probePage = await browser!.newPage();
       try {
+        await keepBrowserOut(probePage, targetUrl);
         await probePage.goto(probeUrl, { waitUntil: "load", timeout: 10_000 });
         return (await probePage.locator(tag).count()) > 0;
       } finally {

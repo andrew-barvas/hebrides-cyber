@@ -17,6 +17,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "./audit";
 import { isMissingSchemaError } from "./dbErrors";
+import { leftOutOf } from "./checkGaps";
+import { matchesLeftOut } from "./leftOutPaths";
 import { readAllRows } from "./pagedRead";
 import type { Finding } from "./scanners";
 import { findingCheckIds } from "./findingConsolidation";
@@ -59,6 +61,8 @@ export type ScanCoverage = {
   /** Paths the crawl asked for and couldn't read: a `crawl.*` or `malware.*`
    *  finding about one of them stays open. */
   unreadPaths?: Set<string>;
+  /** Pages the customer told us never to visit (leftOut.ts): a finding about one stays as it was. */
+  leftOutPaths?: string[];
   /** Templates of the customer's own that ran, in custom checks that finished
    *  (customChecks.ts). Only these can vouch for a custom-nuclei:* finding: a
    *  deleted, disabled or refused template looked at nothing. Absent means none. */
@@ -112,6 +116,7 @@ export function scanCoverage(
   const failedBaseChecks = new Set<string>();
   const incompleteBaseChecks = new Set<string>();
   const unreadPaths = new Set<string>();
+  const leftOut = leftOutOf(base)?.paths ?? [];
   for (const [key, value] of Object.entries(base ?? {})) {
     if (key === "extended" || !value || typeof value !== "object") continue;
     const status = (value as { status?: unknown }).status;
@@ -121,7 +126,7 @@ export function scanCoverage(
     const unread = key === "crawl" ? (value as { unreadPaths?: unknown }).unreadPaths : null;
     if (Array.isArray(unread)) for (const path of unread) if (typeof path === "string") unreadPaths.add(path);
   }
-  return { extendedRan: completedTools.size > 0, completedTools, heldBackTools, failedBaseChecks, incompleteChecks, incompleteBaseChecks, customTemplatesRun, ...(unreadPaths.size ? { unreadPaths } : {}) };
+  return { extendedRan: completedTools.size > 0, completedTools, heldBackTools, failedBaseChecks, incompleteChecks, incompleteBaseChecks, customTemplatesRun, ...(unreadPaths.size ? { unreadPaths } : {}), ...(leftOut.length ? { leftOutPaths: leftOut } : {}) };
 }
 
 /** Whether `checkId` is, or extends with ":…", one of the ids a check reported it could not evaluate. */
@@ -178,6 +183,7 @@ export function isCovered(source: string, coverage: ScanCoverage, checkId?: stri
   const customTemplate = customTemplateOf(checkId);
   if (customTemplate !== null) return coverage.customTemplatesRun?.has(customTemplate) ?? false;
   if (isIncomplete(checkId, coverage.incompleteChecks)) return false;
+  if (checkId && coverage.leftOutPaths && checkId.includes(":/") && matchesLeftOut(coverage.leftOutPaths, checkId.slice(checkId.indexOf(":/") + 1))) return false;
   // A check that moved out of the base suite: rows from before still say "base".
   if (source === "base" && isExtendedToolFinding(checkId)) return isCovered(findingSource(checkId!, true, [...EXTENDED_TOOL_NAMES]), coverage, checkId, passive);
   // An error page we could read is where an error disclosure would be, so its silence counts (crawler.ts names the ones it couldn't).

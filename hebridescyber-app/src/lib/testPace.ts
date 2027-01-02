@@ -4,7 +4,7 @@
 // offensiveWatchdog.ts). Only a request to a system in the
 // test is held back, and only inside such a run. Checks that open a connection
 // themselves call pacedConnection() first.
-import { assertNotHalted, currentHalt, followRedirects } from "./toolHalt";
+import { assertNotHalted, currentHalt, fetchByHop } from "./toolHalt";
 
 /** Waits for this run's turn to contact `host`. Returns at once when there is no limit on it. */
 export async function pacedConnection(host: string): Promise<void> {
@@ -40,10 +40,7 @@ export function installPacedFetch(): () => void {
   };
   const paced: typeof fetch = async (input, init = {}) => {
     if (!currentHalt()?.pace) return plain(input, init);
-    if (!(input instanceof Request)) return followRedirects(new URL(input), init, send);
-    const { method, headers, signal, redirect } = input;
-    const body = method === "GET" || method === "HEAD" ? undefined : await input.clone().arrayBuffer();
-    return followRedirects(new URL(input.url), { method, headers, signal, redirect, body, ...init }, send);
+    return fetchByHop(input, init, send);
   };
   globalThis.fetch = paced;
   AbortSignal.timeout = timeout;

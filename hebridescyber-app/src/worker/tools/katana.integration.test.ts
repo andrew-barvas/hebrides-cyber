@@ -8,6 +8,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { HaltController, runWithHalt } from "../../lib/toolHalt";
+import { leavingOut } from "../../lib/leftOut";
 import { runKatana } from "./katana";
 
 const SECURE = {
@@ -73,6 +74,15 @@ describe.skipIf(process.env.RUN_TOOL_INTEGRATION !== "1")("katana against a loca
     const result = await runWithHalt(new HaltController({ allowedHosts: ["127.0.0.1"] }), () => runKatana(target));
     if (result.status !== "completed") throw new Error(`expected completed, got ${JSON.stringify(result)}`);
     expect(result.newPages.map((u) => new URL(u).pathname)).toContain("/dashboard/reports");
+  }, 200_000);
+
+  it("never asks for a page on the customer's list, even one only its JavaScript names", async () => {
+    const target = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    requested.length = 0;
+    const result = await leavingOut({ host: "127.0.0.1", paths: ["/dashboard"] }, () => runKatana(target));
+    if (result.status !== "completed") throw new Error(`expected completed, got ${JSON.stringify(result)}`);
+    expect(requested).toContain("/about");
+    expect(requested.filter((p) => p.startsWith("/dashboard"))).toEqual([]);
   }, 200_000);
 
   it("is an error, not clean, when the target is down", async () => {

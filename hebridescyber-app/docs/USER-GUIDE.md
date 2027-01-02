@@ -250,6 +250,8 @@ digest email.
 
 **Scan windows.** Under Assets → monitored sites → scan window, choose the hours a site's scheduled scans may start in, and the time zone. The shortest is 4 hours. We check a few times a day, so a longer window is less likely to miss a day. "Scan now" ignores the window.
 
+**Pages never to visit.** Under Assets → monitored sites → pages never to visit, list any page our scans must keep away from, one per line: `/admin` covers that page and everything under it, and `*` stands for any text, as in `/basket/*/remove`. Every scan and recheck of the site keeps to the list, "Scan now" included. We can't report problems on those pages, and a finding already open on one stays open, because nobody has looked. The known-flaw templates and two link finders can't keep to a list, so they don't run on a site that has one, and the report says so. If a page sends visitors on to a listed page with a redirect after it has loaded, the browser part of a scan may follow it.
+
 **Lookout: who we contact.** On Lookout, list up to 10 people under Dashboard → Lookout → Reports. For each, choose whether we email them when a report is ready, and where they come in the order we ring people about something urgent. The email says only that a report is ready: whoever holds the account signs in to read or share it, and the people you list get no access. The call order isn't an emergency line, and we can't promise when we'd ring. We always email the account owner about a new report.
 
 **Uptime monitoring (Pro and above).** Connect your own UptimeRobot account under Dashboard → Integrations → Uptime monitoring (the free UptimeRobot plan checks every 5 minutes). Hebrides creates monitors for your verified sites in your account, shows whether each is up or down (on the Integrations card and next to each site under Assets → monitored sites), and sends one message (email, plus Slack/Teams if set) when a site goes down and one when it recovers. Your monitors and UptimeRobot's terms stay with your account; disconnecting here does not delete them.
@@ -335,7 +337,7 @@ during them:
   missing/weak AWS IAM account password policy and Azure Storage accounts
   without infrastructure (double) encryption at rest. Read-only, same stored
   credential; findings are mapped to the usual compliance frameworks.
-- **Systems in your cloud accounts** (SC-35, Agency): connect Azure or AWS on
+- **Systems in your cloud accounts** (SC-35, Agency): connect Azure, AWS or Cloudflare (its DNS) on
   Integrations with read-only access, and every day we list what each account
   has open to the internet and add it to your assets, with the name you gave it
   and where it runs. That finds systems nobody remembers. Integrations says how
