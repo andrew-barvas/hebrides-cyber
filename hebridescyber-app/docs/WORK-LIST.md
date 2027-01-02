@@ -49,6 +49,11 @@ leaves the list, and comes back if a newer certificate appears.
 "Confirmed fixed" always means we checked. Nobody can set it by hand. A claimed fix
 goes back to "In progress" if a later scan or retest still finds the problem.
 
+A test finding marked as fixed waits for a retest, and its row links to the form. The form
+starts with those findings ticked, and the customer can change that and still has to give
+permission. A finding that a retest showed fixed can be chosen again only while a later scan
+sees it. Nothing is asked for, and no retest is used, until they send the form.
+
 ## After a retest
 
 A fixed weakness can come back with a new release. The scanner already looks for
