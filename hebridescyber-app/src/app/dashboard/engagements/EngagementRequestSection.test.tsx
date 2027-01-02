@@ -49,3 +49,22 @@ it("shows the answer, and lets them ask again", async () => {
   expect(await screen.findByText("We're full until March.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Ask for a test" })).toBeInTheDocument();
 });
+
+it("books the test when they accept, and says what to prove next", async () => {
+  const quote = { id: "k1", request_id: "q1", status: "sent", reference: "ENG-7", systems: ["a.example"], includes: "A report", days: 2, price_pence: 100_000, vat: "none", valid_until: "2999-01-01", sent_at: "2026-12-21T00:00:00Z", answered_at: null, accepted_name: null, decline_reason: "" };
+  data.requests = [{ ...request, quote }];
+  fetchMock.mockImplementation(async (_u: string, init?: RequestInit) => {
+    if (init?.method !== "POST") return { ok: true, json: async () => data };
+    data.requests = [{ ...request, status: "booked", quote: { ...quote, status: "accepted", accepted_name: "Sam", answered_at: "2026-12-22T00:00:00Z" } }];
+    return { ok: true, json: async () => ({ engagementId: "e1", notAdded: ["a.example"] }) };
+  });
+  const onBooked = vi.fn();
+  render(<EngagementRequestSection accessToken="t" onBooked={onBooked} />);
+  expect(await screen.findByText(/Quote sent, asked/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Accept this quote" }));
+  fireEvent.change(screen.getByLabelText("Your full name"), { target: { value: "Sam" } });
+  fireEvent.click(screen.getByRole("button", { name: "Accept and book the test" }));
+  expect(await screen.findByText(/Nothing is tested yet.*prove these are yours.*a\.example/)).toBeInTheDocument();
+  expect(await screen.findByText(/Accepted by Sam/)).toBeInTheDocument();
+  expect(onBooked).toHaveBeenCalledOnce();
+});
