@@ -75,7 +75,6 @@ Every workflow and what its failure means: [`WORKFLOWS.md`](WORKFLOWS.md).
 | Emerging-threat alerts go red on NVD timeouts | 2026-11-13 | Owner, OT-17 (`NVD_API_KEY`) |
 | Sign-up and sign-in links rate-limited | Supabase's built-in SMTP | Owner, OT-57 |
 | Repositories connected before #248 aren't scanned | Unlinked repositories are skipped by design | Owners link them (banner, Integrations); run **Repo Link Reminders** once, dry run first. The hebridescyber.co.uk account must link `andrew-barvas/hebrides-cyber` to www.hebridescyber.co.uk |
-| Stale comment | `cve-index-sync.yml`'s header still says the index is migration 069's tables | Workflow comment only; fix with the next change to that file |
 
 ### Products
 

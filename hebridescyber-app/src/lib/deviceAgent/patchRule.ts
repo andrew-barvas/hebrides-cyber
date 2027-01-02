@@ -164,6 +164,8 @@ export function evaluatePatchRule({ inventory, previousFirstSeen, match, now }: 
   } else {
     gaps.push(...match.notes);
     if (unchecked > 0) gaps.push(`We can't check ${unchecked} of its ${match.coverage.softwareTotal} programs for known flaws. Keep those up to date yourself.`);
+    const unsure = [...new Set((match.unsure ?? []).map((u) => u.software))];
+    if (unsure.length > 0) gaps.push(`Some known flaws don't say clearly which versions they affect, so we can't tell whether these have them: ${unsure.join(", ")}.`);
     for (const c of match.cves) {
       // In scope: CVSS >= 7 (or a vendor high/critical rating), with a fix
       // that exists. With no fix there is nothing to install within 14 days.
@@ -178,7 +180,9 @@ export function evaluatePatchRule({ inventory, previousFirstSeen, match, now }: 
             subject: c.software,
             severity: c.cvssScore !== null ? `CVSS ${c.cvssScore.toFixed(1)}` : c.severity,
             ...cveSince(c, inventory, pendingFirstSeen),
-            detail: c.fixedVersion ? `Fixed in ${c.fixedVersion}` : c.summary,
+            detail: c.fixedVersion
+              ? `Fixed in ${c.fixedVersion}${c.source === "maker" ? ", according to the flaw's own record. NVD hasn't checked which versions are affected." : ""}`
+              : c.summary,
           },
           now
         )

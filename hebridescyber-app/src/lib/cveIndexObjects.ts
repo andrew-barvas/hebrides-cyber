@@ -6,7 +6,8 @@
 // LAYOUT (prefix v1/):
 //   state.json                 the sync state (CveSyncState)
 //   matches/<n>.json.gz        n = hash(vendor:product) % MATCH_BUCKETS;
-//                              { "vendor:product": [criterion, …] }
+//                              { "vendor:product": [criterion, …] }; a criterion
+//                              with a `source` is the maker's (cveMakerData.ts)
 //   records/<n>.json.gz        n = hash(cve_id) % RECORD_BUCKETS;
 //                              { CVE-…: { r: record, p: ["vendor:product", …] } }
 // A record lists the products it has criteria for, so an update or a
@@ -83,7 +84,7 @@ export function objectCveIndexStore(store: ObjectStore): CveIndexStore {
   return {
     async readState(): Promise<CveIndexState | null> {
       const s = await readState(store);
-      return s ? { backfill_completed_at: s.backfill_completed_at, last_success_at: s.last_success_at, last_modified_through: s.last_modified_through, cve_count: s.cve_count } : null;
+      return s ? { backfill_completed_at: s.backfill_completed_at, last_success_at: s.last_success_at, last_modified_through: s.last_modified_through, cve_count: s.cve_count, maker_data_version: s.maker_data_version ?? null } : null;
     },
     async readMatches(vendor, product) {
       const key = productKey(vendor, product);

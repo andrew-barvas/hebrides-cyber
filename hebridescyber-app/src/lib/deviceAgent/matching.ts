@@ -10,7 +10,10 @@
 //   Windows and macOS, through CPE_PRODUCTS: a short, curated list of
 //   programs whose installed version string is the version NVD uses. A
 //   program not on the list is not matched (counted in `coverage`), never
-//   mapped by guesswork.
+//   mapped by guesswork. Where NVD gives a flaw no versions the index holds the
+//   software maker's (source "maker"). A program with a flaw that can't be
+//   placed against its version isn't counted as checked, and is named in
+//   `unsure`.
 //   It also scores the CVEs in AlmaLinux and Rocky Linux notices, which
 //   often carry only the vendor's one-word rating.
 // - endoflife.date (endOfLife.ts) for the operating system.
@@ -29,7 +32,8 @@ export type DeviceCve = {
    *  other entry is one CVE, named by `id`, or a notice beside its CVEs. */
   cveIds?: string[];
   advisoryId: string;
-  source: "osv" | "nvd";
+  /** "maker": the versions are the software maker's, because NVD gives none. */
+  source: "osv" | "nvd" | "maker";
   software: string;
   version: string;
   cvssScore: number | null;
@@ -58,6 +62,8 @@ export type DeviceMatch = {
   /** Why the match is partial. */
   notes: string[];
   coverage: { softwareTotal: number; softwareChecked: number };
+  /** Programs with a known flaw we couldn't say they have or don't. Absent on older matches. */
+  unsure?: Array<{ software: string; version: string }>;
 };
 
 export type MatchDeps = {
@@ -387,7 +393,7 @@ async function matchOsv(inv: DeviceInventory, ecosystem: string, deps: MatchDeps
   return { cves, checked: queries.length };
 }
 
-async function matchCpe(inv: DeviceInventory, deps: MatchDeps, notes: string[]): Promise<{ cves: DeviceCve[]; checked: number }> {
+async function matchCpe(inv: DeviceInventory, deps: MatchDeps, notes: string[]): Promise<{ cves: DeviceCve[]; checked: number; unsure: NonNullable<DeviceMatch["unsure"]> }> {
   const targets = new Map<string, { vendor: string; product: string; version: string; label: string }>();
   for (const s of inv.software) {
     if (s.source !== "registry" && s.source !== "app" && s.source !== "pkgutil") continue;
@@ -395,22 +401,24 @@ async function matchCpe(inv: DeviceInventory, deps: MatchDeps, notes: string[]):
     if (!cpe || !s.version) continue;
     targets.set(`${cpe.vendor}:${cpe.product}@${s.version}`, { ...cpe, version: s.version, label: s.name });
   }
-  if (targets.size === 0) return { cves: [], checked: 0 };
+  const unsure: NonNullable<DeviceMatch["unsure"]> = [];
+  if (targets.size === 0) return { cves: [], checked: 0, unsure };
   if (!deps.cveIndex) {
     notes.push("The CVE index couldn't be opened, so application vulnerabilities are unknown.");
-    return { cves: [], checked: 0 };
+    return { cves: [], checked: 0, unsure };
   }
   const cves: DeviceCve[] = [];
   let checked = 0;
   let indexError: string | null = null;
   for (const t of targets.values()) {
-    const res = await deps.cveIndex.lookup({ vendor: t.vendor, product: t.product, version: t.version });
+    const res = await deps.cveIndex.lookup({ vendor: t.vendor, product: t.product, version: t.version, platform: inv.os.family });
     if (res.status === "error") {
       indexError ??= res.note;
       continue;
     }
     if (res.status !== "checked") continue;
-    checked++;
+    if (res.undetermined.length > 0) unsure.push({ software: t.label, version: t.version });
+    else if (res.makerData) checked++;
     for (const m of res.matches) {
       // Vulnerable only alongside another product (a particular OS, say):
       // the index can't tell whether that holds here.
@@ -419,7 +427,7 @@ async function matchCpe(inv: DeviceInventory, deps: MatchDeps, notes: string[]):
       cves.push({
         id: m.cveId,
         advisoryId: m.cveId,
-        source: "nvd",
+        source: m.reportedBy === null ? "nvd" : "maker",
         software: t.label,
         version: t.version,
         cvssScore: m.cvssScore,
@@ -433,7 +441,7 @@ async function matchCpe(inv: DeviceInventory, deps: MatchDeps, notes: string[]):
     }
   }
   if (indexError) notes.push(`CVE index unavailable (${indexError}), so some application vulnerabilities are unknown.`);
-  return { cves, checked };
+  return { cves, checked, unsure };
 }
 
 async function matchOsEol(os: InventoryOs, deps: MatchDeps, notes: string[]): Promise<OsEol | null> {
@@ -468,6 +476,7 @@ export async function matchInventory(inv: DeviceInventory, deps: MatchDeps): Pro
     osEol,
     notes,
     coverage: { softwareTotal: inv.software.length, softwareChecked: osv.checked + cpe.checked },
+    unsure: cpe.unsure,
   };
 }
 
@@ -492,5 +501,6 @@ export function carryMatchForward(match: DeviceMatch | null, inv: DeviceInventor
     installed.add(`${s.name}@${s.version}`);
     if (s.source_name) installed.add(`${s.source_name}@${s.source_version || s.version}`);
   }
-  return { ...match, cves: match.cves.filter((c) => installed.has(`${c.software}@${c.version}`)) };
+  const still = (c: { software: string; version: string }) => installed.has(`${c.software}@${c.version}`);
+  return { ...match, cves: match.cves.filter(still), ...(match.unsure ? { unsure: match.unsure.filter(still) } : {}) };
 }
