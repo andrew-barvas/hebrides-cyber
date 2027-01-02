@@ -1,0 +1,22 @@
+{
+  "target": "ai-tool-sign-in",
+  "description": "Open WebUI's own answer to /api/config, with sign-in on.",
+  "mustFind": [
+    "tls.no-https",
+    "ai-tools.reachable:open-webui:*"
+  ],
+  "mustNotFind": [
+    "ai-tools.no-sign-in:*",
+    "ai-tools.unclaimed:*",
+    "ai-tools.open-sign-up:*",
+    "exposure.exposed-file:*",
+    "directory-listing.*",
+    "graphql.*",
+    "webapp.*"
+  ],
+  "optional": [
+    "exposure.no-security-txt",
+    "headers.*",
+    "fingerprint.tech-detected"
+  ]
+}

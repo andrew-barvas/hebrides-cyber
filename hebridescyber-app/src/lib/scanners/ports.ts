@@ -21,7 +21,7 @@ const CONNECT_TIMEOUT_MS = 2_000;
  * drops the port and a dead network look the same here. "failed": our side
  * broke (DNS, sockets) or the connection was cut, which says nothing at all.
  */
-type Probe = "open" | "refused" | "silent" | "failed";
+export type Probe = "open" | "refused" | "silent" | "failed";
 
 const SILENT_CODES = new Set(["ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "EHOSTDOWN"]);
 
@@ -33,7 +33,7 @@ function probeFromError(err: Error): Probe {
   return codes.every((code) => SILENT_CODES.has(code)) ? "silent" : "failed";
 }
 
-async function probePort(host: string, port: number): Promise<Probe> {
+export async function probePort(host: string, port: number): Promise<Probe> {
   await pacedConnection(host);
   return new Promise((resolve) => {
     const socket = createConnection({ host, port }, () => {

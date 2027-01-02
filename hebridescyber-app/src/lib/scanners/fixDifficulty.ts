@@ -96,6 +96,11 @@ const FIX_DIFFICULTY_MAP: Record<string, FixDifficulty> = {
   "graphql.introspection": "easy",
   "graphql.suggestions": "moderate",
   "graphql.ide": "easy",
+  "ai-tools.no-sign-in": "easy", // stop listening on every address
+  "ai-tools.unclaimed": "easy",
+  "ai-tools.open-sign-up": "easy",
+  "ai-tools.known-flaw": "moderate", // an upgrade
+  "ai-tools.reachable": "easy",
   "headers.csp-weak": "moderate",
   "headers.csp-absent": "moderate", // needs enumerating every real script/style/connect source
 

@@ -16,6 +16,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Browser, Page, Request } from "playwright";
 import { ACCESSIBILITY_IMPACTS, PHONE_WAIT_SECONDS, SAVING_IDS, type AccessibilityIssue, type FileKind, type OutsideSource, type PageBasics, type Saving, type SavingId, type SiteHealth, type SpeedNumbers } from "../siteHealth";
+import { keepBrowserOut } from "../leftOut";
 import { isWithinDomain, ownerDomain } from "./registrableDomain";
 
 export const MAX_OUTSIDE_SOURCES = 20;
@@ -390,6 +391,7 @@ export async function visitAsPhone(browser: Browser, url: string): Promise<Speed
     const context = await browser.newContext({ viewport: { width: PHONE.width, height: PHONE.height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: PHONE_AGENT.replace("{version}", browser.version()) });
     close = () => context.close();
     const page = await context.newPage();
+    await keepBrowserOut(page, url);
     const warm = await warmUp(page);
     const devtools = await context.newCDPSession(page);
     await devtools.send("Network.enable");

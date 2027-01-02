@@ -63,7 +63,7 @@ import { getComplianceRefs } from "./scanners/compliance";
 import { applyAttackRefs } from "./scanners/attackMap";
 import { getFixDifficulty, estimateFixMinutes } from "./scanners/fixDifficulty";
 import { activeTestingEnabled } from "./activeTesting";
-import { applyActiveTestingSwitch, resolveToolConfig, isNonIntrusiveProfile, needsActiveTesting, EXTENDED_TOOL_NAMES, type ScanProfile, type ExtendedToolName } from "./scanProfiles";
+import { applyActiveTestingSwitch, resolveToolConfig, isNonIntrusiveProfile, needsActiveTesting, notRunForLeftOut, EXTENDED_TOOL_NAMES, type ScanProfile, type ExtendedToolName } from "./scanProfiles";
 import { applyKillSwitch, disabledToolsForScan, loadKillSwitchRows } from "./toolKillSwitch";
 import { getCmsType } from "./scanners/fingerprint";
 import { syncAssetInventory } from "./assetInventory";
@@ -100,7 +100,8 @@ import { triggerOncallAlerts, resolveOncallAlerts } from "./oncallAlerts";
 import { pushNewCriticals } from "./pushAlerts";
 import { logAuditEvent } from "./audit";
 import { assertNotHalted, currentHalt } from "./toolHalt";
-import type { SpeedLimitResult } from "./checkGaps";
+import type { LeftOutResult, SpeedLimitResult } from "./checkGaps";
+import { currentLeftOut } from "./leftOut";
 import { forwardToSiem } from "./siemIntegration";
 import { runCloudPostureChecks } from "./scanners/cloudPosture";
 import { runProwlerIam } from "../worker/tools/prowlerIam";
@@ -223,7 +224,8 @@ export async function runExtendedTools(
   // Every scan and recheck comes through here, so the active-testing switch is
   // applied here too, whatever the caller worked out from the profile.
   const heldBack = !activeTestingEnabled();
-  const toolConfig = applyActiveTestingSwitch(requestedTools);
+  const toolConfig = { ...applyActiveTestingSwitch(requestedTools) };
+  if (currentLeftOut()) for (const name of notRunForLeftOut(toolConfig)) toolConfig[name] = false;
   const nonIntrusive = profileIsNonIntrusive || heldBack;
 
   // Each entry below is gated on toolConfig.<name> — a disabled tool
@@ -1125,7 +1127,7 @@ export async function executeScan(
     metadata: { target_url: targetUrl, scan_profile: profile },
   });
 
-  const BASE_CHECK_NAMES = ["tls", "headers", "dns", "exposure", "directoryListing", "cloudMisconfig", "fingerprint", "ports", "recon", "safeBrowsing", "waybackDiscovery", "hibp", "playwright", "webapp", "wpVulnDb", "endOfLife", "subdomainCerts", "scriptInventory", "crawl", "backendExposure", "graphql", "businessLogic"];
+  const BASE_CHECK_NAMES = ["tls", "headers", "dns", "exposure", "directoryListing", "cloudMisconfig", "fingerprint", "ports", "recon", "safeBrowsing", "waybackDiscovery", "hibp", "playwright", "webapp", "wpVulnDb", "endOfLife", "subdomainCerts", "scriptInventory", "crawl", "backendExposure", "graphql", "businessLogic", "aiTools"];
   // Derived from EXTENDED_TOOL_NAMES, never a literal: this was a hand-typed
   // 26 against 36 real tool keys, so every non-safe scan under-reported its
   // own progress total. A literal just drifts again on the next tool added.
@@ -1149,6 +1151,10 @@ export async function executeScan(
     // A cancelled scan goes no further than the checks already under way.
     assertNotHalted();
     baseResults = results;
+    // Stored with the scan, so the report and the next comparison know what wasn't looked at.
+    const own = currentLeftOut();
+    const leftOut: LeftOutResult | null = own ? { status: "checked", paths: own.paths, notRun: [], since: own.since ?? null } : null;
+    if (leftOut) Object.assign(results, { leftOut });
     ({ findings } = summariseResults(results));
 
     await updateScanProgress(supabaseAdmin, scanId, {
@@ -1184,6 +1190,7 @@ export async function executeScan(
         crawl && crawl.status !== "error" && (crawl.status === "checked" || (crawl.documentUrls?.length ?? 0) > 0)
           ? (crawl.documentUrls ?? [])
           : null;
+      if (leftOut) leftOut.notRun = notRunForLeftOut(toolConfig);
       const toolOutcome = await runExtendedTools(targetUrl, githubRepo, savedLogin, detectedTechnologies, toolConfig, supabaseAdmin, ownerId, crawl && crawl.status !== "error" ? crawl.pages.map((p) => p.url) : [], isNonIntrusiveProfile(profile), crawlDocumentUrls, review);
       extended = toolOutcome.extended;
       assertNotHalted();

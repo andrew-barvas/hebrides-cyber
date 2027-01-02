@@ -43,6 +43,13 @@ describe("scoreFinding", () => {
     expect(scoreFinding(row({ severity: "high" }), ctx({ criticality: "low" }), noSignals).score).toBe(9);
   });
 
+  it("names the port of a service open to the internet, wherever the check keeps it", () => {
+    const said = (checkId: string) => explainFactors(scoreFinding(row({ severity: "high", checkId, checkBase: checkId.split(":")[0] }), DEFAULT_TARGET_CONTEXT, undefined).factors);
+    expect(said("ports.risky-port:3389")).toContain("3389");
+    expect(said("network-exposure.service-cve:22:CVE-2024-6387")).toContain("22");
+    expect(said("ai-tools.no-sign-in:ollama:11434")).toContain("11434");
+  });
+
   it("explains KEV and criticality in plain English", () => {
     const r = scoreFinding(row({ severity: "high", knownExploited: true }), ctx({ criticality: "high" }), noSignals);
     expect(explainFactors(r.factors)).toBe("High severity, KEV listed, on a high-criticality site");

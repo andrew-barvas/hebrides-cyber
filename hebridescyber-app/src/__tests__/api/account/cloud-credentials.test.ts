@@ -98,6 +98,13 @@ describe("GET/POST/DELETE /api/account/cloud-credentials — E-32", () => {
     expect(forget).toHaveBeenCalledWith(expect.anything(), OWNER_ID, id);
   });
 
+  it("refuses a Cloudflare token that couldn't be one, before it is stored or sent anywhere", async () => {
+    queues.subscriptions = [{ data: { plan: "agency", status: "active" }, error: null }];
+    const { req, res } = mockReqRes("POST", { provider: "cloudflare", label: "DNS", credentials: { apiToken: "two words\r\nX-Extra: 1" } });
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(400);
+  });
+
   it("rejects writes from a non-session caller (API key) with 403", async () => {
     authenticateApiRequestMock.mockResolvedValue({ ownerId: OWNER_ID, via: "key" });
 

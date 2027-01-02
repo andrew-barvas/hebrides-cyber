@@ -111,6 +111,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "domain_verification.failed": show("sites", "Site ownership check failed", ["method"]),
   "domain_verification.renewed": show("sites", "Site ownership proof renewed", [], "system"),
   "domain_verification.lapsed": show("sites", "Site ownership proof ran out", [], "system"),
+  "never_visit.updated": show("sites", "Pages never to visit changed", ["target_url", "pages"]),
   "scan_window.updated": show("sites", "Scan times changed", ["start", "end", "tz"]),
   "client.created": show("sites", "Client added", ["name"]),
   "client.updated": show("sites", "Client changed", ["name", "archived", "sites"]),
