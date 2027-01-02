@@ -836,6 +836,15 @@ spreadsheet formula injection. **CSV only: no XLSX, no new npm dependency**
 rate limited, and audited (`asset.exported`, with the filter and the row
 count, never the rows).
 
+### 8.4b When a website was last penetration tested
+
+Built with batch 52 (`src/lib/assetRegister/lastTests.ts`): a column in the
+list and the CSV, and a card on the asset's page. It is read from published
+engagement reports, not stored: the newest one whose scope still included the
+site, with its latest retest. A draft report, a system left out and one taken
+out part-way don't count. We know only about our own tests, so the register
+says "None with us", never "never tested", and a failed read says so.
+
 ### 8.4a Importing a list
 
 **Built 2026-12-28** as `POST /api/asset-register/import`

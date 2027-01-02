@@ -204,7 +204,7 @@ export default function Webhooks({ token }: { token: string }) {
         Get a signed POST when a scan completes, fails or finds something new, instead of polling{" "}
         <code className="font-mono text-neon/70">GET /api/v1/scans/{"{id}"}</code>. Payloads are
         signed with the secret below via an <code className="font-mono text-neon/70">hc-signature</code> header.
-        Everything except scan completed is queued and retried, so it can arrive a little later. Every event carries <code className="font-mono text-neon/70">hc-delivery-id</code> and{" "}
+        Scan completed is sent straight away, and the other events a little later. Anything your endpoint doesn&apos;t accept is sent again, up to six attempts over most of a day. Every event carries <code className="font-mono text-neon/70">hc-delivery-id</code> and{" "}
         <code className="font-mono text-neon/70">hc-event-id</code> headers so you can ignore repeats.
       </p>
       <p className="mb-4 text-xs text-cybertext/50 leading-relaxed">

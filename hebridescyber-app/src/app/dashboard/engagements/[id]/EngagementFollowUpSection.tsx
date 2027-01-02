@@ -15,8 +15,8 @@ import { RETEST_LABEL } from "@/lib/engagementReportRules";
 import { RETEST_REQUEST_LABEL, retestPermission, type RetestTerms } from "@/lib/engagementRetestRules";
 import type { Retest } from "@/lib/engagementRetests";
 
-type Choice = { id: string; host: string; severity: string; title: string };
-type Retests = { terms: RetestTerms; retests: Retest[]; items: Choice[]; until: string };
+type Choice = { id: string; host: string; severity: string; title: string; marked_fixed?: boolean; returned?: boolean };
+type Retests = { terms: RetestTerms; retests: Retest[]; items: Choice[]; work_read?: boolean; until: string };
 type Letters = { enabled: boolean; problem: string | null; letters: Array<Letter & { url: string }> };
 /** Sends one action; null when it went through, or why it didn't. */
 type Send = (path: "retests" | "letters", body: object) => Promise<string | null>;
@@ -69,6 +69,12 @@ function RetestCard({ data, send }: { data: Retests; send: Send }) {
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The work list links here, and this card only appears once it has loaded.
+  useEffect(() => {
+    if (window.location.hash === "#retests") document.getElementById("retests")?.scrollIntoView({ block: "start" });
+  }, []);
+  const marked = items.filter((i) => i.marked_fixed).map((i) => i.id);
+  const others = items.length - marked.length;
   const hosts = [...new Set(items.filter((i) => chosen.includes(i.id)).map((i) => i.host))].sort();
   // Any change to what is being agreed to needs agreeing to again.
   const choose = (id: string, on: boolean) => {
@@ -90,7 +96,7 @@ function RetestCard({ data, send }: { data: Retests; send: Send }) {
   }
 
   return (
-    <Card className="mt-6">
+    <Card id="retests" className="mt-6">
       <CardHeader>
         <div>
           <CardTitle as="h2">Retests</CardTitle>
@@ -148,9 +154,25 @@ function RetestCard({ data, send }: { data: Retests; send: Send }) {
       ) : items.length === 0 ? (
         <p className="mt-3 text-sm text-cybermuted">Every finding that can be tested again has been shown to be fixed.</p>
       ) : !asking ? (
-        <Button className="mt-3" onClick={() => setAsking(true)}>
-          Ask for a retest
-        </Button>
+        <>
+          {marked.length > 0 && (
+            <p className="mt-3 text-sm">
+              {marked.length === 1 ? "1 finding is marked as fixed on your work list, and nobody has checked it yet." : `${marked.length} findings are marked as fixed on your work list, and nobody has checked them yet.`}
+              {others > 0 && ` ${others} more ${others === 1 ? "isn't" : "aren't"} marked as fixed. Each request uses one retest, so you may want to fix ${others === 1 ? "it" : "them"} first.`}
+            </p>
+          )}
+          <Button
+            className="mt-3"
+            onClick={() => {
+              // A start only: they can change it, and still have to agree to it.
+              setChosen(marked);
+              setAgree(false);
+              setAsking(true);
+            }}
+          >
+            Ask for a retest
+          </Button>
+        </>
       ) : (
         <form
           className="mt-3 space-y-3"
@@ -161,11 +183,14 @@ function RetestCard({ data, send }: { data: Retests; send: Send }) {
         >
           <fieldset className="space-y-1">
             <legend className="text-sm font-medium">Which findings have you fixed?</legend>
+            {marked.length > 0 && <p className="text-xs text-cybermuted">We&apos;ve ticked the ones marked as fixed on your work list.</p>}
+            {data.work_read === false && <p className="text-xs text-warning">We couldn&apos;t read your work list, so none are ticked for you, and one that has come back since a retest may be missing. Reload to try again.</p>}
             {items.map((i) => (
               <label key={i.id} className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-1" checked={chosen.includes(i.id)} onChange={(e) => choose(i.id, e.target.checked)} />
                 <span className="min-w-0 break-words">
                   {i.title} <span className="text-cybermuted">({i.severity}, {i.host})</span>
+                  {i.returned && <span className="block text-xs text-warning">A retest showed this was fixed, and a scan has seen it since.</span>}
                 </span>
               </label>
             ))}

@@ -52,6 +52,7 @@ export type DetailResponse = {
   /** Null for anything but a website. */
   ownership: OwnershipState | null;
   responsible_label: string | null;
+  last_test: { on: string; retestedOn: string | null; reference?: string; engagementId?: string } | "unread" | null;
   sources: Array<{ source: SourceKind; source_name?: string | null; discovered_via: string | null; first_linked_at: string; last_seen_at: string | null; removed_at: string | null; removed_reason: string | null }>;
   events: Array<{ id: number; at: string; kind: string; from_value: string | null; to_value: string | null; actor: string | null; detail: Record<string, unknown> | null }>;
   editable: AssetEditField[];
@@ -73,6 +74,27 @@ const FIELD_NAMES: Record<string, string> = {
   notes: "Notes",
   responsible: "Owner",
 };
+
+function LastTest({ test }: { test: DetailResponse["last_test"] }) {
+  if (test === "unread") return <p className="text-sm text-warning">We couldn&apos;t read your tests. Reload the page to try again.</p>;
+  if (!test) return <p className="text-sm text-cybermuted">This site hasn&apos;t been in the scope of a penetration test with us. We don&apos;t know about tests by anyone else.</p>;
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+      <Fact term="Last reported on">
+        {shortDate(test.on)}
+        {test.engagementId && (
+          <>
+            {" "}
+            <Link className="text-neon underline" href={`/dashboard/engagements/${encodeURIComponent(test.engagementId)}`}>
+              {test.reference || "Open the test"}
+            </Link>
+          </>
+        )}
+      </Fact>
+      {test.retestedOn && <Fact term="Fixes retested on">{shortDate(test.retestedOn)}</Fact>}
+    </dl>
+  );
+}
 
 /** One history line, in words. Notes and free text are never repeated here. */
 export function eventText(e: DetailResponse["events"][number]): string {
@@ -490,6 +512,15 @@ export default function AssetDetail({ token, id, account = "" }: { token: string
               <KnownFacts known={data.known} />
             </div>
           </Card>
+
+          {a.kind === "web_host" && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Penetration tests</CardTitle>
+              </CardHeader>
+              <LastTest test={data.last_test} />
+            </Card>
+          )}
 
           {can("status") && (
             <Card>

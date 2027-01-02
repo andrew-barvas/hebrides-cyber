@@ -31,6 +31,7 @@ const listRow = (over: Record<string, unknown> = {}) => ({
   seen_by: ["monitored_target", "scan_inventory"],
   internet_facing: evidence,
   ownership: "confirmed",
+  last_test: { on: "2026-11-05", retestedOn: null },
   ...over,
 });
 

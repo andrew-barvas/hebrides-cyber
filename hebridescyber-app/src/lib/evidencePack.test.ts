@@ -85,6 +85,23 @@ describe("insuranceAnswers", () => {
     expect(byId({ ...base, answers: [{ questionKey: "malware.protection", answer: "yes" }] }).endpoint_protection).toMatchObject({ source: "declared", answer: "Yes (self-declared)" });
   });
 
+  it("answers for both halves of the 14-day rule, and says when one isn't answered", () => {
+    const say = (os: string | null, apps: string | null) =>
+      byId({ ...base, answers: [...(os ? [{ questionKey: "updates.patch-window", answer: os as "yes" }] : []), ...(apps ? [{ questionKey: "updates.patch-window-apps", answer: apps as "yes" }] : [])] }).patching;
+    expect(say("yes", "yes")).toMatchObject({ source: "declared", answer: "Yes (self-declared)" });
+    expect(say("yes", "no").answer).toBe("No (self-declared)");
+    expect(say("partial", "yes").answer).toBe("Partly (self-declared)");
+    expect(say("yes", null)).toMatchObject({ answer: "Yes, for operating systems, routers and firewalls (self-declared)" });
+    expect(say("yes", null).detail.join(" ")).toContain("doesn't say whether applications are too");
+    expect(say(null, "yes").answer).toBe("Yes, for applications (self-declared)");
+  });
+
+  it("goes by the list of cloud services over a declared Yes to MFA", () => {
+    const input = { ...base, answers: [{ questionKey: "user-access.mfa", answer: "yes" as const }], cloud: [{ name: "Xero", mfa: "admins" as const }] };
+    expect(byId(input).mfa_email).toMatchObject({ source: "gap", answer: "No: not on every service", detail: ["MFA isn't on for everyone who uses the one cloud service listed (your list of cloud services)."] });
+    expect(ceReadinessFromRows([], input.answers, null, null, input.cloud).automaticFails).toHaveLength(1);
+  });
+
   it("never says yes to patching when the Threat Watch record couldn't be read", () => {
     const declared = [{ questionKey: "updates.patch-window", answer: "yes" as const }];
     const a = byId({ ...base, answers: declared, threats: "unread" }).patching;

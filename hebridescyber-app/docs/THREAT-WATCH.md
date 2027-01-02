@@ -821,8 +821,8 @@ additions:
   of deliveries, with status, response code and a **Redeliver** button
   (audited, rate limited).
 
-`scan.completed` keeps its current inline behaviour until the queue has
-proved itself. Moving it is a follow-up, not part of this plan.
+`scan.completed` is still sent as the scan finishes. Since batch 55, one that
+didn't get through joins this queue.
 
 ### 7.4 SIEM
 

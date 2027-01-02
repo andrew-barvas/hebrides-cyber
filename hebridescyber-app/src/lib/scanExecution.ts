@@ -12,7 +12,7 @@ import { sendTracked } from "./chatAlertHealth";
 import { pickRepoForTarget, type RepoConnectionRow } from "./repoTargets";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { runAllChecks, summariseResults, scoreFromFindings, generateAiSummary, enrichFindingsWithCvss, enrichFindingsWithThreatIntel, type Finding } from "./scanners";
-import { buildScanReport, findPreviousFindings, type ScanReport } from "./scanReport";
+import { buildScanReport, findPreviousFindings, type ScanReport, type ScanResultRow } from "./scanReport";
 import { queueNewFindings } from "./scanEvents";
 import { dispatchScanCompletedWebhooks } from "./webhooks";
 import { sendSlackAlert } from "./slack";
@@ -79,7 +79,7 @@ import type { ReconResult } from "./scanners/recon";
 import { sendCriticalAlertEmail } from "./scanAlerts";
 import { sendScanCompletionEmail } from "./scanCompletionEmail";
 import { autoCloseFixedFindingTickets } from "./ticketAutoClose";
-import { hostOf, syncFindingLifecycle } from "./findingLifecycle";
+import { canDetectFromResults, hostOf, syncFindingLifecycle } from "./findingLifecycle";
 import { assessFindings, attachExploitability, type ExploitabilityAssessment } from "./exploitability";
 import { persistAssessments, supersedeAssessments } from "./exploitability/persist";
 import { consolidateFindings } from "./findingConsolidation";
@@ -1100,6 +1100,7 @@ export async function executeScan(
   // The base checks' own results, so finding lifecycle can tell which of
   // them actually ran (an errored check's silence is not a fix).
   let baseResults: Record<string, unknown> | undefined;
+  let stored: ScanResultRow["results"] = {};
   // Which findings the extended suite produced — finding lifecycle needs it
   // so a passive scan can never mark an active-tool finding fixed.
   const extendedCheckIds = new Set<string>();
@@ -1429,9 +1430,10 @@ export async function executeScan(
     const { error: clearError } = await supabaseAdmin.from("scan_results").delete().eq("scan_id", scanId);
     if (clearError) throw new Error(clearError.message);
 
+    stored = { ...results, ...(extended ? { extended } : {}), findings, threat_watch: threatWatch, ...(written.aiWritten ? { summary_by_ai: true } : {}), ...(toolchain ? { toolchain } : {}) };
     const { error: resultsError } = await supabaseAdmin.from("scan_results").insert({
       scan_id: scanId,
-      results: { ...results, ...(extended ? { extended } : {}), findings, threat_watch: threatWatch, ...(written.aiWritten ? { summary_by_ai: true } : {}), ...(toolchain ? { toolchain } : {}) },
+      results: stored,
       summary,
       score,
     });
@@ -1529,7 +1531,9 @@ export async function executeScan(
   // without new/fixed-finding comparison, same as a genuine first-ever scan.
   const completedAt = new Date().toISOString();
   const scanRow = { id: scanId, owner: ownerId, target_url: targetUrl, status: "completed", created_at: completedAt };
-  const resultRow = { results: { findings, threat_watch: threatWatch }, summary, score, created_at: completedAt };
+  // All of what was stored, not only the findings: which checks ran is what
+  // tells a fix from a check that failed this time.
+  const resultRow = { results: stored, summary, score, created_at: completedAt };
   let report: ScanReport;
   try {
     const previous = await findPreviousFindings(supabaseAdmin, ownerId, scanId, targetUrl, completedAt);
@@ -1569,7 +1573,7 @@ export async function executeScan(
     await sendScanCompletionEmail(supabaseAdmin, ownerId, report);
     // Opt-in and off by default — no-ops entirely unless the owner enabled
     // auto-close on their Jira/Linear integration.
-    await autoCloseFixedFindingTickets(supabaseAdmin, ownerId, report);
+    await autoCloseFixedFindingTickets(supabaseAdmin, ownerId, report, canDetectFromResults(stored));
     // E-54: page on-call via PagerDuty/Opsgenie for new critical findings,
     // and resolve those incidents/alerts once a later scan confirms fixed.
     await triggerOncallAlerts(supabaseAdmin, ownerId, report);

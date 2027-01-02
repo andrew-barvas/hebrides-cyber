@@ -15,7 +15,7 @@ import { withControls } from "@/lib/engagementControls";
 import { loadFindingThreats, withCves } from "@/lib/engagementThreats";
 import { resolveCustomerReport } from "@/lib/engagementReportAccess";
 import { reportScreenshots } from "@/lib/engagementScreenshots";
-import { findReturned, type Returned } from "@/lib/testFindingWatch";
+import { findReturned, fixedItems, type Returned } from "@/lib/testFindingWatch";
 import { parseBody } from "@/lib/validate";
 
 const ROUTE = "engagements/[id]/report";
@@ -47,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const shots = await reportScreenshots(supabaseAdmin, engagement.id);
     if (!shots.ok) return respondInternalError(res, ROUTE, shots.error, { publicMessage: "Could not load the report" });
     // The same ones the work list can put back (workList.ts).
-    const fixed = (items ?? []).filter((i) => i.retest_status === "fixed" && i.outcome === "confirmed" && i.severity !== "info").map((i) => ({ id: i.id as string, host: i.host as string, check_id: i.check_id as string, retestedAt: i.retested_at as string | null }));
+    const fixed = fixedItems(items ?? [], engagement.id);
     let returned: Record<string, Returned> | null = {};
     try {
       if (fixed.length > 0) returned = Object.fromEntries(await findReturned(supabaseAdmin, engagement.owner, fixed));
