@@ -889,9 +889,13 @@ Answers `{ items, counts, matching, page, pages, people, me, complete, couldNotC
 `couldNotCheck` names any part that couldn't be read (`scan`, `threat`, `test`,
 `software`, `lookalike`, `people`, `tickets`): that part is missing, not empty.
 
-- `PATCH /api/work/test-finding` `{ id, assignee?, dueOn?, status? }` changes a
-  penetration-test finding. `status` is `open`, `in_progress` or `fixed`; only a
+- `PATCH /api/work/test-finding` `{ id, assignee?, dueOn?, status?, share? }` changes a
+  penetration-test finding. `share` lets the colleague fixing it see how to. `status` is `open`, `in_progress` or `fixed`; only a
   retest can confirm a fix.
+- `GET /api/work/given` lists the penetration-test findings other accounts gave you
+  and let you see: title, host, meaning, fix, date and state, never the evidence.
+  `PATCH` `{ id, status }` says how far you are. It needs the admin or developer role
+  on that team.
 - `POST /api/work/ticket` `{ id }` opens a ticket for one in your tracker, or
   answers with the one it already has.
 - `PATCH /api/work/other` `{ kind, subject, assignee?, dueOn?, status? }` changes a

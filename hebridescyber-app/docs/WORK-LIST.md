@@ -87,17 +87,32 @@ and never shows "Nothing to do" for a list with a part missing.
 
 ## Limits
 
-- Only the account's owner can open it, because it shows penetration-test findings.
+- Only the account's owner can open the list, because it shows penetration-test
+  findings. A colleague sees only the ones the owner lets them see (below).
 - Scan findings and threats take their due date from the account's fix deadlines.
   The other kinds have one of their own.
-- Someone given a penetration-test finding is emailed its title, host and date, but
-  can't open the engagement. The owner has the detail.
+- Someone given a penetration-test finding is emailed its title, host and date. They
+  can't open the engagement.
 - A ticket for a penetration-test finding is closed for you only when tickets are
   turned on for that test (below), a retest confirmed the fix and the account has
   automatic closing on.
 - A ticket for a software part or a lookalike domain is never closed for you.
 - At most 500 threats are read. Past that the list says it isn't complete.
 - Asking for a retest is done on the engagement page, where permission is given.
+
+## Letting a colleague see how to fix it
+
+The owner gives a penetration-test finding to a colleague, then ticks "Let them see
+what this means and how to fix it". It is off until they do, for each finding
+(`details_shared_with`, migration 220). The colleague then sees it at the top of
+their own work list (`GivenToMe.tsx`, `/api/work/given`, `givenFindings.ts`): what it
+is, what it means, how to fix it and its date. They don't see our evidence, the
+screenshots, the report or the rest of the test.
+
+It ends at once when the owner unticks it, gives the finding to somebody else, or
+takes them off the team, and while a team that asks for two-step sign-in turns them
+away. An admin or developer on the team can also say how far they are. The other
+roles are read-only. "Fixed" is their word: only a retest confirms it.
 
 ## Tickets that follow a test finding
 

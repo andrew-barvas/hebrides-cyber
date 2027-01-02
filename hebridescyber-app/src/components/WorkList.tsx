@@ -73,7 +73,7 @@ function ticketRequest(i: WorkItem): Request | null {
 
 const dayText = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-function Row({ item, people, busy, send }: { item: WorkItem; people: Assignee[]; busy: boolean; send: (item: WorkItem, requests: Request[]) => void }) {
+function Row({ item, people, me, busy, send }: { item: WorkItem; people: Assignee[]; me: string; busy: boolean; send: (item: WorkItem, requests: Request[]) => void }) {
   const ticket = ticketRequest(item);
   const field = "min-w-0 space-y-1 text-xs text-cybermuted";
   return (
@@ -166,6 +166,15 @@ function Row({ item, people, busy, send }: { item: WorkItem; people: Assignee[];
           )}
         </div>
       </div>
+      {item.product === "test" && item.assignee && item.assignee.id !== me && (
+        <label className="flex min-h-11 items-center gap-3 text-sm text-cybertext">
+          <input type="checkbox" className="size-5 shrink-0 accent-neon" disabled={busy} checked={item.shared ?? false} onChange={(e) => send(item, [change(item, { share: e.target.checked })])} />
+          <span>
+            Let {item.assignee.email ?? "them"} see what this means and how to fix it
+            <span className="block text-xs text-cybermuted">Not our evidence, the screenshots or the rest of the test.</span>
+          </span>
+        </label>
+      )}
     </li>
   );
 }
@@ -301,7 +310,7 @@ export default function WorkList({ token }: { token: string | null }) {
       {data.items.length > 0 ? (
         <ol className="mt-2 divide-y divide-cyberborder" aria-label="Work to do">
           {data.items.map((item) => (
-            <Row key={item.key} item={item} people={data.people} busy={busy !== null} send={send} />
+            <Row key={item.key} item={item} people={data.people} me={data.me} busy={busy !== null} send={send} />
           ))}
         </ol>
       ) : (

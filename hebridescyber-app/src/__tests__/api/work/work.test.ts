@@ -94,6 +94,44 @@ describe("PATCH /api/work/test-finding", () => {
     expect(m.email).not.toHaveBeenCalled();
   });
 
+  it("lets the person fixing it see how, and only them", async () => {
+    const shared = (who: string | null, to: string | null) => m.found.mockResolvedValue([{ ...row, work: { assignee: who, details_shared_with: to } }]);
+    const change = () => m.save.mock.calls.at(-1)![1].change;
+
+    // Nobody to show it to: not given out, or given to the owner.
+    expect((await call(finding, "PATCH", { id: ID, share: true })).status).toBe(400);
+    expect((await call(finding, "PATCH", { id: ID, assignee: ME, share: true })).status).toBe(400);
+    expect(m.save).not.toHaveBeenCalled();
+
+    shared(SAM, null);
+    expect((await call(finding, "PATCH", { id: ID, share: true })).status).toBe(200);
+    expect(change()).toEqual({ details_shared_with: SAM });
+    expect(m.email).toHaveBeenCalledTimes(1);
+    expect(m.email.mock.calls[0][0].html).toContain("/dashboard/work");
+    expect(m.email.mock.calls[0][0].html).not.toContain("Check the owner");
+
+    // Told once. A new date, or ticking it again, says nothing more and changes nobody.
+    shared(SAM, SAM);
+    await call(finding, "PATCH", { id: ID, share: true });
+    await call(finding, "PATCH", { id: ID, dueOn: "2027-01-05" });
+    expect(change()).toEqual({ due_on: "2027-01-05" });
+    await call(finding, "PATCH", { id: ID, share: false });
+    expect(change()).toEqual({ details_shared_with: null });
+    expect(m.email).toHaveBeenCalledTimes(1);
+
+    // Given to somebody else, or taken back: it ends.
+    for (const assignee of [ME, null]) {
+      await call(finding, "PATCH", { id: ID, assignee });
+      expect(change()).toEqual({ assignee, details_shared_with: null });
+    }
+  });
+
+  it("won't show it to somebody who has left the team", async () => {
+    m.found.mockResolvedValue([{ ...row, work: { assignee: "33333333-3333-4333-8333-333333333333", details_shared_with: null } }]);
+    expect((await call(finding, "PATCH", { id: ID, share: true })).status).toBe(400);
+    expect(m.save).not.toHaveBeenCalled();
+  });
+
   it("refuses someone else's finding, a stranger, a bad date and an empty change, and never takes 'confirmed fixed'", async () => {
     m.found.mockResolvedValueOnce([]);
     expect((await call(finding, "PATCH", { id: ID, status: "open" })).status).toBe(404);

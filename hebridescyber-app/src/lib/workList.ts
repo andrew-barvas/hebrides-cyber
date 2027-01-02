@@ -51,6 +51,8 @@ export type WorkItem = {
   /** A retest showed it fixed, and a later scan saw it again. */
   returned?: boolean;
   assignee: { id: string; email: string | null } | null;
+  /** Penetration-test findings only: whoever is fixing it may see how. */
+  shared?: boolean;
   /** A date, or a date and time. Scan findings and threats take theirs from the fix deadline. */
   dueAt: string | null;
   overdue: boolean;
@@ -70,7 +72,7 @@ const fail = (error: { message: string }): never => {
 
 // ---- Penetration-test findings ----
 
-export type TestWork = { engagement_id: string; host: string; check_id: string; assignee: string | null; due_on: string | null; status: TestWorkStatus; status_at: string; issue_key: string | null; issue_url: string | null; updated_at?: string };
+export type TestWork = { engagement_id: string; host: string; check_id: string; assignee: string | null; due_on: string | null; status: TestWorkStatus; status_at: string; issue_key: string | null; issue_url: string | null; updated_at?: string; /** Who the owner agreed may see how to fix it (migration 220). It counts only while they are also the assignee. */ details_shared_with?: string | null };
 export type TestFinding = {
   id: string;
   engagementId: string;
@@ -106,7 +108,7 @@ export function currentTestState(f: TestFinding, assigned: boolean): { state: Fi
 
 type Detail = Pick<TestFinding, "id" | "host" | "check_id" | "severity" | "title" | "remediation" | "business_impact">;
 const DETAIL = "id, host, check_id, severity, title, remediation, business_impact";
-const WORK_COLUMNS = "engagement_id, host, check_id, assignee, due_on, status, status_at, issue_key, issue_url, updated_at";
+const WORK_COLUMNS = "engagement_id, host, check_id, assignee, due_on, status, status_at, issue_key, issue_url, updated_at, details_shared_with";
 const workKey = (engagementId: string, host: string, checkId: string) => `${engagementId} ${host} ${checkId}`;
 
 /** Every confirmed penetration-test finding on the account, fixed ones too. Throws when anything couldn't be read. */
@@ -164,7 +166,7 @@ export async function loadTestFindings(sb: SupabaseClient, ownerId: string, now:
   return found;
 }
 
-export type TestWorkChange = Partial<Pick<TestWork, "assignee" | "due_on" | "status" | "issue_key" | "issue_url">>;
+export type TestWorkChange = Partial<Pick<TestWork, "assignee" | "due_on" | "status" | "issue_key" | "issue_url" | "details_shared_with">>;
 
 /** Records who, when, how far or which ticket. Only the fields given change. */
 export async function saveTestWork(
@@ -272,6 +274,7 @@ export async function loadWorkList(sb: SupabaseClient, ownerId: string, now: Dat
       fixFailed: work?.status === "fixed" && state === "in_progress",
       returned: f.returned !== null,
       assignee,
+      shared: assignee !== null && f.work?.details_shared_with === assignee.id,
       dueAt: dueOn,
       overdue: Boolean(dueOn && dueOn < today),
       ticket: f.work?.issue_url ? { key: f.work.issue_key ?? "Ticket", url: f.work.issue_url } : null,

@@ -86,7 +86,9 @@ const NOT_OURS: Record<string, string> = {
 const TAKES_AN_ID = /\.uuid\(|\b(?!check|catalogue|course_)\w*(?:\bid|_id|Id|Ids|account)\b\??: z\.|req\.query\.(?!check)\w*(?:\bid|_id|Id|account|client)\b|query\(req, "(?:id|account)"\)|threatAccount(?:Access)?\(|resolveFindingAccount\(|awarenessCaller\(|\bMAX_SUBJECT\b/;
 
 type Ids = Record<string, string>;
-type Case = { route: string; method: string; query: (i: Ids) => Record<string, string>; body?: (i: Ids) => unknown; /** No single record to refuse: the answer only has to leave Ann's data out. */ listing?: true; /** Answers the same whether or not there was anything to change, so only the database can tell. */ silent?: true; /** Other answers that also refuse. */ refusals?: number[]; /** What the owner's call stops at, past the ownership check. */ owner?: number; /** For our own staff: refused to every customer, the owner included. */ staff?: true; /** SQL that puts back what an earlier call of the owner's used up. */ reset?: string };
+type Case = { route: string; method: string; query: (i: Ids) => Record<string, string>; body?: (i: Ids) => unknown; /** No single record to refuse: the answer only has to leave Ann's data out. */ listing?: true; /** Answers the same whether or not there was anything to change, so only the database can tell. */ silent?: true; /** Other answers that also refuse. */ refusals?: number[]; /** What the owner's call stops at, past the ownership check. */ owner?: number; /** For our own staff: refused to every customer, the owner included. */ staff?: true; /** SQL that puts back what an earlier call of the owner's used up. */ reset?: string; /** Who may use it, when it isn't the owner. */ as?: string };
+/** Lists that show their reader something on Ann's account that they don't show Ann. */
+const READ_BY: Record<string, string> = { "work/given": CARL };
 const by = (key: string) => (i: Ids) => ({ id: i[key] });
 const c = (route: string, method: string, key: string, body?: (i: Ids) => unknown): Case => ({ route, method, query: by(key), body });
 const send = (route: string, method: string, body: (i: Ids) => unknown, more: Partial<Case> = {}): Case => ({ route, method, query: () => ({}), body, ...more });
@@ -320,6 +322,8 @@ const ID_ELSEWHERE: Case[] = [
   send("threats/exposures/bulk", "POST", (i) => ({ action: "tag_add", ids: [i.exposure], tag: i.tag2 })),
   send("threats/exposures/bulk", "POST", (i) => ({ action: "request_risk", ids: [i.exposure], reason: "Being replaced next month", until: at(20) }), { silent: true }),
   send("work/test-finding", "PATCH", (i) => ({ id: i.reportItem, status: "in_progress" })),
+  // Carl was given it, and let see how to fix it.
+  send("work/given", "PATCH", (i) => ({ id: i.reportItem, status: "in_progress" }), { as: CARL }),
   send("work/ticket", "POST", (i) => ({ id: i.reportItem }), { owner: 409 }),
   send("work/other", "PATCH", (i) => ({ kind: "software", subject: partOf(i.softwareList), status: "in_progress" })),
   send("work/other-ticket", "POST", (i) => ({ kind: "software", subject: partOf(i.softwareList) }), { owner: 409 }),
@@ -574,6 +578,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     ids.screenshot = await seed("engagement_screenshots", { engagement_id, finding_id: shotFinding, owner, caption: HOST, object_key: "ann/1", key_sealed: "enc:v1:a:b:c", sha256: "a".repeat(64), size_bytes: 10, width: 800, height: 600 });
     const report_id = await seed("engagement_reports", { engagement_id, owner, status: "published", published_at: at(-1), summary: HOST });
     ids.reportItem = await seed("engagement_report_items", { report_id, ...finding, outcome: "confirmed" });
+    await seed("engagement_finding_work", { engagement_id, owner, host: finding.host, check_id: finding.check_id, assignee: CARL, details_shared_with: CARL });
   });
   afterAll(async () => {
     api?.stop();
@@ -655,7 +660,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     afterAll(() => api.settled());
 
     it.each(LISTS)("%s", async (route) => {
-      const ann = await get(route, ANN);
+      const ann = await get(route, READ_BY[route] ?? ANN);
       const bob = await get(route, BOB);
       expect(anns(bob.text), bob.text.slice(0, 300)).toEqual([]);
       if (ann.status === 405) return; // nothing to read here
@@ -730,7 +735,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     it.each(ALL.filter((k) => !k.staff).map((k) => [name(k), k] as const))("%s", async (_n, k) => {
       if (k.reset) await db.pool.query(k.reset);
       const before = k.silent && (await snapshot());
-      const { status, text } = await call(k, ANN);
+      const { status, text } = await call(k, k.as ?? ANN);
       if (!k.listing && !k.silent) expect(`${status} ${text}`).not.toBe(bobs.get(k));
       if (k.owner) return expect(status, text).toBe(k.owner);
       if (before) expect([...(await snapshot())].some(([t, rows]) => rows !== before.get(t)), "nothing changed").toBe(true);

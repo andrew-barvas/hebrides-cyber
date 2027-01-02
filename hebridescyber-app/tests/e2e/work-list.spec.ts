@@ -21,6 +21,7 @@ for (const [name, size] of [["a computer", { width: 1280, height: 900 }], ["a ph
     await page.setViewportSize(size);
     await mockSupabase(page, { subscriptions: [SUBSCRIPTION], scans: SCAN_ROWS });
     const api = await mockApi(page, {
+      "GET /api/work/given": { json: { findings: [] } },
       "GET /api/work": (call) => {
         const waiting = items.filter((i) => i.state === "fixed_unchecked");
         const todo = items.filter((i) => i.state !== "fixed_unchecked");

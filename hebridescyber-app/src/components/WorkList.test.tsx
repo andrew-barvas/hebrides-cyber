@@ -59,6 +59,25 @@ describe("software parts and lookalike domains", () => {
   });
 });
 
+describe("letting a colleague see how to fix a test finding", () => {
+  const SHARE = /see what this means and how to fix it/;
+  it("is offered once it is theirs to fix, and sends the choice", async () => {
+    list = body({ items: [{ ...TEST, assignee: SAM, shared: false }, { ...SCAN, assignee: SAM }, THREAT] });
+    const r = await open();
+    expect(r.scan.queryByLabelText(SHARE)).toBeNull();
+    const box = r.test.getByLabelText(SHARE);
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    await waitFor(() => expect(writes()).toMatchObject([{ url: "/api/work/test-finding", method: "PATCH", body: { id: "t1", share: true } }]));
+  });
+  it("isn't offered for nobody, or for yourself", async () => {
+    list = body({ items: [TEST, { ...TEST, key: "test-t2", id: "t2", title: "Mine", assignee: { id: "me", email: "me@example.test" } }] });
+    render(<WorkList token="tok" />);
+    await screen.findByRole("link", { name: "Mine" });
+    expect(screen.queryByLabelText(SHARE)).toBeNull();
+  });
+});
+
 describe("WorkList", () => {
   it("shows all three kinds with where they came from, their date and ticket", async () => {
     const r = await open();
