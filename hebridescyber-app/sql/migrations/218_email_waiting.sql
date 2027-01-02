@@ -1,4 +1,4 @@
--- Migration 217: emails our provider didn't accept, kept until it does or for
+-- Migration 218: emails our provider didn't accept, kept until it does or for
 -- 3 days (src/lib/emailWaiting.ts).
 --
 --   email_waiting  one row per email. Two about the same thing (`topic`, such as

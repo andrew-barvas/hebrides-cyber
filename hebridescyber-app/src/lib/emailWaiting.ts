@@ -1,4 +1,4 @@
-// Emails that weren't accepted (email_waiting, migration 217): sent again until
+// Emails that weren't accepted (email_waiting, migration 218): sent again until
 // they are, or for a few days. Without this an urgent finding is lost whenever
 // our email provider has an outage, or the day's allowance is used up.
 //

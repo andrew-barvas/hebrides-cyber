@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Migration 217: emails waiting to be sent are the server's alone, one for each
+// Migration 218: emails waiting to be sent are the server's alone, one for each
 // person and topic, and go with either account.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, asActor, createTestDb, readMigration, type TestDb } from "./harness";
@@ -15,7 +15,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("emails waiting to be sent (real Postgres)", 
   const subjects = async () => (await q("select subject from email_waiting order by subject")).rows.map((r) => r.subject);
   beforeAll(async () => {
     db = await createTestDb();
-    await q(readMigration("217_email_waiting.sql")); // again: it must be safe to re-run
+    await q(readMigration("218_email_waiting.sql")); // again: it must be safe to re-run
     await q("insert into auth.users (id, email) values ($1, 'o@mail.test'), ($2, 'm@mail.test')", [OWNER, MEMBER]);
   });
   afterAll(async () => {
