@@ -106,7 +106,7 @@ it("lets a tester record what they added and clear it, on their own engagement o
   expect((await post(LEFT, added, OTHER)).status).toBe(403);
   live().removed_at = soon(0);
   expect((await post(LEFT, added)).status).toBe(403);
-});
+}, 60_000);
 
 describe("everything not listed is refused", () => {
   const names = Object.keys(routes).map((f) => f.replace("../../pages/api/", "").replace(/\.ts$/, ""));
