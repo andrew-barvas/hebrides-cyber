@@ -54,6 +54,7 @@ import handler from "@/pages/api/account/api-spec";
 
 const TARGET = "https://api.example.com";
 const SPEC = { openapi: "3.0.1", paths: { "/users": {}, "/orders": {} } };
+const YAML = "openapi: 3.0.1\npaths:\n  /users: {}\n  /orders: {}\n";
 const UUID = "7d0c5d0e-1b7e-4a3c-9d57-0f6f3f5a1c11";
 
 function call(method: string, body?: unknown) {
@@ -156,6 +157,16 @@ describe("/api/account/api-spec", () => {
       expect(m.inserts).toHaveLength(1);
     });
 
+    it("takes the description as text, in YAML or JSON", async () => {
+      for (const spec_text of [YAML, JSON.stringify(SPEC)]) {
+        m.inserts.length = 0;
+        const res = await call("POST", { target_url: TARGET, spec_text });
+        expect(res.statusCode).toBe(200);
+        expect(m.inserts[0]).toMatchObject({ spec_content: SPEC, spec_format: "openapi3" });
+      }
+      expect((await call("POST", { target_url: TARGET, spec_text: "just some words" })).statusCode).toBe(400);
+    });
+
     it("500s when the write fails", async () => {
       m.write = { error: { message: "boom" } };
       expect((await call("POST", { target_url: TARGET, spec_content: SPEC })).statusCode).toBe(500);
@@ -169,6 +180,12 @@ describe("/api/account/api-spec", () => {
       const res = await call("POST", body);
       expect(res.statusCode).toBe(200);
       expect(m.inserts[0]).toMatchObject({ source_url: body.spec_url });
+    });
+
+    it("reads a YAML description", async () => {
+      fetchMock.mockResolvedValue(reply(YAML));
+      expect((await call("POST", body)).statusCode).toBe(200);
+      expect(m.inserts[0]).toMatchObject({ spec_content: SPEC });
     });
 
     it("refuses an internal spec_url without fetching it (SSRF)", async () => {

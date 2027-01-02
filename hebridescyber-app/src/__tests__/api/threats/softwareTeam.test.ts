@@ -53,6 +53,12 @@ async function call(handler: NextApiHandler, method: RequestMethod, { id, body, 
   const text = String(res._getData());
   return { status: res._getStatusCode(), text, body: (text ? JSON.parse(text) : null) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
+const find = async () => {
+  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: "GET", query: { account: AGENCY, find: "aa" } });
+  for (const l of lists()) l.components = [{ e: "npm", n: "aa", v: "1" }];
+  await listHandler(req, res);
+  return (res._getJSONData() as { found: { lists: { name: string }[] } }).found.lists.map((l) => l.name);
+};
 const names = (body: { lists: { name: string }[] }) => body.lists.map((l) => l.name);
 
 beforeEach(() => {
@@ -90,6 +96,7 @@ describe("a team's software parts lists", () => {
     const got = await call(listHandler, "GET");
     expect(got.status).toBe(200);
     expect(names(got.body)).toEqual(["Shared", "Till"]);
+    expect(await find()).toEqual(["Shared", "Till"]);
     expect(got.body).toMatchObject({ canAct: true, clients: [{ id: BAKERY, name: "Bakery", archived: false }, { id: OLD, name: "Old client", archived: true }] });
     expect(got.body.statements).toHaveLength(2);
   });
@@ -98,6 +105,7 @@ describe("a team's software parts lists", () => {
     role(r);
     const got = await call(listHandler, "GET");
     expect(names(got.body)).toEqual(["Shared"]);
+    expect(await find()).toEqual(["Shared"]);
     expect(got.body).toMatchObject({ canAct: false, clients: null });
     expect(got.text).not.toMatch(new RegExp(`Bakery|Till|${TILL}|${BAKERY}`));
     const before = JSON.stringify([lists(), db.rows("software_flaw_statements")]);

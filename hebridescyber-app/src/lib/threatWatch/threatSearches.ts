@@ -1,5 +1,5 @@
-// Searches of the public threat list that people asked to be emailed about
-// (migration 142). Runs after each update of the list
+// Searches of the public threat list that people asked to be told about
+// (migration 142), by email or in a channel (threatSearchChannels.ts). Runs after each update of the list
 // (src/scripts/send-threat-search-emails.ts).
 //
 //   - One email a day at most, covering all of a person's searches.
@@ -16,7 +16,8 @@ import { readAllRows } from "../pagedRead";
 import { forPublicLog } from "../publicLog";
 import type { AdvisoriesResult } from "./publicAdvisories";
 import { loadPublicItems } from "./publicItems";
-import { describeSearch, filterOf, savedQuery, type SavedSearch } from "./threatSearchText";
+import { channelsOf, type ChatSenders } from "./threatSearchChannels";
+import { describeSearch, DESTINATION_NAMES, filterOf, savedQuery, type SavedSearch, type SearchDestination } from "./threatSearchText";
 import { filterItems, type ListItem } from "./vulnFilter";
 import { recordNotice } from "../notices";
 
@@ -29,8 +30,8 @@ export const SEEN_MAX = 3000;
 
 export type Load = (supabase: SupabaseClient) => Promise<AdvisoriesResult<ListItem[] | null>>;
 /** What sending needs to know about a search, whoever it belongs to. */
-export type Sendable = SavedSearch & { seen: string[]; emailed_at: string | null };
-type Row = Sendable & { owner: string };
+export type Sendable = Pick<SavedSearch, "id" | "query"> & { seen: string[]; emailed_at: string | null };
+type Row = Sendable & { owner: string; send_to: SearchDestination };
 
 /** Near spellings are for someone looking at the page, who can see they're only close. */
 export function matching(items: ListItem[], query: string, now: Date): ListItem[] {
@@ -40,9 +41,9 @@ export function matching(items: ListItem[], query: string, now: Date): ListItem[
 export const keysOf = (items: ListItem[]) => items.flatMap((i) => [i.key, ...i.cves]);
 
 export async function listSearches(supabase: SupabaseClient, owner: string): Promise<SavedSearch[]> {
-  const { data, error } = await supabase.from("threat_searches").select("id, query").eq("owner", owner).order("created_at", { ascending: true });
+  const { data, error } = await supabase.from("threat_searches").select("id, query, send_to").eq("owner", owner).order("created_at", { ascending: true });
   if (error) throw new Error(error.message);
-  return ((data ?? []) as SavedSearch[]).map(({ id, query }) => ({ id, query }));
+  return ((data ?? []) as SavedSearch[]).map(({ id, query, send_to }) => ({ id, query, send_to: send_to ?? "email" }));
 }
 
 export type AddResult = { status: "ok"; search: SavedSearch; /** Only near spellings match today, and those are never emailed. */ onlyClose: boolean } | { status: "empty" | "exists" | "full" | "off" };
@@ -59,11 +60,11 @@ export async function addSearch(supabase: SupabaseClient, owner: string, asked: 
   const now = opts.now ?? new Date();
   const onlyClose = filterItems(items.value, filterOf(query), now.toISOString().slice(0, 10)).close;
   const seen = [...new Set(keysOf(matching(items.value, query, now)))].slice(-SEEN_MAX);
-  const { data, error } = await supabase.from("threat_searches").insert({ owner, query, seen }).select("id, query").single();
+  const { data, error } = await supabase.from("threat_searches").insert({ owner, query, seen, send_to: "email" }).select("id, query").single();
   if (error?.code === "23505") return { status: "exists" };
   if (error || !data) throw new Error(error?.message ?? "nothing was saved");
   const saved = data as SavedSearch;
-  return { status: "ok", search: { id: saved.id, query: saved.query }, onlyClose };
+  return { status: "ok", search: { id: saved.id, query: saved.query, send_to: "email" }, onlyClose };
 }
 
 /** False when it isn't this person's, or is already gone. */
@@ -112,18 +113,18 @@ export function searchEmail(found: Found[], siteUrl: string, { what, footer } = 
   };
 }
 
-export type SearchEmailSummary = { skipped: string | null; searches: number; due: number; emailsSent: number; errors: string[] };
+export type SearchEmailSummary = { skipped: string | null; searches: number; due: number; emailsSent: number; /** To a channel. */ posted: number; /** Refused by the channel: tried again next time, and the account is told by sendTracked. */ notPosted: number; errors: string[] };
 
 export async function runThreatSearches(
   supabase: SupabaseClient,
-  opts: { now?: Date; dryRun?: boolean; siteUrl?: string; load?: Load; sendEmail?: typeof sendEmail } = {},
+  opts: { now?: Date; dryRun?: boolean; siteUrl?: string; load?: Load; sendEmail?: typeof sendEmail; channels?: ChatSenders } = {},
 ): Promise<SearchEmailSummary> {
   const now = opts.now ?? new Date();
   const siteUrl = opts.siteUrl ?? process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
-  const out: SearchEmailSummary = { skipped: null, searches: 0, due: 0, emailsSent: 0, errors: [] };
+  const out: SearchEmailSummary = { skipped: null, searches: 0, due: 0, emailsSent: 0, posted: 0, notPosted: 0, errors: [] };
 
-  const read = await readAllRows<Row>(() => supabase.from("threat_searches").select("id, owner, query, seen, emailed_at"));
-  if (!read.ok) return isMissingSchemaError(read.error) ? { ...out, skipped: "migration 142 is not applied" } : { ...out, errors: [`Could not read the saved searches: ${read.error.message}`] };
+  const read = await readAllRows<Row>(() => supabase.from("threat_searches").select("id, owner, query, seen, emailed_at, send_to"));
+  if (!read.ok) return isMissingSchemaError(read.error) ? { ...out, skipped: "migrations 142 and 211 are not both applied" } : { ...out, errors: [`Could not read the saved searches: ${read.error.message}`] };
   out.searches = read.rows.length;
   if (read.rows.length === 0) return out;
   const items = await (opts.load ?? loadPublicItems)(supabase);
@@ -133,13 +134,48 @@ export async function runThreatSearches(
   const byOwner = new Map<string, Row[]>();
   for (const r of read.rows) byOwner.set(r.owner, [...(byOwner.get(r.owner) ?? []), r]);
   for (const [owner, rows] of byOwner) {
-    if (rows.some((r) => r.emailed_at && now.getTime() - Date.parse(r.emailed_at) < EMAIL_EVERY_MS)) continue;
-    const found = freshFor(rows, items.value, now);
-    if (found.length === 0) continue;
-    out.due++;
-    if (opts.dryRun) continue;
     try {
-      if (await tell(supabase, owner, found, now, siteUrl, opts.sendEmail ?? sendEmail)) out.emailsSent++;
+      const byEmail = rows.filter((r) => (r.send_to ?? "email") === "email");
+      const gone = new Set<string>();
+      const toChannels = rows.filter((r) => !byEmail.includes(r));
+      const waiting = freshFor(toChannels, items.value, now);
+      if (waiting.length > 0) {
+        const { can, post } = await channelsOf(supabase, owner, siteUrl, opts.channels);
+        for (const f of waiting) {
+          const row = f.row as Row;
+          const to = row.send_to as Exclude<SearchDestination, "email">;
+          if (!can[to]) {
+            byEmail.push(row);
+            gone.add(DESTINATION_NAMES[to]);
+            continue;
+          }
+          out.due++;
+          if (opts.dryRun) continue;
+          let refused = false;
+          try {
+            const went = await sendOnce(supabase, "threat_searches", [f], now, async () => {
+              try {
+                await post(to, { id: row.id, query: row.query, items: f.items });
+              } catch (err) {
+                refused = true;
+                return { ok: false, error: (err as Error).message };
+              }
+              await recordNotice(supabase, { owner, kind: "threat-search", title: `${f.items.length} new threat${f.items.length === 1 ? "" : "s"} sent to ${DESTINATION_NAMES[to]}: ${describeSearch(row.query)}`, path: `/threats${row.query}` });
+              return { ok: true };
+            });
+            if (went) out.posted++;
+          } catch (err) {
+            if (!refused) throw err;
+            out.notPosted++;
+          }
+        }
+      }
+      if (byEmail.some((r) => r.emailed_at && now.getTime() - Date.parse(r.emailed_at) < EMAIL_EVERY_MS)) continue;
+      const found = freshFor(byEmail, items.value, now);
+      if (found.length === 0) continue;
+      out.due++;
+      if (opts.dryRun) continue;
+      if (await tell(supabase, owner, found, now, siteUrl, opts.sendEmail ?? sendEmail, [...gone])) out.emailsSent++;
     } catch (err) {
       out.errors.push(forPublicLog((err as Error).message));
     }
@@ -148,13 +184,15 @@ export async function runThreatSearches(
 }
 
 /** Whether an email went. False when this person has no address, or another run got there first. */
-async function tell(supabase: SupabaseClient, owner: string, found: Found[], now: Date, siteUrl: string, send: typeof sendEmail): Promise<boolean> {
+async function tell(supabase: SupabaseClient, owner: string, found: Found[], now: Date, siteUrl: string, send: typeof sendEmail, gone: string[]): Promise<boolean> {
   const { data: user, error: userError } = await supabase.from("users").select("email").eq("id", owner).maybeSingle();
   if (userError) throw new Error(`could not read who to email: ${userError.message}`);
   const to = (user as { email: string | null } | null)?.email;
   if (!to) return false;
   return sendOnce(supabase, "threat_searches", found, now, async (claimed) => {
-    const message = searchEmail(claimed, siteUrl);
+    const saved = SAVED(siteUrl);
+    const why = gone.map((name) => `${name} isn&#39;t available on your account now, so we&#39;re emailing you instead. `).join("");
+    const message = searchEmail(claimed, siteUrl, { ...saved, footer: why + saved.footer });
     const sent = await send({ to, ...message });
     if (sent.ok) await recordNotice(supabase, { owner, kind: "threat-search", title: message.subject, path: "/threats" });
     return sent;
