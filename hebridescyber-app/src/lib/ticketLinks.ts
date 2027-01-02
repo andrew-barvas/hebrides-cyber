@@ -28,6 +28,8 @@ import {
 import { TICKET_PROVIDERS, type TicketProvider } from "./ticketProviderList";
 import { revealSecrets } from "./credentialEncryption";
 import { readAllRows } from "./pagedRead";
+import { forPublicLog } from "./publicLog";
+import { saveForSure } from "./saveForSure";
 
 export { TICKET_PROVIDERS, type TicketProvider };
 
@@ -351,6 +353,13 @@ export async function touchTicketLink(supabaseAdmin: SupabaseClient, linkId: str
   await supabaseAdmin.from("ticket_links").update({ last_seen_at: new Date().toISOString() }).eq("id", linkId);
 }
 
-export async function markTicketLinkClosed(supabaseAdmin: SupabaseClient, linkId: string): Promise<void> {
-  await supabaseAdmin.from("ticket_links").update({ closed_at: new Date().toISOString() }).eq("id", linkId);
+/** False when it couldn't be saved after three tries: the ticket still counts as open, and is closed again next time. */
+export async function markTicketLinkClosed(supabaseAdmin: SupabaseClient, linkId: string): Promise<boolean> {
+  try {
+    await saveForSure("a closed ticket", () => supabaseAdmin.from("ticket_links").update({ closed_at: new Date().toISOString() }).eq("id", linkId));
+    return true;
+  } catch (err) {
+    console.error("[ticketLinks] could not record a closed ticket:", forPublicLog((err as Error).message));
+    return false;
+  }
 }

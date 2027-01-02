@@ -2,22 +2,18 @@
 // report shape GET /api/v1/scans/{id} returns (see src/lib/scanReport.ts) so
 // customers see one consistent contract whether they poll or get pushed to.
 //
-// The job queue that exists (sql/migrations/008_scan_jobs.sql, worked by
-// GitHub Actions runners — see scanExecution.ts) is for scheduled/bulk
-// scanning, not webhook delivery itself: delivery still happens inline, in
-// the same process that just finished running the scan, whether that's the
-// synchronous dashboard path or a queue worker. That rules out the
-// multi-hour backoff schedule a dedicated delivery queue would allow: one
-// immediate attempt, one quick retry, then give up and record the failure.
-// The caller already waited for the whole scan to run: a few more seconds
-// for webhook fan-out is acceptable, an unbounded retry loop blocking the
-// response is not.
+// It is sent as the scan finishes, so a pipeline waiting for it isn't held up
+// by the queue's ten minutes: one attempt and one quick retry, because the
+// scan is waiting. If neither gets through, the event goes into the queue
+// (webhookQueue.ts), which tries again for most of a day.
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { readForSure } from "./saveForSure";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ScanReport } from "./scanReport";
 import { recordWebhookFailure, recordWebhookSuccess } from "./webhookHealth";
+import { keepScanCompleted } from "./webhookQueue";
 import { sendWebhook } from "./webhookSend";
+import { buildSignatureHeader, signPayload } from "./webhookSignature";
 import { forPublicLog } from "./publicLog";
 
 const SECRET_BYTES = 24;
@@ -27,13 +23,7 @@ export function generateWebhookSecret(): string {
   return `whsec_${randomBytes(SECRET_BYTES).toString("base64url")}`;
 }
 
-export function signPayload(secret: string, body: string, timestampSeconds: number): string {
-  return createHmac("sha256", secret).update(`${timestampSeconds}.${body}`).digest("hex");
-}
-
-export function buildSignatureHeader(secret: string, body: string, timestampSeconds: number): string {
-  return `t=${timestampSeconds},v1=${signPayload(secret, body, timestampSeconds)}`;
-}
+export { buildSignatureHeader, signPayload };
 
 /**
  * Verifies a `hc-signature` header against a raw body. Not called by any
@@ -76,17 +66,18 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
- * Delivers to one webhook: one attempt, one retry on failure, then records
- * the outcome. Never throws: a delivery failure is data (webhookHealth.ts),
+ * Delivers to one webhook: one attempt, one retry on failure, then keeps it
+ * for the queue and records the outcome. Never throws: a delivery failure is data (webhookHealth.ts),
  * not an exception the caller needs to handle.
  */
-async function deliverOne(supabaseAdmin: SupabaseClient, ownerId: string, webhook: WebhookRow, body: string, eventId: string): Promise<void> {
+async function deliverOne(supabaseAdmin: SupabaseClient, ownerId: string, webhook: WebhookRow, body: string, eventId: string, scanId: string): Promise<void> {
   // The same identifying headers the queued events carry (webhookQueue.ts):
   // hc-delivery-id per endpoint, hc-event-id per event.
+  const deliveryId = randomUUID();
   const headers = {
     "content-type": "application/json",
     "hc-signature": buildSignatureHeader(webhook.secret, body, Math.floor(Date.now() / 1000)),
-    "hc-delivery-id": randomUUID(),
+    "hc-delivery-id": deliveryId,
     "hc-event-id": eventId,
     "hc-event": "scan.completed",
   };
@@ -97,6 +88,7 @@ async function deliverOne(supabaseAdmin: SupabaseClient, ownerId: string, webhoo
   }
   if (result.ok) return recordWebhookSuccess(supabaseAdmin, webhook.id);
   if (result.refused) console.error(`[webhooks] refusing to deliver to webhook ${webhook.id}:`, forPublicLog(result.error ?? ""));
+  await keepScanCompleted(supabaseAdmin, { id: deliveryId, owner: ownerId, webhookId: webhook.id, eventId, scanId, result });
   await recordWebhookFailure(supabaseAdmin, { ...webhook, owner: ownerId }, result.error ?? "Failed");
 }
 
@@ -130,7 +122,7 @@ export async function dispatchScanCompletedWebhooks(
     });
 
     const eventId = `evt_${createHmac("sha256", "scan.completed").update(report.scan_id).digest("hex").slice(0, 32)}`;
-    await Promise.allSettled(subscribed.map((webhook) => deliverOne(supabaseAdmin, ownerId, webhook, body, eventId)));
+    await Promise.allSettled(subscribed.map((webhook) => deliverOne(supabaseAdmin, ownerId, webhook, body, eventId, report.scan_id)));
   } catch (err) {
     console.error("[webhooks] dispatch failed:", (err as Error).message);
   }
