@@ -131,17 +131,22 @@ export function cellText(value: unknown): string {
 const nonEmpty = (row: string[]) => row.filter((c) => c.trim() !== "").length;
 
 /**
- * Pure: split raw rows into a header row and data rows. The header is the
- * first row with two or more filled cells, unless a row within the first
- * few names a "question" column, which wins: questionnaires often open with
- * a title block.
+ * Pure: which row is the header, or -1 in an empty table. It is the first row
+ * with two or more filled cells, unless a row within the first few names a
+ * "question" column, which wins: questionnaires often open with a title block.
  */
+export function headerIndex(rows: string[][]): number {
+  const window = rows.slice(0, HEADER_SCAN_ROWS);
+  const named = window.findIndex((r) => nonEmpty(r) >= 2 && r.some((c) => /question|requirement|control/i.test(c) && c.length <= 60));
+  if (named >= 0) return named;
+  const filled = window.findIndex((r) => nonEmpty(r) >= 2);
+  return filled >= 0 ? filled : window.findIndex((r) => nonEmpty(r) >= 1);
+}
+
+/** Pure: split raw rows into a header row and data rows. */
 export function toTable(name: string | null, raw: string[][]): SheetTable {
   const trimmed = raw.map((r) => r.slice(0, MAX_COLUMNS).map((c) => clip(c.replace(/\u0000/g, "").trim())));
-  const window = trimmed.slice(0, HEADER_SCAN_ROWS);
-  let headerIdx = window.findIndex((r) => nonEmpty(r) >= 2 && r.some((c) => /question|requirement|control/i.test(c) && c.length <= 60));
-  if (headerIdx < 0) headerIdx = window.findIndex((r) => nonEmpty(r) >= 2);
-  if (headerIdx < 0) headerIdx = window.findIndex((r) => nonEmpty(r) >= 1);
+  const headerIdx = headerIndex(trimmed);
   if (headerIdx < 0) return { name, headers: [], rows: [] };
   const body = trimmed.slice(headerIdx + 1);
   while (body.length && nonEmpty(body[body.length - 1]) === 0) body.pop();

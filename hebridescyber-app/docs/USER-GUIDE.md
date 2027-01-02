@@ -157,6 +157,10 @@ answers for you, because other devices may not have the agent. If a device
 contradicts a "Yes", that answer stops counting as met until you fix it or
 change it. A device that has gone quiet counts as not known.
 
+**Security questionnaires (Pro and above).** Under Dashboard → Questionnaires, upload the spreadsheet (`.xlsx` or `.csv`) or Word file (`.docx`) a customer or insurer sent you. We draft an answer to each question from evidence you already hold with us, say where it came from, and leave the rest for you. You accept, edit or reject each one. A spreadsheet comes back with the answers added as columns. For a Word file, choose the original again and we write your accepted answers into it, leaving the rest as it was. We don't keep the file, and we refuse one whose questions have changed. In a Word file we look for questions in tables, and for lines that end with a question mark or ask you to describe or confirm something, so check that none was missed. Questions inside text boxes aren't read, and older `.doc` files need saving as `.docx` first.
+
+**Suppliers (Pro and above).** Under Dashboard → Suppliers, list the companies you rely on: what each holds or can reach, how much you depend on them, whether the contract covers security, the certificates they've given you and when you last reviewed them. We email you when a review falls due, and 30 days before a certificate runs out, once for each date. Questionnaires use the register to draft answers about your suppliers, with counts and never names. It is your own record: we don't score suppliers or check what you enter. Up to 500.
+
 ### 3.3 Reporting and output
 
 - **Scored report** (0–100, weighted by finding severity) with a plain-

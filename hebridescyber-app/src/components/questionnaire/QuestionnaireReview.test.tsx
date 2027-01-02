@@ -150,6 +150,26 @@ describe("QuestionnaireReview", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/questionnaires/q1/export?format=xlsx", expect.anything());
   });
 
+  it("fills in the customer's own Word file", async () => {
+    current = { ...detail(base), questionnaire: { ...detail([]).questionnaire, name: "Form.docx", source_format: "docx" } };
+    render(<QuestionnaireReview token="tok" id="q1" />);
+    const choose = async () => fireEvent.change(await screen.findByLabelText("Choose the Word file"), { target: { files: [new File(["x"], "Form.docx")] } });
+    fetchMock.mockImplementation(async (url: string) => (url.endsWith("/fill") ? json(400, { error: "That isn't the file." }) : json(200, current)));
+    await choose();
+    expect(await screen.findByText("That isn't the file.")).toBeInTheDocument();
+    fetchMock.mockImplementation(async (url: string) => (url.endsWith("/fill") ? json(200, {}, { "Content-Disposition": 'attachment; filename="Form - draft answers.docx"' }) : json(200, current)));
+    await choose();
+    expect(await screen.findByText(/Your accepted answers are in the file/)).toBeInTheDocument();
+    expect(JSON.parse(String(fetchMock.mock.calls.at(-1)![1].body)).dataUrl).toMatch(/^data:.*base64,eA==$/);
+    expect(screen.getByRole("button", { name: "Export .xlsx" })).toBeInTheDocument();
+  });
+
+  it("won't fill a Word file before anything is accepted", async () => {
+    current = { ...detail([base[0]]), questionnaire: { ...detail([]).questionnaire, source_format: "docx" } };
+    render(<QuestionnaireReview token="tok" id="q1" />);
+    expect(await screen.findByLabelText("Choose the Word file")).toBeDisabled();
+  });
+
   it("offers the other format for a CSV questionnaire and shows export failures", async () => {
     current = { ...detail([answer({})]), questionnaire: { ...detail([]).questionnaire, source_format: "csv" } };
     fetchMock.mockImplementation(async (url: string) => (url.includes("/export") ? json(500, { error: "Couldn't build the export." }) : json(200, current)));

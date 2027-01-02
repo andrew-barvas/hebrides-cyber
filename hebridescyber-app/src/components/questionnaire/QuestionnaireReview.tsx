@@ -12,7 +12,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { downloadExport, getQuestionnaire, reviewAnswers, saveBlob, wordWithAi, type QuestionnaireDetail, type ReviewAnswer } from "@/lib/questionnaire/client";
+import { downloadExport, fillWordFile, getQuestionnaire, readFileAsDataUrl, reviewAnswers, saveBlob, wordWithAi, type QuestionnaireDetail, type ReviewAnswer } from "@/lib/questionnaire/client";
 import { CONFIDENCE_LABELS, DRAFT_DISCLAIMER, NEEDS_YOUR_ANSWER, statusLabel, type AnswerStatus, type Confidence } from "@/lib/questionnaire/types";
 
 type Filter = "all" | "needs_answer" | "draft" | "accepted" | "rejected";
@@ -216,8 +216,27 @@ export default function QuestionnaireReview({ token, id }: { token: string | nul
     }
   }
 
+  async function fill(file: File | undefined) {
+    if (!token || !file) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const { blob, fileName } = await fillWordFile(token, id, await readFileAsDataUrl(file));
+      saveBlob(blob, fileName);
+      setNotice("Your accepted answers are in the file you just downloaded. Read it through before you send it.");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!data) return error ? <Alert variant="danger">{error}</Alert> : <Skeleton className="h-64 w-full" />;
   const { counts } = data;
+  const word = data.questionnaire.source_format === "docx";
+  const first = data.questionnaire.source_format === "csv" ? "csv" : "xlsx";
+  const second = first === "csv" ? "xlsx" : "csv";
   const unreviewed = counts.draft + counts.needs_answer;
 
   return (
@@ -244,15 +263,37 @@ export default function QuestionnaireReview({ token, id }: { token: string | nul
               Improve wording with AI
             </Button>
           )}
-          <Button size="sm" onClick={() => exportAs(data.questionnaire.source_format)}>
-            Export .{data.questionnaire.source_format}
+          <Button size="sm" variant={word ? "ghost" : "primary"} onClick={() => exportAs(first)}>
+            Export .{first}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => exportAs(data.questionnaire.source_format === "xlsx" ? "csv" : "xlsx")}>
-            Export .{data.questionnaire.source_format === "xlsx" ? "csv" : "xlsx"}
+          <Button size="sm" variant="ghost" onClick={() => exportAs(second)}>
+            Export .{second}
           </Button>
         </div>
       </div>
-      {unreviewed > 0 && <p className="text-xs text-warning">{unreviewed} answer{unreviewed === 1 ? " is" : "s are"} not reviewed yet. The export marks them &quot;Draft, not reviewed&quot; or &quot;Needs your answer&quot;.</p>}
+      {word && (
+        <div className="space-y-2 rounded-xl border border-cyberborder bg-cyberpanel p-4">
+          <h2 className="text-sm font-semibold text-cybertext">Fill in the Word file</h2>
+          <p className="text-sm text-cybermuted">
+            Choose {data.questionnaire.name} again and we&apos;ll write your accepted answers into it, leaving everything else as it was. We don&apos;t keep the file. Answers you haven&apos;t accepted are left out.
+          </p>
+          <label className={cn("inline-flex cursor-pointer items-center gap-2 rounded-md border border-cyberborder px-4 py-2 text-sm text-cybertext hover:border-neon hover:text-neon focus-within:border-neon", (busy || counts.accepted === 0) && "cursor-not-allowed opacity-50")}>
+            Choose the Word file
+            <input
+              type="file"
+              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              className="sr-only"
+              disabled={busy || counts.accepted === 0}
+              onChange={(e) => {
+                void fill(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          {counts.accepted === 0 && <p className="text-xs text-cybermuted">Accept at least one answer first.</p>}
+        </div>
+      )}
+      {unreviewed > 0 && <p className="text-xs text-warning">{unreviewed} answer{unreviewed === 1 ? " is" : "s are"} not reviewed yet. A spreadsheet export marks them &quot;Draft, not reviewed&quot; or &quot;Needs your answer&quot;.</p>}
 
       <SegmentedControl
         aria-label="Filter answers"

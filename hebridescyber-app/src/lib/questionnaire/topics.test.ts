@@ -354,3 +354,29 @@ describe("documented-policy questions", () => {
     expect(d.evidence.map((e) => e.source)).toEqual(["m365", "document"]);
   });
 });
+
+describe("your suppliers", () => {
+  const register = (over: Partial<NonNullable<EvidenceFacts["suppliers"]>> = {}) => facts({ suppliers: { total: 4, reviewed: 4, covered: 4, overdue: 0, lastReviewOn: "2026-11-01", ...over } });
+  const q = "Do you assess the security of your third parties?";
+
+  it("answers from the register, and says it is the customer's own record", () => {
+    const d = draftFromEvidence(q, register());
+    expect(d).toMatchObject({ topic: "third_parties", confidence: "medium", status: "draft", evidence: [{ source: "supplier_register", date: "2026-11-01" }] });
+    expect(d.answer).toMatch(/^Yes\..*all 4 recorded suppliers in the last 12 months/);
+    expect(d.note).toMatch(/hasn't checked/);
+    expect(draftFromEvidence(q, register({ reviewed: 1 })).answer).toMatch(/^Partly\..*reviewed 1 of 4/);
+    expect(draftFromEvidence(q, register({ reviewed: 0, lastReviewOn: null }))).toMatchObject({ confidence: "low", answer: expect.stringMatching(/^Partly\..*haven't reviewed/) });
+  });
+
+  it("speaks for the contracts only as far as they were checked", () => {
+    const contracts = "Do contracts with your suppliers include security requirements?";
+    expect(draftFromEvidence(contracts, register()).answer).toMatch(/^Yes\. Our contracts with all 4/);
+    expect(draftFromEvidence(contracts, register({ covered: 3 })).answer).toMatch(/^Partly\. Our contracts with 3 of our 4/);
+    expect(draftFromEvidence(contracts, register({ covered: 0 })).status).toBe("needs_answer");
+  });
+
+  it("leaves naming suppliers, and an empty register, to the customer", () => {
+    expect(draftFromEvidence("List your suppliers and subcontractors who handle our data.", register())).toMatchObject({ status: "needs_answer", evidence: [{ source: "supplier_register" }] });
+    expect(draftFromEvidence(q, facts())).toMatchObject({ status: "needs_answer", evidence: [] });
+  });
+});

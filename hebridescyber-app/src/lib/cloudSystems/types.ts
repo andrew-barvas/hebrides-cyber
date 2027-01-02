@@ -17,6 +17,7 @@ export const CLOUD_SERVICES = {
   "aws-cloudfront": "Amazon CloudFront",
   "aws-rds": "Amazon RDS",
   "aws-s3": "Amazon S3",
+  "aws-route53": "Amazon Route 53 DNS",
   "cloudflare-dns": "Cloudflare DNS",
 } as const;
 export type CloudService = keyof typeof CLOUD_SERVICES;
@@ -34,6 +35,8 @@ export const AWS_READ_ACTIONS = [
   "elasticloadbalancing:DescribeLoadBalancers",
   "iam:GetAccountPasswordPolicy",
   "rds:DescribeDBInstances",
+  "route53:ListHostedZones",
+  "route53:ListResourceRecordSets",
   "s3:GetAccountPublicAccessBlock",
   "s3:GetBucketAcl",
   "s3:GetBucketPolicyStatus",

@@ -101,6 +101,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   // Compliance paperwork
   ce_self_assessment: {},
   questionnaires: {},
+  suppliers: {},
   questionnaire_answers: {},
   trust_documents: { omit: ["object_key"] },
 

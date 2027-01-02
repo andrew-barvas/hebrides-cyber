@@ -61,7 +61,7 @@ export default function QuestionnaireList({ token }: { token: string | null }) {
     if (!file || !token) return;
     setError(null);
     setPending(null);
-    if (!/\.(xlsx|csv)$/i.test(file.name)) return setError("Upload an .xlsx or .csv file. Save older .xls files as .xlsx first.");
+    if (!/\.(xlsx|csv|docx)$/i.test(file.name)) return setError("Upload an .xlsx, .csv or .docx file. Save an older .xls or .doc file in the newer format first.");
     if (file.size > MAX_BYTES) return setError("The file is larger than 5 MB.");
     setBusy("reading");
     try {
@@ -101,6 +101,8 @@ export default function QuestionnaireList({ token }: { token: string | null }) {
   }
 
   const sheet = pending ? pending.sheets[pending.sheet] : null;
+  // In a Word file we find the questions ourselves, so there is no column to choose.
+  const word = pending ? /\.docx$/i.test(pending.fileName) : false;
 
   return (
     <div className="space-y-6">
@@ -111,7 +113,7 @@ export default function QuestionnaireList({ token }: { token: string | null }) {
         <CardHeader className="block space-y-2">
           <CardTitle>Upload a questionnaire</CardTitle>
           <CardDescription>
-            An .xlsx or .csv file from an insurer or customer, up to 5 MB. We draft each answer from your own evidence: your scans, Microsoft 365 or Google Workspace checks, email
+            A spreadsheet (.xlsx or .csv) or Word file (.docx) from an insurer or customer, up to 5 MB. We draft each answer from your own evidence: your scans, Microsoft 365 or Google Workspace checks, email
             authentication, your Cyber Essentials answers, your devices and your uploaded documents. Anything we hold no evidence for is marked &quot;Needs your answer&quot;.
           </CardDescription>
         </CardHeader>
@@ -121,7 +123,7 @@ export default function QuestionnaireList({ token }: { token: string | null }) {
             {busy === "reading" ? "Reading…" : "Choose file"}
             <input
               type="file"
-              accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              accept=".xlsx,.csv,.docx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               className="sr-only"
               aria-label="Questionnaire file"
               disabled={!token || !enabled || busy !== null}
@@ -136,7 +138,7 @@ export default function QuestionnaireList({ token }: { token: string | null }) {
             <div className="space-y-4 rounded-lg border border-cyberborder p-4">
               <p className="text-sm text-cybertext">
                 <FileSpreadsheet className="mr-1 inline size-4 text-neon" aria-hidden="true" />
-                {pending.fileName}: {sheet.rowCount} rows
+                {pending.fileName}: {word ? `${sheet.questions} question${sheet.questions === 1 ? "" : "s"} found` : `${sheet.rowCount} rows`}
               </p>
               {pending.sheets.length > 1 && (
                 <div className="space-y-1">
@@ -158,7 +160,8 @@ export default function QuestionnaireList({ token }: { token: string | null }) {
                   </select>
                 </div>
               )}
-              <div className="space-y-1">
+              {word && <p className="text-xs text-cybermuted">Check the examples below. We look in tables, and for lines that end with a question mark or ask you to describe or confirm something, so a question worded another way may be missing.</p>}
+              {!word && <div className="space-y-1">
                 <Label htmlFor="q-column">Which column holds the questions?</Label>
                 <select id="q-column" className={selectClass} value={pending.column} onChange={(e) => setPending({ ...pending, column: Number(e.target.value) })}>
                   {sheet.headers.map((h, i) => (
@@ -169,9 +172,9 @@ export default function QuestionnaireList({ token }: { token: string | null }) {
                   ))}
                 </select>
                 {!sheet.confident && pending.column === sheet.suggestedColumn && <p className="text-xs text-warning">We weren&apos;t sure which column holds the questions. Check the examples below.</p>}
-              </div>
+              </div>}
               <div>
-                <p className="mb-1 text-xs text-cybermuted">First rows of that column:</p>
+                <p className="mb-1 text-xs text-cybermuted">{word ? "The first questions:" : "First rows of that column:"}</p>
                 <ul className="space-y-1 text-xs text-cybertext">
                   {sheet.sample.map((r, i) => (
                     <li key={i} className="truncate border-l-2 border-cyberborder pl-2">

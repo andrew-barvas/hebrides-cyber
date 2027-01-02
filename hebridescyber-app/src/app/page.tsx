@@ -45,7 +45,7 @@ const FEATURES: { title: string; plan?: string; body: string }[] = [
   {
     title: "Security questionnaires",
     plan: "Pro and Agency",
-    body: "Upload the form an insurer or customer sent you. We draft answers from your own scan evidence for you to review.",
+    body: "Upload the spreadsheet or Word form an insurer or customer sent you. We draft answers from your own scan evidence for you to review.",
   },
   {
     title: "Kit Watch",

@@ -6,7 +6,7 @@ import { loadEvidenceFacts, type EvidenceFacts } from "./evidence";
 import { applyReuse, type PriorAnswer } from "./reuse";
 import { exportRows, questionRows, toCsv, toXlsx, type SheetTable, type SourceFormat } from "./spreadsheet";
 import { draftFromEvidence } from "./topics";
-import { DRAFT_DISCLAIMER, citationLine, statusLabel, type AnswerStatus, type Confidence, type DraftAnswer, type EvidenceCitation } from "./types";
+import { DRAFT_DISCLAIMER, citationLine, statusLabel, type AnswerStatus, type Confidence, type DraftAnswer, type EvidenceCitation, type QuestionnaireFormat } from "./types";
 
 /** How many earlier accepted answers to consider for reuse. */
 const PRIOR_LIMIT = 500;
@@ -18,7 +18,7 @@ export const NOT_ENABLED = "Questionnaires aren't enabled on this server yet (da
 export type QuestionnaireRow = {
   id: string;
   name: string;
-  source_format: SourceFormat;
+  source_format: QuestionnaireFormat;
   sheet_name: string | null;
   headers: string[];
   rows: string[][];
@@ -78,7 +78,7 @@ export type CreateResult = { ok: true; id: string; questions: number } | { ok: f
 export async function createQuestionnaire(
   supabaseAdmin: SupabaseClient,
   ownerId: string,
-  input: { name: string; format: SourceFormat; table: SheetTable; questionColumn: number },
+  input: { name: string; format: QuestionnaireFormat; table: SheetTable; questionColumn: number },
   now: Date = new Date(),
 ): Promise<CreateResult> {
   const questions = questionRows(input.table.rows, input.questionColumn);
@@ -160,8 +160,8 @@ export function exportAnswer(a: AnswerRow): { rowIndex: number; answer: string; 
 }
 
 /** Pure: a safe download file name for the export. */
-export function exportFileName(name: string, format: SourceFormat): string {
-  const base = name.replace(/\.(xlsx|csv)$/i, "").replace(/[^A-Za-z0-9 _.-]+/g, "").trim().slice(0, 80) || "questionnaire";
+export function exportFileName(name: string, format: QuestionnaireFormat): string {
+  const base = name.replace(/\.(xlsx|csv|docx)$/i, "").replace(/[^A-Za-z0-9 _.-]+/g, "").trim().slice(0, 80) || "questionnaire";
   return `${base} - draft answers.${format}`;
 }
 

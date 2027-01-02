@@ -123,6 +123,7 @@ const aws = (over: (u: URL) => Answer | undefined) =>
     const own = over(u);
     if (own) return own;
     if (u.hostname === "s3.amazonaws.com") return xml("<ListAllMyBucketsResult><Buckets/></ListAllMyBucketsResult>");
+    if (u.hostname === "route53.amazonaws.com") return xml("<ListHostedZonesResponse><HostedZones/><IsTruncated>false</IsTruncated></ListHostedZonesResponse>");
     if (u.hostname === "cloudfront.amazonaws.com") return xml("<DistributionList><IsTruncated>false</IsTruncated><Quantity>0</Quantity></DistributionList>");
     return EMPTY[u.searchParams.get("Action") ?? ""];
   });
@@ -204,6 +205,42 @@ describe("AWS", () => {
     const got = await listAwsSystems(KEYS, { fetchImpl });
     expect(got.unread).toEqual(["aws-rds"]);
     expect(got.systems.map((s) => s.host)).toEqual(["18.9.9.9"]); // an address with nothing behind it isn't a system
+  });
+
+  const zone = (id: string, hidden = false) => `<HostedZone><Id>/hostedzone/${id}</Id><Name>example.com.</Name><Config><PrivateZone>${hidden}</PrivateZone></Config></HostedZone>`;
+  const record = (name: string, type: string, ...values: string[]) => `<ResourceRecordSet><Name>${name}</Name><Type>${type}</Type><ResourceRecords>${values.map((v) => `<ResourceRecord><Value>${v}</Value></ResourceRecord>`).join("")}</ResourceRecords></ResourceRecordSet>`;
+  const alias = (name: string, to: string) => `<ResourceRecordSet><Name>${name}</Name><Type>A</Type><AliasTarget><DNSName>${to}</DNSName></AliasTarget></ResourceRecordSet>`;
+  const sets = (records: string, next = "") => xml(`<ListResourceRecordSetsResponse><ResourceRecordSets>${records}</ResourceRecordSets><IsTruncated>${next !== ""}</IsTruncated>${next}</ListResourceRecordSetsResponse>`);
+
+  it("lists the names in Route 53 that lead somewhere, page by page", async () => {
+    const { fetchImpl, seen } = aws((u) => {
+      if (u.hostname !== "route53.amazonaws.com") return undefined;
+      if (u.pathname.endsWith("/hostedzone"))
+        return u.searchParams.get("marker") === "Z2" ? xml(`<R><HostedZones>${zone("Z2")}</HostedZones><IsTruncated>false</IsTruncated></R>`) : xml(`<R><HostedZones>${zone("Z1")}${zone("ZPRIVATE", true)}</HostedZones><IsTruncated>true</IsTruncated><NextMarker>Z2</NextMarker></R>`);
+      if (u.pathname.endsWith("/Z2/rrset")) return sets(record("other.example.org.", "CNAME", "shops.myshopify.com."));
+      if (u.searchParams.get("name") === "vpn.example.com." && u.searchParams.get("type") === "A" && u.searchParams.get("identifier") === "uk") return sets(record("vpn.example.com.", "A", "10.0.0.4", "20.1.2.3"));
+      return sets(
+        alias("example.com.", "d1.cloudfront.net.") + alias("staff.example.com.", "dualstack.internal-back-1.eu-west-2.elb.amazonaws.com.") + record("\\052.example.com.", "A", "20.1.2.3") + record("printer.example.com.", "A", "192.168.1.20") + record("_acme-challenge.example.com.", "CNAME", "x.acm-validations.aws.") + record("example.com.", "TXT", '"v=spf1 -all"'),
+        "<NextRecordName>vpn.example.com.</NextRecordName><NextRecordType>A</NextRecordType><NextRecordIdentifier>uk</NextRecordIdentifier>"
+      );
+    });
+    const got = await listAwsSystems(KEYS, { fetchImpl });
+    expect(got.unread).toEqual([]);
+    expect(got.systems.map((s) => `${s.service} ${s.host} ${s.name}`).sort()).toEqual([
+      "aws-route53 example.com points to d1.cloudfront.net",
+      "aws-route53 other.example.org points to shops.myshopify.com",
+      "aws-route53 vpn.example.com points to 20.1.2.3",
+    ]);
+    expect(seen.some((s) => s.url.includes("ZPRIVATE"))).toBe(false);
+  });
+
+  it("marks Route 53 unread when one zone, or the list of them, can't be read", async () => {
+    const answer = (bad: (u: URL) => boolean) =>
+      aws((u) => (u.hostname !== "route53.amazonaws.com" ? undefined : bad(u) ? { status: 403, body: "" } : u.pathname.endsWith("/hostedzone") ? xml(`<R><HostedZones>${zone("Z1")}${zone("Z2")}</HostedZones><IsTruncated>false</IsTruncated></R>`) : sets(record("www.example.com.", "A", "20.1.2.3"))));
+    const one = await listAwsSystems(KEYS, { fetchImpl: answer((u) => u.pathname.includes("/Z1/")).fetchImpl });
+    expect(one).toMatchObject({ signedIn: true, unread: ["aws-route53"], systems: [{ host: "www.example.com" }] });
+    const none = await listAwsSystems(KEYS, { fetchImpl: answer(() => true).fetchImpl });
+    expect(none).toMatchObject({ signedIn: true, unread: ["aws-route53"], systems: [] });
   });
 
   it("lists a bucket opened by its access list, unless the bucket ignores access lists", async () => {

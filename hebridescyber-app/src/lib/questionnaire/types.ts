@@ -2,6 +2,9 @@
 // Kept apart from the server modules so the review page can import them
 // without pulling in the spreadsheet libraries or the Supabase admin client.
 
+/** The kinds of file a questionnaire can come in. */
+export type QuestionnaireFormat = "xlsx" | "csv" | "docx";
+
 /** Where a piece of evidence came from. Every drafted answer cites at least one, or says it has none. */
 export type EvidenceSource =
   | "scan"
@@ -12,6 +15,7 @@ export type EvidenceSource =
   | "device_agent"
   | "document"
   | "security_profile"
+  | "supplier_register"
   | "previous_answer";
 
 export type EvidenceCitation = {
@@ -64,6 +68,7 @@ export const SOURCE_LABELS: Record<EvidenceSource, string> = {
   device_agent: "Device agent",
   document: "Your uploaded document",
   security_profile: "Public security profile",
+  supplier_register: "Your supplier register",
   previous_answer: "Your earlier accepted answer",
 };
 

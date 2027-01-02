@@ -38,6 +38,17 @@ describe("loadEvidenceFacts", () => {
   let tables: Record<string, FakeResult>;
   const resolve = (q: FakeQuery) => tables[q.table] ?? { data: [] };
 
+  it("counts the supplier register, and doesn't take one it can't read for an empty one", async () => {
+    const row = { contract_terms: true, certificates: [], last_reviewed_on: "2026-06-01", next_review_on: "2027-06-01" };
+    tables.suppliers = { data: [row, { ...row, contract_terms: null, last_reviewed_on: null, next_review_on: null, certificates: [{ name: "SOC 2", expiresOn: "2026-12-01" }] }] };
+    const load = async () => (await loadEvidenceFacts(fakeSupabase(resolve).client, "o", NOW)).suppliers;
+    expect(await load()).toEqual({ total: 2, reviewed: 1, covered: 1, overdue: 1, lastReviewOn: "2026-06-01" });
+    tables.suppliers = { data: [] };
+    expect(await load()).toBeNull();
+    tables.suppliers = { error: { message: "timeout" } };
+    expect(await load()).toBeNull();
+  });
+
   beforeEach(() => {
     viewMock.mockReset().mockResolvedValue({
       ok: true,
@@ -98,7 +109,7 @@ describe("loadEvidenceFacts", () => {
     for (const t of Object.keys(tables)) tables[t] = err;
     const { client } = fakeSupabase(resolve);
     const f = await loadEvidenceFacts(client, "owner-1", NOW);
-    expect(f).toEqual({ findings: [], sites: [], m365CheckedAt: null, workspaceCheckedAt: null, declared: [], devices: null, documents: [], profileHosts: [] });
+    expect(f).toEqual({ findings: [], sites: [], m365CheckedAt: null, workspaceCheckedAt: null, declared: [], devices: null, documents: [], profileHosts: [], suppliers: null });
   });
 
   it("drops a site whose results can't be read, and a findings view that says not ok", async () => {

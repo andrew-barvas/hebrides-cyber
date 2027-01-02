@@ -18,6 +18,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/lib/engagementAlerts.ts": ["engagement"],
   "src/lib/engagementReminders.ts": ["engagement"],
   "src/lib/kitWatch/job.ts": ["kit-watch"],
+  "src/lib/suppliers/reminders.ts": ["supplier-due"],
   "src/lib/lookoutReportNotice.ts": ["lookout-report"],
   "src/lib/monthlyDigest.ts": ["monthly-digest"],
   "src/lib/paymentGrace.ts": ["billing"],

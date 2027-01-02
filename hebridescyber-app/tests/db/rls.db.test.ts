@@ -73,6 +73,7 @@ const KEY_TABLES: TableSpec[] = [
   { table: "exploit_chains", ownerCol: "owner", insert: `insert into exploit_chains (owner, engagement_id, chain_set, chain_count, model_version, catalogue_version) values ($1, '${ENG_A}', '{}', 0, 'exp-v1', 'pc-test')` },
   { table: "questionnaires", ownerCol: "owner", insert: "insert into questionnaires (owner, name, source_format, question_column) values ($1, 'new.csv', 'csv', 0)" },
   { table: "questionnaire_answers", ownerCol: "owner", insert: `insert into questionnaire_answers (questionnaire_id, owner, row_index, question) values ('${QN_A}', $1, 99, 'Is MFA enforced?')` },
+  { table: "suppliers", ownerCol: "owner", insert: "insert into suppliers (owner, name) values ($1, 'New supplier')" },
   { table: "kit_items", ownerCol: "owner", insert: "insert into kit_items (owner, catalogue_id, version) values ($1, 'synology-dsm', '7.2.1')" },
   { table: "finding_comments", ownerCol: "owner", insert: "insert into finding_comments (owner, target_host, check_id, author, body) values ($1, 'new.test', 'c.new', $1, 'a note')" },
   { table: "threat_alert_routes", ownerCol: "owner", insert: "insert into threat_alert_routes (owner) values ($1)" },
@@ -106,7 +107,7 @@ const SERVICE_WRITE_ONLY = [
   "lookalike_domain_sweeps", "lookalike_domains", "cloud_credentials", "sla_policies",
   "dmarc_reports", "dmarc_ingest_tokens", "ce_self_assessment", "uptime_monitors", "custom_nuclei_templates", "m365_tenants",
   "exploitability_assessments", "engagements", "engagement_scope_hosts", "exploit_chains",
-  "questionnaires", "questionnaire_answers", "kit_items", "finding_comments",
+  "questionnaires", "questionnaire_answers", "suppliers", "kit_items", "finding_comments",
   "threat_alert_routes", "webhook_deliveries",
   "threat_risk_acceptances", "threat_checklist_progress", "threat_rechecks", "software_lists", "software_flaw_statements",
   "assets", "asset_sources", "asset_events",
@@ -204,6 +205,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       const qn = o === A ? QN_A : QN_B;
       await q("insert into questionnaires (id, owner, name, source_format, question_column) values ($1, $2, 'supplier.xlsx', 'xlsx', 1)", [qn, o]);
       await q("insert into questionnaire_answers (questionnaire_id, owner, row_index, question, status) values ($1, $2, 0, 'Do you enforce MFA?', 'accepted')", [qn, o]);
+      await q("insert into suppliers (owner, name) values ($1, 'Acme')", [o]);
       const kit = await q("insert into kit_items (owner, catalogue_id, model, version) values ($1, 'draytek-vigor', '2865', '4.4.5') returning id", [o]);
       await q("insert into emerging_threat_alerts (owner, target_host, cve_id, confidence, product, kit_item_id) values ($1, $2, 'CVE-2099-8', 'affected', 'DrayTek Vigor', $3)", [o, `kit:${kit.rows[0].id}`, kit.rows[0].id]);
       await q("insert into threat_alert_routes (owner) values ($1)", [o]);
@@ -1059,6 +1061,11 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         expect(upd.ok ? upd.rowCount : 0).toBe(0);
         expect((await attempt(c, "insert into questionnaires (owner, name, source_format, question_column) values ($1, 'x.csv', 'csv', 0)", [A])).ok).toBe(false);
       });
+    });
+
+    it("reads the owner's suppliers, but cannot change them", async () => {
+      expect(await count(asM, "select 1 from suppliers where owner = $1", [A])).toBeGreaterThan(0);
+      expect(await count(asM, "select 1 from suppliers where owner = $1", [B])).toBe(0);
     });
 
     it("reads the owner's kit items and kit alerts, but cannot change them", async () => {
