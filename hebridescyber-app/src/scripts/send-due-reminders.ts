@@ -6,7 +6,8 @@
 // (src/lib/fixDateReminders.ts), devices that have stopped reporting
 // (src/lib/deviceAgent/quietDevices.ts), devices with a new problem
 // (src/lib/deviceAgent/postureAlerts.ts), API keys about to end
-// (src/lib/apiKeyReminders.ts) and team access reviews that are due
+// (src/lib/apiKeyReminders.ts), Cyber Essentials certificates about to end
+// (src/lib/ceRenewalReminders.ts) and team access reviews that are due
 // (src/lib/accessReview.ts). Run by .github/workflows/due-reminders.yml. Its log is
 // public: counts only.
 //
@@ -14,6 +15,7 @@
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... RESEND_API_KEY=... npm run reminders:due
 import { sendAccessReviewReminders } from "../lib/accessReview";
 import { sendApiKeyReminders } from "../lib/apiKeyReminders";
+import { sendCeRenewalReminders } from "../lib/ceRenewalReminders";
 import { sendCertificateReminders } from "../lib/certificateReminders";
 import { sendQuietDeviceNotices } from "../lib/deviceAgent/quietDevices";
 import { sendPostureAlerts } from "../lib/deviceAgent/postureAlerts";
@@ -30,7 +32,7 @@ async function main() {
   const db = createScriptSupabase();
   // Each on its own, so one failing doesn't stop the others.
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
-  const [certs, sla, returned, quiet, posture, fixDates, keys, reviews, tests] = await Promise.allSettled([sendCertificateReminders(db, { siteUrl }), sendDailySlaAlerts(db), alertReturnedFindings(db), sendQuietDeviceNotices(db, { siteUrl }), sendPostureAlerts(db, { siteUrl }), sendFixDateReminders(db), sendApiKeyReminders(db, { siteUrl }), sendAccessReviewReminders(db, { siteUrl }), sendEngagementReminders(db)]);
+  const [certs, sla, returned, quiet, posture, fixDates, keys, reviews, tests, renewals] = await Promise.allSettled([sendCertificateReminders(db, { siteUrl }), sendDailySlaAlerts(db), alertReturnedFindings(db), sendQuietDeviceNotices(db, { siteUrl }), sendPostureAlerts(db, { siteUrl }), sendFixDateReminders(db), sendApiKeyReminders(db, { siteUrl }), sendAccessReviewReminders(db, { siteUrl }), sendEngagementReminders(db), sendCeRenewalReminders(db, { siteUrl })]);
   const errors: string[] = [];
   if (certs.status === "fulfilled") {
     console.log(`Certificates: ${certs.value.sites} sites, ${certs.value.unanswered} didn't answer, ${certs.value.sent} accounts reminded.`);
@@ -68,6 +70,10 @@ async function main() {
     console.log(`Penetration tests: ${tests.value.tests} looked at, ${tests.value.sent} reminders sent.`);
     errors.push(...tests.value.errors);
   } else errors.push(`Penetration tests: ${(tests.reason as Error).message}`);
+  if (renewals.status === "fulfilled") {
+    console.log(`Cyber Essentials renewals: ${renewals.value.due} due, ${renewals.value.sent} accounts told.`);
+    errors.push(...renewals.value.errors);
+  } else errors.push(`Cyber Essentials renewals: ${(renewals.reason as Error).message}`);
   for (const e of errors) console.error(forPublicLog(e));
   if (errors.length > 0) process.exit(1);
 }

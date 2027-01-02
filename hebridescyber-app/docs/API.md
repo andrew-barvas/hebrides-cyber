@@ -1077,6 +1077,10 @@ and at most 100 cards per column (`total` counts them all).
 
 What your own devices report about your Cyber Essentials answers. Logged-in session only, Pro and up. `{ "evidence": null }` when no device has been added, otherwise `{ "evidence": { "total", "reporting", "asOf", "checks", "administrators" } }`. `checks` is keyed by self-assessment question, with `ok`, `problem` and `unknown` counts and the names of up to five devices with the problem. A device that hasn't reported for seven days, or whose token has lapsed, counts as `unknown`. `500`, never an empty answer, when the devices can't be read.
 
+### `GET` / `PUT /api/account/ce-profile`
+
+What the Cyber Essentials page knows beyond the answers. Session or API key, your own account only. `GET` returns `{ available, cloudServices: [{ name, mfa }], certificateExpiresOn }`, with `mfa` one of `everyone`, `admins`, `off`, `not_offered` or `unknown`. `PUT` saves whichever of the two it is sent and leaves the other alone: at most 100 services with different names, and a date as `YYYY-MM-DD` or `null` to clear it. Saving a date starts its reminders again (60 days before, 14 days before, and once it has run out). Audited as `ce_profile.saved` with the count and the date, never the names.
+
 ### `GET /api/account/evidence-pack`
 
 Pro and above; session or API key. A PDF (`security-evidence-pack-<date>.pdf`) for a Cyber Essentials application, an insurance proposal or a supplier questionnaire: the sites checked, common insurance questions (MFA on email, SPF/DKIM/DMARC, exposed remote access, patching, encryption, breached accounts, anti-malware, admin rights, backups, training, incident response) each answered as *Evidenced*, *Gap found*, *Self-declared* (your Cyber Essentials self-assessment) or *Your records*, Cyber Essentials readiness per control, and what to fix first. With no check behind an answer, it is never marked *Evidenced*. What devices with our agent report is used for anti-malware, patching and the Cyber Essentials answers: a device that contradicts a "Yes" makes it a gap, and the pack says how many devices, never which. Rate-limited; `?format=html` returns the same content as HTML. `403` below Pro.
@@ -1977,6 +1981,10 @@ while the board is paused, and 600 requests an hour per account (`429` with
   the caller's own side's pause. The account's owner, an admin or an assigned
   tester can pause; a tester can't restart. Signed-in sessions only. Restarting
   extends nothing and authorises nothing.
+- `GET /api/engagements/{id}/retests` → `items` also says, for each finding, whether
+  the work list has it `marked_fixed`, and whether it has `returned`: a scan saw it
+  after a retest passed, so it can be chosen again. `work_read` is `false` when that
+  couldn't be read.
 - `POST /api/admin/engagement-retests { action: "plan", retestId, plannedFor }`
   sets the date of a waiting retest, or clears it with `null`. It must be in the
   future and inside the customer's permission (`400`), and the retest must still
@@ -1986,6 +1994,10 @@ while the board is paused, and 600 requests an hour per account (`429` with
   needs sorting out in words. Admins only. Reads only.
 - `GET /api/admin/engagement-threats?engagementId=` → `{ leads }`: what Threat
   Watch has open on the systems in scope. Admins and assigned testers. Reads only.
+- `GET /api/engagements/{id}/calendar` → the test's dates still to come, as a
+  calendar file (`.ics`): testing times, agreed fix dates as a count per day, and
+  the last day to ask for a retest. It names no system or finding. `409` when
+  there are none. The account's owner and admins, signed-in sessions only.
 - `GET /api/engagements/{id}/report-docx?version=board` → the same report as a
   Word file, with the same access rules and versions as the PDF. It says it is a
   copy that can be edited.
@@ -2114,10 +2126,15 @@ Reads are limited to 600 an hour, edits to 120.
   (30 an hour). It is the whole list or an error, never part of it: over 20,000
   matches is a `400`, and a failed plan check a `503`. Audited as `asset.exported`
   with the filters used and the count.
-- `GET /api/asset-register/{id}` returns `{ asset, internet_facing, ownership, responsible_label, sources, events, editable, people, known, role }`:
+  Each website carries `last_test`: `{ on, retestedOn }` for the newest
+  published penetration test it was in the scope of, `null` for none with us,
+  or `"unread"` when it couldn't be read. Everything else has `null`.
+- `GET /api/asset-register/{id}` returns `{ asset, internet_facing, ownership, responsible_label, last_test, sources, events, editable, people, known, role }`:
   the asset, where it was seen, its newest 100 events, the fields the caller
   may change, the team people it can be assigned to, and what its source
-  knows now (the estate map host, the device or the kit item).
+  knows now (the estate map host, the device or the kit item). `last_test` also
+  has `reference` and `engagementId` for the account's owner, who alone can open
+  the test.
 - `PATCH /api/asset-register/{id} { criticality?, environment?, internet_facing_manual?, internet_facing_note?, ownership_mark?: "ours" | "third_party" | "excluded", status?: "retired" | "active", responsible_user?, responsible_name?, display_name?, notes? }`
   changes only the fields sent (`null` or `""` clears one). The owner and
   team admins may change everything; developers only the responsible person,

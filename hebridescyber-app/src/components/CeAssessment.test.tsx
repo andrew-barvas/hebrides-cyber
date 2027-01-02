@@ -115,6 +115,66 @@ describe("CeAssessment", () => {
     expect(await screen.findByText(/couldn't read your devices/)).toBeInTheDocument();
   });
 
+  describe("cloud services and renewal", () => {
+    const profile = { available: true, cloudServices: [{ name: "Xero", mfa: "admins" }], certificateExpiresOn: null };
+    const serve = (over: unknown = ok(profile), put: unknown = ok({ saved: true })) =>
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (url === "/api/account/ce-profile" ? (init?.method === "PUT" ? put : over) : ok({ available: true, answers: [{ questionKey: "user-access.mfa", answer: "yes" }] })));
+    const saved = () => fetchMock.mock.calls.filter((c) => c[0] === "/api/account/ce-profile" && c[1]?.method === "PUT").map((c) => JSON.parse(c[1].body));
+
+    it("says what would fail the whole assessment, until it's turned on for everyone", async () => {
+      serve();
+      render(<CeAssessment token="tok" />);
+      expect(await screen.findByText("This would fail the whole assessment by itself:")).toBeInTheDocument();
+      expect(screen.getByText("MFA isn't on for everyone who uses Xero.")).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("MFA on Xero"), { target: { value: "everyone" } });
+      await waitFor(() => expect(screen.queryByText("This would fail the whole assessment by itself:")).toBeNull());
+      expect(saved()).toEqual([{ cloudServices: [{ name: "Xero", mfa: "everyone" }] }]);
+    });
+
+    it("adds and removes services, and refuses one that's already there", async () => {
+      serve();
+      render(<CeAssessment token="tok" />);
+      fireEvent.change(await screen.findByLabelText("Service"), { target: { value: "xero" } });
+      fireEvent.click(screen.getByRole("button", { name: "Add service" }));
+      expect(await screen.findByText("xero is already on the list.")).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Service"), { target: { value: " Slack " } });
+      fireEvent.click(screen.getByRole("button", { name: "Add service" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Remove Xero" }));
+      await waitFor(() => expect(screen.queryByLabelText("MFA on Xero")).toBeNull());
+      expect(saved()).toEqual([{ cloudServices: [{ name: "Xero", mfa: "admins" }, { name: "Slack", mfa: "unknown" }] }, { cloudServices: [{ name: "Slack", mfa: "unknown" }] }]);
+    });
+
+    it("saves and clears the renewal date", async () => {
+      serve();
+      render(<CeAssessment token="tok" />);
+      fireEvent.change(await screen.findByLabelText("Runs out on"), { target: { value: "2099-09-01" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save date" }));
+      expect(await screen.findByText(/^Runs out on 1 September 2099, in \d+ days\.$/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+      await waitFor(() => expect(screen.queryByText(/^Runs out on 1 September/)).toBeNull());
+      expect(saved()).toEqual([{ certificateExpiresOn: "2099-09-01" }, { certificateExpiresOn: null }]);
+    });
+
+    it("keeps the list as it was when a change can't be saved", async () => {
+      serve(ok(profile), { ok: false, status: 500, json: async () => ({}) });
+      render(<CeAssessment token="tok" />);
+      fireEvent.change(await screen.findByLabelText("MFA on Xero"), { target: { value: "everyone" } });
+      expect(await screen.findByText(/^Couldn't save that/)).toBeInTheDocument();
+      expect(screen.getByLabelText("MFA on Xero")).toHaveValue("admins");
+    });
+
+    it("says so when they can't be read, and leaves them out before the migration", async () => {
+      serve({ ok: false, status: 500, json: async () => ({}) });
+      const failed = render(<CeAssessment token="tok" />);
+      expect(await screen.findByText(/couldn't read your cloud services/)).toBeInTheDocument();
+      failed.unmount();
+      serve(ok({ available: false, cloudServices: [], certificateExpiresOn: null }));
+      render(<CeAssessment token="tok" />);
+      await screen.findByText("Combined readiness");
+      expect(screen.queryByText("Your cloud services")).toBeNull();
+    });
+  });
+
   it("saves an answer via PUT when a choice is clicked", async () => {
     render(<CeAssessment token="tok" />);
     await waitFor(() => expect(screen.getByText("Combined readiness")).toBeInTheDocument());

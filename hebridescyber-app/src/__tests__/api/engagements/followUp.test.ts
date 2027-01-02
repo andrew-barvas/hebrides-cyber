@@ -30,7 +30,7 @@ const [HIGH, LOW, FIXED, FALSE_POSITIVE, OUT] = [uuid(11), uuid(12), uuid(13), u
 const HOUR = 3_600_000;
 let db: ReturnType<typeof fakeDb>;
 
-const item = (id: string, over: object = {}) => ({ id, report_id: RID, included: true, priority: 1, host: "a.example", severity: "high", title: `Finding ${id.slice(-2)}`, outcome: "confirmed", retest_status: "not_retested", retested_at: null, ...over });
+const item = (id: string, over: object = {}) => ({ id, report_id: RID, included: true, priority: 1, host: "a.example", severity: "high", title: `Finding ${id.slice(-2)}`, outcome: "confirmed", retest_status: "not_retested", retested_at: null, check_id: `check-${id.slice(-2)}`, remediation: "", business_impact: "", ...over });
 
 beforeEach(() => {
   vi.stubEnv("EXPLOIT_LETTERS_ENABLED", "true");
@@ -49,6 +49,7 @@ beforeEach(() => {
       engagement_coverage: [{ engagement_id: EID, area: "ATHN", status: "done", note: "" }],
       engagement_retests: [],
       engagement_letters: [],
+      engagement_findings: [], engagement_risk_decisions: [], engagement_finding_work: [], finding_triage: [], finding_lifecycle: [],
     },
     { engagement_retests: { status: "requested", answer: "", tested_at: null, answered_at: null }, engagement_retest_items: { result: null, note: "" } },
   );
@@ -88,6 +89,42 @@ describe("asking for a retest", () => {
     expect(status).toBe(200);
     expect(json.items.map((i: { id: string }) => i.id)).toEqual([HIGH, LOW]);
     expect(json.terms).toMatchObject({ left: 2, problem: null });
+  });
+
+  describe("and the work list", () => {
+    const LATER = "2026-12-20T00:00:00Z";
+    beforeEach(() => {
+      itemRow(FIXED).retested_at = "2026-12-10T00:00:00Z";
+      db.tables.engagement_finding_work.push({ id: "w1", engagement_id: EID, owner: "o1", host: "a.example", check_id: itemRow(LOW).check_id, status: "fixed", status_at: LATER, assignee: null, due_on: null, issue_key: null, issue_url: null, updated_at: LATER });
+    });
+    const seenAgain = () => db.tables.finding_lifecycle.push({ id: "l1", owner: "o1", target_host: "a.example", check_id: itemRow(FIXED).check_id, first_seen_at: LATER, last_seen_at: LATER, resolved_at: null });
+    const listed = async () => (await call(retests, "GET")).json;
+
+    it("says which findings are marked as fixed", async () => {
+      const json = await listed();
+      expect(json.work_read).toBe(true);
+      expect(json.items).toMatchObject([{ id: HIGH, marked_fixed: false, returned: false }, { id: LOW, marked_fixed: true, returned: false }]);
+    });
+
+    it("lets one that has come back since its retest be tested again, and only then", async () => {
+      expect((await ask({ itemIds: [FIXED] })).status).toBe(400);
+      seenAgain();
+      expect((await listed()).items.find((i: { id: string }) => i.id === FIXED)).toMatchObject({ returned: true, marked_fixed: false });
+      expect((await ask({ itemIds: [FIXED] })).status).toBe(201);
+    });
+
+    it("still takes a request when it can't be read, but not for one that may have come back", async () => {
+      seenAgain();
+      db.failing.engagement_finding_work = { message: "secret table" };
+      expect(await listed()).toMatchObject({ work_read: false, items: [{ id: HIGH, marked_fixed: false }, { id: LOW, marked_fixed: false }] });
+      const refused = await ask({ itemIds: [FIXED] });
+      expect(refused.status).toBe(503);
+      expect(refused.raw).not.toContain("secret table");
+      // Never one a retest could look at, whatever the work list says.
+      expect((await ask({ itemIds: [OUT] })).status).toBe(400);
+      expect(db.tables.engagement_retests).toHaveLength(0);
+      expect((await ask()).status).toBe(201);
+    });
   });
 
   it("stores who gave permission, for what and until when, in our words", async () => {
