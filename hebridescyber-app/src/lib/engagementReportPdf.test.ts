@@ -327,6 +327,16 @@ describe("loadEngagementReportForPdf", () => {
     expect(await load(seeded(), "none")).toBeNull();
   });
 
+  it("says what became of the scanner results, as saved when it was published", async () => {
+    const db = seeded();
+    db.tables.engagement_reports[0].scanner_results = { total: 3, confirmed: 1, ruled_out: { false_alarm: 2, duplicate: 0, not_a_problem: 0, not_reproduced: 0 }, withdrawn: 0, information: 0, open: 0 };
+    const { scannerResults } = (await load(db))!;
+    const html = renderEngagementReportHtml(input({ scannerResults }));
+    expect(html).toContain("We checked 3 scanner results: 1 confirmed, 2 ruled out.");
+    expect(html).toContain("Ruled out: 2 false alarms.");
+    expect(renderEngagementReportHtml(input())).not.toContain("scanner result");
+  });
+
   it("gives the agreed speed limit, and names what was left out to keep to it as not run", async () => {
     const db = seeded();
     Object.assign(db.tables.engagements[0], { max_requests_per_second: 5, speed_checks_not_run: ["nmap", "sqlmap", "zap"] });

@@ -124,6 +124,17 @@ describe("EngagementProgressPanel", () => {
     expect(await screen.findByText(/from Nessus/)).toBeInTheDocument();
   });
 
+  it("shows a ruled-out finding as settled: it can be reopened, not edited or confirmed", async () => {
+    findings = [{ ...FINDING, status: "ruled_out", rule_out: { stage: "done", reason: "false_alarm", note: "Checked", at: null, mine: true, suggestedBy: null, by: "me@example.test", agreedBy: null } }];
+    show();
+    fireEvent.click(await screen.findByText(/Old software/));
+    expect(screen.getByText(/· Ruled out/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Title")).toBeDisabled();
+    for (const name of [/Confirm/, "Save"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reopen it" }));
+    await waitFor(() => expect(sent()).toEqual({ engagementId: "e1", action: "reopen_finding", findingId: "f1" }));
+  });
+
   it("withdraws a confirmed finding only with a reason", async () => {
     findings = [{ ...FINDING, status: "confirmed" }];
     show();

@@ -171,6 +171,12 @@ describe("EngagementReportPanel", () => {
     });
   });
 
+  it("shows what the report will say about the scanner results before it is published", async () => {
+    current = { report: report("draft"), items: [ITEM], scanner_results: { total: 2, confirmed: 1, ruled_out: { false_alarm: 1, duplicate: 0, not_a_problem: 0, not_reproduced: 0 }, withdrawn: 0, information: 0, open: 0 } } as never;
+    render(<EngagementReportPanel engagementId={EID} state="reported" token="tok" />);
+    expect(await screen.findByText("We checked 2 scanner results: 1 confirmed, 1 ruled out. Ruled out: 1 false alarm.")).toBeInTheDocument();
+  });
+
   it("says when the two-person check is off", async () => {
     current = { report: report("draft"), items: [ITEM], sign_off: { required: false, blocked: null } } as never;
     render(<EngagementReportPanel engagementId={EID} state="reported" token="t" />);

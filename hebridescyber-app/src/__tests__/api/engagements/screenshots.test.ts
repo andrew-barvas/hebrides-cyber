@@ -116,6 +116,8 @@ describe("adding one", () => {
     db.tables.engagements[0].state = "in_window";
     finding().status = "withdrawn";
     expect((await post(ADD)).status).toBe(409);
+    finding().status = "ruled_out";
+    expect((await post(ADD)).json.error).toMatch(/Reopen it/);
     finding().status = "confirmed";
     db.tables.engagement_reports = [{ engagement_id: EID, status: "published" }];
     expect((await post(ADD)).json.error).toMatch(/Take it back to draft/);
@@ -147,6 +149,14 @@ describe("removing one", () => {
     expect(shot).toMatchObject({ caption: "", sha256: expect.stringMatching(/^[0-9a-f]{64}$/), deleted_at: expect.any(String) });
     expect((await post({ action: "remove", screenshotId: second })).status).toBe(404);
     expect(audits().filter((a) => a === "engagement_screenshot.removed")).toHaveLength(2);
+  });
+
+  it("leaves nothing on one that was ruled out, which the customer never saw, and says nothing in their log", async () => {
+    const { id } = (await post(ADD)).json;
+    finding().status = "ruled_out";
+    expect((await post({ action: "remove", screenshotId: id })).status).toBe(200);
+    expect(db.tables.engagement_screenshots).toEqual([]);
+    expect(db.tables.audit_logs.find((a) => a.action === "engagement_screenshot.removed")?.owner_id ?? null).toBeNull();
   });
 
   it("records who did it as a change to the report, and deletes nothing if the report is being published", async () => {

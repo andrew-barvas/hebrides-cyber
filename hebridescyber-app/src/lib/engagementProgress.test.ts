@@ -204,6 +204,12 @@ describe("mergeLiveFindings", () => {
     expect(items[1]).toMatchObject({ scan_id: null, cvss_vector: "V", exploitability_band: null });
   });
 
+  it("leaves out a ruled-out finding, and calls it a false positive only when it was one", () => {
+    const ruled = (check_id: string, rule_out_reason: LiveFinding["rule_out_reason"]) => live({ check_id, status: "ruled_out", rule_out_reason });
+    const { items } = mergeLiveFindings({ items: [item("a"), item("b")], dropped: 0 }, [ruled("a", "false_alarm"), ruled("b", "duplicate")]);
+    expect(items.map((i) => [i.check_id, i.included, i.outcome])).toEqual([["a", false, "false_positive"], ["b", false, "not_confirmed"]]);
+  });
+
   it("leaves a withdrawn finding out as a false positive, and ignores drafts", () => {
     const { items } = mergeLiveFindings({ items: [item("headers.hsts"), item("d")], dropped: 0 }, [live({ status: "withdrawn" }), live({ check_id: "d", status: "draft", title: "Draft title" })]);
     expect(items).toMatchObject([{ check_id: "headers.hsts", included: false, outcome: "false_positive" }, { check_id: "d", title: "d", included: true }]);
