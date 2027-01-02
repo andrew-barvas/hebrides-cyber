@@ -265,9 +265,11 @@ jobs:
             tail -40 /tmp/zap.log
             echo "::error::ZAP did not report that its update check is off"; exit 1
           fi
-          # Downloaded add-ons go under ZAP's home folder; the image's are in /zap/plugin.
+          # Downloaded add-ons go under ZAP's home folder; the image's are in
+          # /zap/plugin. Hidden files are skipped: Java names a marker there after
+          # its user, which is "zap".
           bundled="$(docker exec zap find /zap/plugin -name '*.zap' | wc -l)"
-          downloaded="$(docker exec zap find /home/zap -name '*.zap')"
+          downloaded="$(docker exec zap find /home/zap -name '[!.]*.zap')"
           echo "$bundled add-ons in the image"
           test "$bundled" -gt 0
           if [ -n "$downloaded" ]; then
