@@ -86,10 +86,10 @@ describe("planImport", () => {
       asset({ id: "a2", asset_key: "old.example", label: "old.example", responsible_user: "gone" }),
       { ...PC, responsible_name: "IT contractor" },
     ];
-    const listed = mine.map((a) => ({ ...a, internet_facing: { value: "yes" }, ownership: null, seen_by: [], first_seen_at: null, last_seen_at: null, responsible_label: a.responsible_user === ADMIN ? "Admin@shop.example" : a.responsible_user ? "Former team member" : a.responsible_name })) as unknown as ListedAsset[];
+    const listed = mine.map((a) => ({ ...a, internet_facing: { value: "yes" }, ownership: null, seen_by: [], first_seen_at: null, last_seen_at: null, last_test: a.id === "a2" ? "unread" : { on: "2026-11-05", retestedOn: null }, responsible_label: a.responsible_user === ADMIN ? "Admin@shop.example" : a.responsible_user ? "Former team member" : a.responsible_name })) as unknown as ListedAsset[];
     const list = await csv(assetsToCsv(listed));
     if (!list.ok) throw new Error(list.error);
-    expect(list.ignored).toEqual(["internet_facing", "whose", "status", "seen_by", "first_seen", "last_seen"]);
+    expect(list.ignored).toEqual(["internet_facing", "whose", "status", "seen_by", "first_seen", "last_seen", "last_penetration_test"]);
     expect(planImport(list.rows, ctx({ assets: mine })).map((p) => p.outcome)).toEqual(["same", "same", "same"]);
   });
 

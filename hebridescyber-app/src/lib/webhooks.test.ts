@@ -22,6 +22,7 @@ vi.mock("node:dns/promises", () => {
 });
 
 import { dispatchScanCompletedWebhooks, verifySignatureHeader } from "./webhooks";
+import { memoryDb } from "./threatWatch/testDb";
 
 function report(): ScanReport {
   return {
@@ -155,5 +156,71 @@ describe("dispatchScanCompletedWebhooks", () => {
     const { supabase } = makeSupabase([{ id: "wh-1", url: "http://127.0.0.1/hook", secret: "whsec_x", failure_count: 0 }]);
 
     await expect(dispatchScanCompletedWebhooks(supabase, "owner-1", report())).resolves.toBeUndefined();
+  });
+});
+
+describe("a scan.completed the endpoint didn't accept", () => {
+  const hook = { id: "wh-1", owner: "owner-1", url: "https://example.com/hook", secret: "whsec_x", failure_count: 0, disabled_at: null, events: ["scan.completed"] };
+
+  async function dispatch(db: ReturnType<typeof memoryDb>, answer: () => Promise<unknown>) {
+    resolve4Mock.mockResolvedValue(["93.184.216.34"]);
+    resolve6Mock.mockRejectedValue(new Error("ENODATA"));
+    const fetchMock = vi.fn(answer);
+    global.fetch = fetchMock as unknown as typeof fetch;
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const done = dispatchScanCompletedWebhooks(db.client, "owner-1", report());
+      await vi.runAllTimersAsync();
+      await done;
+    } finally {
+      vi.useRealTimers();
+    }
+    return fetchMock;
+  }
+
+  it("is kept in the queue after the quick retry, with the ids it was sent with", async () => {
+    const db = memoryDb({ webhooks: [hook] });
+    const before = Date.now();
+    const fetchMock = await dispatch(db, async () => ({ ok: false, status: 503 }));
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const headers = (fetchMock.mock.calls[0] as unknown as [string, { headers: Record<string, string> }])[1].headers;
+    const rows = db.rows("webhook_deliveries");
+    expect(rows).toEqual([
+      expect.objectContaining({
+        id: headers["hc-delivery-id"],
+        event_id: headers["hc-event-id"],
+        owner: "owner-1",
+        webhook_id: "wh-1",
+        event_type: "scan.completed",
+        status: "pending",
+        attempt: 1,
+        response_code: 503,
+        error: "HTTP 503",
+      }),
+    ]);
+    expect(Date.parse(rows[0].next_attempt_at as string)).toBeGreaterThanOrEqual(before + 60_000);
+  });
+
+  it("keeps which scan it was, not the report, which can be too big for a queued row", async () => {
+    const db = memoryDb({ webhooks: [hook] });
+    await dispatch(db, async () => ({ ok: false, status: 500 }));
+    expect(db.rows("webhook_deliveries")[0].payload).toEqual({ event: "scan.completed", data: { scan_id: "scan-1" } });
+  });
+
+  it("is not kept when the retry gets through", async () => {
+    const db = memoryDb({ webhooks: [hook] });
+    let n = 0;
+    await dispatch(db, async () => (n++ === 0 ? { ok: false, status: 502 } : { ok: true, status: 200 }));
+    expect(db.rows("webhook_deliveries")).toEqual([]);
+  });
+
+  it("still counts the failure when it can't be kept, and never throws", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const db = memoryDb({ webhooks: [hook] });
+    db.fail({ table: "webhook_deliveries", op: "upsert", message: "down" });
+    await dispatch(db, async () => ({ ok: false, status: 500 }));
+    expect(db.rows("webhooks")[0].failure_count).toBe(1);
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining("could not keep"));
   });
 });

@@ -12,6 +12,7 @@
 // Pure throughout (model: scanCadence.ts's isScanDue, assessCeReadiness) — fed
 // the scan report and the saved answers, returns the combined report. No I/O,
 // so every branch is unit-testable without Supabase.
+import { cloudGap, type CloudService } from "./ceCloudServices";
 import { deviceConflict, type DeviceCeEvidence } from "./deviceAgent/ceEvidence";
 import type { CeControl, CeControlAssessment, CeReadinessReport } from "./cyberEssentialsReadiness";
 
@@ -35,6 +36,11 @@ export type CeQuestion = {
   prompt: string;
   /** Short hint on what "yes" means, shown under the question. */
   help: string;
+  /**
+   * Fails the whole assessment by itself, whatever else is in place (question set
+   * of April 2026). "Partly" isn't enough: these must hold in every case.
+   */
+  failsAlone?: true;
 };
 
 /** One saved answer, as stored in ce_self_assessment and sent by the API. */
@@ -100,8 +106,16 @@ export const CE_QUESTIONS: readonly CeQuestion[] = [
   {
     key: "user-access.mfa",
     control: "User access control",
-    prompt: "Is multi-factor authentication enabled on all cloud services and, where available, for administrative access?",
-    help: "CE requires MFA on cloud services; it is the single strongest defence against stolen passwords.",
+    failsAlone: true,
+    prompt: "Is multi-factor authentication (MFA) on for everyone who uses your cloud services, on every service that offers it?",
+    help: "Every cloud service that holds or handles your data counts, and none can be left out of scope. It must be on even where it costs extra.",
+  },
+  {
+    key: "user-access.mfa-admins",
+    control: "User access control",
+    failsAlone: true,
+    prompt: "Is MFA on for every administrator of your cloud services, on every service that offers it?",
+    help: "An administrator's account can change or remove everyone else's, so it is asked about separately.",
   },
   {
     key: "malware.protection",
@@ -124,8 +138,16 @@ export const CE_QUESTIONS: readonly CeQuestion[] = [
   {
     key: "updates.patch-window",
     control: "Security update management",
-    prompt: "Are security updates applied within 14 days of release for any update marked critical or high-risk, with automatic updates enabled where possible?",
-    help: "CE requires high-risk patches within 14 days — the window attackers race to exploit.",
+    failsAlone: true,
+    prompt: "Are critical and high-risk security updates for operating systems, and for router and firewall firmware, always installed within 14 days of release?",
+    help: "It has to be every time, on everything in scope. Turn on automatic updates wherever you can. Updates with no stated severity count too.",
+  },
+  {
+    key: "updates.patch-window-apps",
+    control: "Security update management",
+    failsAlone: true,
+    prompt: "Are critical and high-risk security updates for applications, and their extensions, always installed within 14 days of release?",
+    help: "Browsers, office software, browser extensions and plug-ins are all included. Turn on automatic updates wherever you can.",
   },
 ];
 
@@ -136,6 +158,8 @@ export type CeQuestionResult = CeQuestion & {
   note: string | null;
   /** What a device reports that a "Yes" or "Not applicable" here can't stand beside. */
   conflict: string | null;
+  /** What the list of cloud services shows to be off. It decides the question. */
+  cloudGap: string | null;
   status: CeAnswerStatus;
 };
 
@@ -160,6 +184,8 @@ export type CombinedCeReport = {
   total_questions: number;
   controls: CombinedControl[];
   recommendation: string;
+  /** The questions that, as things stand, would fail the whole assessment by themselves. */
+  automaticFails: string[];
 };
 
 function answerStatus(answer: CeAnswerValue | null): CeAnswerStatus {
@@ -193,8 +219,12 @@ function worse(a: CombinedControl["status"], b: CombinedControl["status"]): Comb
  *
  * A device's report never answers a question. One that contradicts a "Yes" or
  * "Not applicable" makes that answer partial until it's fixed or changed.
+ *
+ * The list of cloud services is the customer's own word about each one, so what
+ * it shows to be off is a gap whatever the matching answer says. `names: false`
+ * keeps the services' names out of a report that leaves the account.
  */
-export function combineReadiness(scanReport: CeReadinessReport | null, answers: CeAnswer[], devices: DeviceCeEvidence | null = null): CombinedCeReport {
+export function combineReadiness(scanReport: CeReadinessReport | null, answers: CeAnswer[], devices: DeviceCeEvidence | null = null, cloud: readonly CloudService[] | null = null, { names = true }: { names?: boolean } = {}): CombinedCeReport {
   const byKey = new Map<string, CeAnswer>();
   for (const a of answers) {
     // Ignore answers whose key isn't in the catalogue (a renamed/removed question).
@@ -210,7 +240,9 @@ export function combineReadiness(scanReport: CeReadinessReport | null, answers: 
       const answer = saved?.answer ?? null;
       const said = answerStatus(answer);
       const conflict = said === "satisfied" ? deviceConflict(devices, q.key) : null;
-      return { ...q, answer, note: saved?.note ?? null, conflict, status: conflict ? "partial" : said };
+      const off = cloudGap(cloud, q.key, { names });
+      const status = off || (q.failsAlone && said === "partial") ? "gap" : conflict ? "partial" : said;
+      return { ...q, answer, note: saved?.note ?? null, conflict, cloudGap: off, status };
     });
 
     // Questionnaire status for this control.
@@ -230,7 +262,9 @@ export function combineReadiness(scanReport: CeReadinessReport | null, answers: 
     const gaps: string[] = [];
     for (const g of scan?.gaps ?? []) gaps.push(`Scan: ${g}`);
     for (const q of questions) {
-      if (q.status === "gap") gaps.push(`You answered "No": ${q.prompt}`);
+      if (q.cloudGap) gaps.push(`${q.cloudGap}: ${q.prompt}`);
+      else if (q.status === "gap" && q.answer === "partial") gaps.push(`Only partly in place: ${q.prompt}`);
+      else if (q.status === "gap") gaps.push(`You answered "No": ${q.prompt}`);
       else if (q.conflict) gaps.push(`You answered "${q.answer === "na" ? "Not applicable" : "Yes"}", but ${q.conflict}: ${q.prompt}`);
       else if (q.status === "partial") gaps.push(`Partially in place: ${q.prompt}`);
       else if (q.status === "unanswered") gaps.push(`Not yet answered: ${q.prompt}`);
@@ -247,8 +281,13 @@ export function combineReadiness(scanReport: CeReadinessReport | null, answers: 
   const overall_status: CombinedCeReport["overall_status"] =
     failCount > 0 ? "not-ready" : passCount === controls.length ? "ready" : "partial";
 
+  const automaticFails = controls.flatMap((c) => c.questions).filter((q) => q.failsAlone && q.status === "gap").map((q) => q.prompt);
+
   let recommendation: string;
-  if (overall_status === "ready") {
+  if (automaticFails.length) {
+    const more = failCount > 1 ? " Then resolve the other gaps below." : "";
+    recommendation = `${automaticFails.length} answer${automaticFails.length === 1 ? "" : "s"} would fail the whole assessment by ${automaticFails.length === 1 ? "itself" : "themselves"}, whatever else is in place. Put ${automaticFails.length === 1 ? "that" : "those"} right first.${more}`;
+  } else if (overall_status === "ready") {
     recommendation =
       "Both your scan evidence and your self-assessment answers indicate readiness for Cyber Essentials. Confirm the answers reflect every in-scope device, then submit the formal self-assessment to your certification body.";
   } else if (overall_status === "not-ready") {
@@ -259,5 +298,5 @@ export function combineReadiness(scanReport: CeReadinessReport | null, answers: 
     recommendation = `${CE_CONTROLS.length - passCount} control${CE_CONTROLS.length - passCount === 1 ? " needs" : "s need"} attention before you apply. Close the gaps below, then re-scan and re-check.`;
   }
 
-  return { overall_status, score, answered, total_questions: CE_QUESTIONS.length, controls, recommendation };
+  return { overall_status, score, answered, total_questions: CE_QUESTIONS.length, controls, recommendation, automaticFails };
 }
