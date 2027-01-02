@@ -89,6 +89,7 @@ const UNIQUE: Record<string, string[][]> = {
   siem_integrations: [["owner", "name"]],
   oncall_waiting: [["integration_id", "dedup_key"]],
   chat_waiting: [["owner", "channel", "topic"]],
+  email_waiting: [["owner", "person", "topic"]],
   api_idempotency_keys: [["owner", "route", "key_hash"]],
 };
 

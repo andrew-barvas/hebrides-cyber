@@ -29,6 +29,7 @@ import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
 import { WAITING_DAYS, deleteOldWaiting } from "../lib/siemWaiting";
 import { deleteExpiredPages } from "../lib/oncallWaiting";
 import { deleteExpiredChatAlerts } from "../lib/chatWaiting";
+import { deleteExpiredEmails } from "../lib/emailWaiting";
 import { isMissingSchemaError } from "../lib/dbErrors";
 import { applyEngagementRetention } from "../lib/engagementHandling";
 import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetention";
@@ -216,6 +217,15 @@ async function main() {
     hadError = true;
   } else {
     console.log(`[retention] deleted ${chat.deleted} expired chat_waiting row(s).`);
+  }
+
+  // Emails our provider never accepted (migration 217).
+  const mail = await deleteExpiredEmails(supabaseAdmin);
+  if (mail.error) {
+    console.error("[retention] email_waiting cleanup failed:", mail.error);
+    hadError = true;
+  } else {
+    console.log(`[retention] deleted ${mail.deleted} expired email_waiting row(s).`);
   }
 
   // The notices list in the app (migration 188).

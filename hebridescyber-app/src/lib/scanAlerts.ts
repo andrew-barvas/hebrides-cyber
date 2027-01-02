@@ -14,7 +14,8 @@
 // function to import and the exact call-site snippet to wire in.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readForSure } from "./saveForSure";
-import { sendEmail, escapeHtml } from "./email";
+import { escapeHtml } from "./email";
+import { sendEmailOrKeep } from "./emailWaiting";
 import type { ScanReport } from "./scanReport";
 import { forPublicLog } from "./publicLog";
 import { recordNotice } from "./notices";
@@ -87,7 +88,7 @@ export async function sendCriticalAlertEmail(
     });
 
     await recordNotice(supabaseAdmin, { owner: ownerId, kind: "urgent-finding", title: subject, path: `/dashboard/scans/${report.scan_id}` });
-    const result = await sendEmail({ to: toEmail, subject, html });
+    const result = await sendEmailOrKeep(supabaseAdmin, { owner: ownerId, person: ownerId, email: toEmail }, { subject, html });
     if (!result.ok) {
       console.error(`[scanAlerts] critical alert email failed for scan ${report.scan_id}:`, forPublicLog(result.error));
     }

@@ -32,6 +32,10 @@ vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: { from: (t: string) => bu
 vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: rateMock, getClientIp: () => "203.0.113.9" }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: auditMock }));
 vi.mock("@/lib/email", async (orig) => ({ ...(await orig<typeof import("@/lib/email")>()), sendEmail: sendEmailMock }));
+const { keepMock } = vi.hoisted(() => ({ keepMock: vi.fn() }));
+vi.mock("@/lib/emailWaiting", () => ({
+  sendEmailOrKeep: (_db: unknown, to: { email: string }, mail: object) => (keepMock(to), sendEmailMock({ to: to.email, ...mail })),
+}));
 
 import viewHandler from "@/pages/api/plans/[token]";
 import doneHandler from "@/pages/api/plans/[token]/done";
@@ -60,6 +64,7 @@ describe("shared fix plan link", () => {
     rateMock.mockReset().mockResolvedValue({ allowed: true });
     auditMock.mockReset();
     sendEmailMock.mockReset().mockResolvedValue({ ok: true });
+    keepMock.mockReset();
     updates.length = 0;
     eqCalls.length = 0;
     readError.current = null;
@@ -109,6 +114,7 @@ describe("shared fix plan link", () => {
     expect(auditMock.mock.calls[0][1]).toMatchObject({ actorId: null, ownerId: "o1", action: "fix_plan.item_marked_done" });
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     expect(sendEmailMock.mock.calls[0][0].to).toBe("owner@example.com");
+    expect(keepMock).toHaveBeenCalledExactlyOnceWith({ owner: "o1", person: "o1", email: "owner@example.com" });
     expect(sendEmailMock.mock.calls[0][0].html).toContain("Added it in Cloudflare");
   });
 

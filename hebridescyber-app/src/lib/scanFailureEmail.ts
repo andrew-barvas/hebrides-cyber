@@ -11,7 +11,8 @@
 // dashboard still shows the failure, and the site's next failure is emailed. Never throws, and logs no address, site or error text
 // (the Actions logs are public).
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { escapeHtml, sendEmail } from "./email";
+import { escapeHtml } from "./email";
+import { sendEmailOrKeep } from "./emailWaiting";
 import { queueScanFailed } from "./scanEvents";
 import { MAX_AUTO_RETRIES, customerFailureText } from "./scanFailure";
 import { recordNotice } from "./notices";
@@ -49,7 +50,7 @@ export async function notifyScanFailed(supabase: SupabaseClient, jobId: string, 
 
     const message = buildScanFailedEmail(job, siteUrl);
     await recordNotice(supabase, { owner: job.owner, kind: "scan-failed", title: message.subject, path: job.scan_id ? `/dashboard/scans/${job.scan_id}` : "/dashboard/scans" });
-    const result = await sendEmail({ to, ...message });
+    const result = await sendEmailOrKeep(supabase, { owner: job.owner, person: job.owner, email: to }, message);
     if (result.ok) await supabase.from("scan_jobs").update({ failure_emailed_at: new Date().toISOString() }).eq("id", job.id);
     else console.error(`[scanFailureEmail] job ${job.id}: the email was not accepted`);
     return result.ok;
