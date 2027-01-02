@@ -1,6 +1,13 @@
 {
   "version": 1,
   "modules": {
+    "ai-tools": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1
+    },
     "business-logic": {
       "tp": 4,
       "fp": 0,

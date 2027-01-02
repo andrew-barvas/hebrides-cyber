@@ -8,6 +8,7 @@ import { checkDirectoryListing } from "@/lib/scanners/directoryListing";
 import { checkFingerprint, getCmsType } from "@/lib/scanners/fingerprint";
 import { checkWebApp } from "@/lib/scanners/webapp";
 import { checkBusinessLogic } from "@/lib/scanners/businessLogic";
+import { checkAiTools } from "@/lib/scanners/aiTools";
 import { checkGraphql } from "@/lib/scanners/graphql";
 import { checkCrawl } from "@/lib/scanners/crawler";
 import { checkJsSecrets } from "@/lib/scanners/jsSecrets";
@@ -30,6 +31,7 @@ export const BENCH_MODULES = [
   "webapp",
   "business-logic",
   "graphql",
+  "ai-tools",
   "crawl",
   "malware",
   "js-secrets",
@@ -41,7 +43,7 @@ const NOT_RUN = { status: "error", note: "not run by the benchmark" };
 
 /** Returns the checkIds the scanner reports for `targetUrl`. */
 export async function scanTarget(targetUrl: string): Promise<string[]> {
-  const [tls, headers, exposure, directoryListing, fingerprint, businessLogic, graphql, crawl, jsSecrets] = await Promise.all([
+  const [tls, headers, exposure, directoryListing, fingerprint, businessLogic, graphql, crawl, jsSecrets, aiTools] = await Promise.all([
     checkTls(targetUrl),
     checkHeaders(targetUrl),
     checkExposure(targetUrl),
@@ -54,6 +56,7 @@ export async function scanTarget(targetUrl: string): Promise<string[]> {
     // (malware.*) in summariseResults, so injected-content detection is scored.
     checkCrawl(targetUrl),
     checkJsSecrets(targetUrl),
+    checkAiTools(targetUrl, { siteOnly: true }),
   ]);
   const cmsType = getCmsType(fingerprint.status === "checked" ? fingerprint.technologies : []);
   const webapp = await checkWebApp(targetUrl, {
@@ -90,6 +93,7 @@ export async function scanTarget(targetUrl: string): Promise<string[]> {
     graphql,
     crawl,
     jsSecrets,
+    aiTools,
   } as unknown as ScanResults;
 
   const { findings } = summariseResults(results);

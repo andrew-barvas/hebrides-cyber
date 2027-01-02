@@ -78,6 +78,9 @@ const EXPOSED_SERVICE_CHECKS = new Set([
   "network-exposure.open-port",
   "network-exposure.service-cve",
   "ports.risky-port",
+  "ai-tools.no-sign-in",
+  "ai-tools.unclaimed",
+  "ai-tools.known-flaw",
   "nmap.dangerous-port",
   "recon.shodan-cves",
 ]);
@@ -137,8 +140,10 @@ export type PrioritisedFinding = FindingRow & { priority: Priority };
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 function portOf(checkId: string): string | null {
-  const key = checkId.split(":")[1];
-  return key && /^\d+$/.test(key) ? key : null;
+  // "ports.risky-port:22", "network-exposure.service-cve:22:<id>", "ai-tools.no-sign-in:ollama:11434"
+  const [base, key, second] = checkId.split(":");
+  const port = base.startsWith("ai-tools.") ? second : key;
+  return port && /^\d+$/.test(port) ? port : null;
 }
 
 // ---- Factor builders, shared with threatWatch/priority.ts so a scan finding

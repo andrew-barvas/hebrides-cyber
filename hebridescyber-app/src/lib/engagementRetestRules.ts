@@ -20,9 +20,9 @@ export function retestPermission(hosts: string[], until: Date): string {
 
 export const retestUntil = (now: Date): Date => new Date(now.getTime() + RETEST_AUTHORITY_DAYS * DAY_MS);
 
-/** A finding is worth testing again unless it was already shown fixed or was never real. */
-export function canRetestItem(item: { outcome: string; retest_status: string }): boolean {
-  return item.outcome !== "false_positive" && item.retest_status !== "fixed";
+/** A finding is worth testing again unless it was already shown fixed, and hasn't come back, or was never real. */
+export function canRetestItem(item: { outcome: string; retest_status: string }, returned = false): boolean {
+  return item.outcome !== "false_positive" && (item.retest_status !== "fixed" || returned);
 }
 
 export type RetestTerms = { included: number; left: number; askBefore: string | null; problem: string | null };

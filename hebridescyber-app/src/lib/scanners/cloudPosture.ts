@@ -584,13 +584,15 @@ export async function runCloudPostureChecks(
   ownerId: string
 ): Promise<CloudCheckResult> {
   try {
-    const { data: creds, error } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from("cloud_credentials")
       .select("provider, credentials_encrypted")
       .eq("owner", ownerId);
     if (error) return { status: "error", note: "The stored cloud credentials couldn't be read.", findings: [] };
 
-    if (!creds || creds.length === 0) {
+    // Only Cloudflare's DNS is read (cloudSystems/cloudflare.ts): it has no storage or account settings to check.
+    const creds = (data ?? []).filter((c) => c.provider !== "cloudflare");
+    if (creds.length === 0) {
       return { status: "not_configured", note: "No cloud credentials stored" };
     }
 

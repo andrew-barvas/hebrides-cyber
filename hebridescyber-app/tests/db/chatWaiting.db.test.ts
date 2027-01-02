@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Migration 217: alerts waiting for a Slack or Teams channel are the server's
+// Migration 220: alerts waiting for a Slack or Teams channel are the server's
 // alone, one for each topic, and go with the account.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, asActor, createTestDb, readMigration, type TestDb } from "./harness";
@@ -14,7 +14,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("chat alerts waiting to be sent (real Postgre
   const texts = async () => (await q("select message->>'text' as t from chat_waiting order by channel, topic")).rows.map((r) => r.t);
   beforeAll(async () => {
     db = await createTestDb();
-    await q(readMigration("217_chat_waiting.sql")); // again: it must be safe to re-run
+    await q(readMigration("220_chat_waiting.sql")); // again: it must be safe to re-run
     await q("insert into auth.users (id, email) values ($1, 'o@chat.test')", [OWNER]);
   });
   afterAll(async () => {

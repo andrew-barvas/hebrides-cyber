@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { listAwsSystems } from "./aws";
 import { listAzureSystems } from "./azure";
+import { listCloudflareSystems } from "./cloudflare";
 
 type Answer = { status?: number; body: unknown };
 type Seen = { url: string; headers: Record<string, string>; body: string };
@@ -236,5 +237,65 @@ describe("AWS", () => {
     const assume = new URL(seen[0].url);
     expect([assume.searchParams.get("Action"), assume.searchParams.get("ExternalId")]).toEqual(["AssumeRole", "hc-1"]);
     expect(seen.slice(1).every((s) => s.headers["x-amz-security-token"] === "sess")).toBe(true);
+  });
+});
+
+describe("Cloudflare", () => {
+  const page = (result: unknown[], total_pages = 1): Answer => ({ body: { success: true, result, result_info: { total_pages } } });
+  const ZONE = { id: "z1", name: "example.com", status: "active" };
+  const dns = (records: unknown[], zones: unknown[] = [ZONE]) => web((u) => (u.pathname.endsWith("/zones") ? page(zones) : page(records)));
+  const list = (w: ReturnType<typeof web>) => listCloudflareSystems({ apiToken: "tok" }, { fetchImpl: w.fetchImpl });
+
+  it("lists the names that lead somewhere, and what they point to", async () => {
+    const w = dns([
+      { type: "A", name: "WWW.example.com", content: "203.0.113.9", proxied: true },
+      { type: "A", name: "vpn.example.com", content: "20.1.2.3", proxied: false },
+      { type: "AAAA", name: "six.example.com", content: "2606:4700::1", proxied: false },
+      { type: "CNAME", name: "shop.example.com", content: "shops.myshopify.com", proxied: false },
+      { type: "A", name: "printer.example.com", content: "192.168.1.20", proxied: false },
+      { type: "A", name: "*.example.com", content: "20.1.2.3", proxied: false },
+      { type: "CNAME", name: "s1._domainkey.example.com", content: "dkim.mail.test", proxied: false },
+      { type: "TXT", name: "example.com", content: "v=spf1 -all" },
+      { type: "MX", name: "example.com", content: "mx.mail.test" },
+    ]);
+    const got = await list(w);
+    expect(got).toMatchObject({ signedIn: true, unread: [] });
+    expect(got.systems.map((s) => `${s.service} ${s.host} ${s.name}`).sort()).toEqual([
+      "cloudflare-dns shop.example.com points to shops.myshopify.com",
+      "cloudflare-dns six.example.com points to 2606:4700::1",
+      "cloudflare-dns vpn.example.com points to 20.1.2.3",
+      "cloudflare-dns www.example.com points to 203.0.113.9, through Cloudflare",
+    ]);
+    expect(w.seen.every((s) => s.url.startsWith("https://api.cloudflare.com/") && s.headers.Authorization === "Bearer tok" && s.body === "")).toBe(true);
+  });
+
+  it("reads every page, and only the zones in use", async () => {
+    const w = web((u) => {
+      if (u.pathname.endsWith("/zones")) return page([ZONE, { id: "old", status: "moved" }]);
+      if (u.pathname.includes("/old/")) throw new Error("asked about a zone that isn't in use");
+      const n = u.searchParams.get("page");
+      return page([{ type: "A", name: `p${n}.example.com`, content: "20.1.2.3" }], 3);
+    });
+    expect((await list(w)).systems.map((s) => s.host)).toEqual(["p1.example.com", "p2.example.com", "p3.example.com"]);
+  });
+
+  it.each([400, 401, 403])("a token turned away (%i) is refused, not an empty account", async (status) => {
+    expect((await list(web(() => ({ status, body: {} })))).signedIn).toBe(false);
+  });
+
+  it("a token that can see no zone is refused, so it never clears the list", async () => {
+    expect((await list(dns([], []))).signedIn).toBe(false);
+  });
+
+  it("names the DNS as not read when one zone fails, and keeps the others", async () => {
+    const w = web((u) => (u.pathname.endsWith("/zones") ? page([ZONE, { id: "z2", status: "active" }]) : u.pathname.includes("/z2/") ? { status: 403, body: {} } : page([{ type: "A", name: "a.example.com", content: "20.1.2.3" }])));
+    const got = await list(w);
+    expect(got.unread).toEqual(["cloudflare-dns"]);
+    expect(got.systems.map((s) => s.host)).toEqual(["a.example.com"]);
+  });
+
+  it("fails when Cloudflare is down, or doesn't say how much there is", async () => {
+    await expect(list(web(() => ({ status: 500, body: {} })))).rejects.toThrow("500");
+    await expect(list(web(() => ({ body: { success: true, result: [ZONE] } })))).rejects.toThrow("how many pages");
   });
 });
