@@ -1,6 +1,7 @@
 import { supabase } from "./supabaseClient";
 import { safeNextPath } from "./safeRedirect";
 import { signInEnded } from "./signInAge";
+import { forgetLastUse, signInLeftIdle } from "./idleSignOut";
 import type { Session, User } from "@supabase/supabase-js";
 
 // Thin helpers around Supabase Auth, used by the dashboard pages.
@@ -105,6 +106,7 @@ export async function signInWithGoogle(next?: string) {
 }
 
 export async function signOut() {
+  forgetLastUse();
   return supabase.auth.signOut();
 }
 
@@ -115,6 +117,25 @@ export async function signOut() {
  */
 export async function endOldSignIn(): Promise<boolean> {
   return withAuthTimeout(supabase.auth.getSession().then(({ data }) => endIfOld(data?.session)), "endOldSignIn", false);
+}
+
+/** Ends this device's sign-in, and no other. The browser forgets it even with no connection. */
+export async function signOutHere(): Promise<void> {
+  await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+  forgetLastUse();
+}
+
+/** Ends this device's sign-in when nobody has used it for the time they chose (idleSignOut.ts). True when it had. Ask before the page counts as a use. */
+export async function endIdleSignIn(): Promise<boolean> {
+  return withAuthTimeout(
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!data?.session || !signInLeftIdle(data.session.access_token)) return false;
+      await signOutHere();
+      return true;
+    }),
+    "endIdleSignIn",
+    false
+  );
 }
 
 async function endIfOld(session: Session | null | undefined): Promise<boolean> {
