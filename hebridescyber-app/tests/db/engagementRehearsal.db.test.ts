@@ -310,6 +310,11 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       expect((await publish(409)).error).toMatch(/why it matters is empty/);
       await saveItem("Every customer's name and address is exposed.");
       expect((await call<{ check: { must_fix: unknown[] } }>(ANALYST, "GET", "admin/engagement-reports/index", { query: { engagementId: id } })).check.must_fix).toEqual([]);
+      // Nor while something we added to their systems is still there.
+      const leftovers = (body: object, status = 200) => call<{ id: string }>(ANALYST, "POST", "admin/engagement-leftovers", { body: { engagementId: id, ...body }, expect: status });
+      const { id: leftId } = await leftovers({ action: "add", host: HOST, kind: "account", what: "the account test-1" }, 201);
+      expect((await publish(409)).error).toMatch(/test-1/);
+      await leftovers({ action: "removed", id: leftId });
       await publish(200);
 
       const read = await call<{ report: { updated_at: string; scanner_results: unknown }; items: Array<{ title: string; evidence: string }> }>(CUSTOMER, "GET", "engagements/[id]/report", { query: query() });

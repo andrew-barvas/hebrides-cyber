@@ -337,6 +337,14 @@ describe("loadEngagementReportForPdf", () => {
     expect(renderEngagementReportHtml(input())).not.toContain("scanner result");
   });
 
+  it("lists what we added to their systems, as saved when it was published", async () => {
+    const db = seeded();
+    db.tables.engagement_reports[0].left_behind = [{ host: "a.example", kind: "file", what: "<b>test.txt", status: "removed", status_at: "2027-01-03T10:00:00Z" }];
+    const { leftBehind } = (await load(db))!;
+    expect(renderEngagementReportHtml(input({ leftBehind }))).toContain("Uploaded file on a.example: &lt;b&gt;test.txt. We removed it on 3 Jan 2027.");
+    expect(renderEngagementReportHtml(input())).not.toContain("Added to your systems");
+  });
+
   it("gives the agreed speed limit, and names what was left out to keep to it as not run", async () => {
     const db = seeded();
     Object.assign(db.tables.engagements[0], { max_requests_per_second: 5, speed_checks_not_run: ["nmap", "sqlmap", "zap"] });

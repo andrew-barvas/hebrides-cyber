@@ -15,6 +15,7 @@ import { scoreCvss } from "./cvss";
 import { checklistProblem } from "./engagementChecklist";
 import { loadChecklist, type StoredTest } from "./engagementChecklistStore";
 import { coverageProblem, type CoverageEntry } from "./engagementCoverage";
+import { loadLeftovers, type Leftover } from "./engagementLeftovers";
 import { MAX_IMPORTED, canRecordProgress, countEntries, loadCoverage, loadLiveFindings, type LiveFinding, type Loaded } from "./engagementProgress";
 import { REPORT_ANCHORS, publishProblem } from "./engagementReportRules";
 import { MAX_REPORT_ITEMS, NO_WINDOW_ERROR, loadEngagementFindings } from "./engagementReports";
@@ -45,7 +46,8 @@ export type CheckRule =
   | "count"
   | "starting_summary"
   | "limits"
-  | "empty_log";
+  | "empty_log"
+  | "left_behind";
 
 /** `to` is the id of the element on the engagement's admin page that needs changing. */
 export type Problem = { rule: CheckRule; text: string; to: string; key: string };
@@ -85,6 +87,8 @@ export type CheckInput = {
   /** The tests recorded under those areas (engagementChecklist.ts). */
   checklist: StoredTest[];
   logEntries: number;
+  /** What we added to the customer's systems (engagementLeftovers.ts). */
+  leftovers: Leftover[];
   /** Everything the window's scans reported on the agreed systems, brought in or not. */
   scanned: Array<{ host: string; check_id: string; severity: string; title: string }>;
   /** Every system the engagement has listed, removed ones included. */
@@ -292,6 +296,13 @@ export function checkReport(input: CheckInput): ReportCheck {
   // A stopped engagement may have ended before anything ran.
   if (input.logEntries === 0) add(state === "reported", "empty_log", REPORT_ANCHORS.log, "The test log is empty, so the customer has nothing to check against their own records.");
 
+  // In any state: saying what became of one is never closed.
+  const there = input.leftovers.filter((l) => l.status === "there");
+  if (there.length > 0) {
+    const shown = there.slice(0, 3).map((l) => `"${l.what}" on ${l.host}`).join(", ");
+    add(true, "left_behind", REPORT_ANCHORS.leftovers, `${count(there.length, "thing we added is", "things we added are")} still on the customer's systems: ${shown}${there.length > 3 ? ` and ${there.length - 3} more` : ""}. Remove each one, or ask the customer to.`);
+  }
+
   if (summary.trim()) {
     for (const words of wrongNumbers(summary, included)) add(false, "count", summaryBox, `The summary says "${words}", which doesn't match the ${count(included.length, "finding")} in the report.`, words);
     if (STARTING_SUMMARY.test(summary)) add(false, "starting_summary", summaryBox, "The summary is still the sentence it started with. Say what matters most and what to do first.");
@@ -317,7 +328,7 @@ const ITEM_COLUMNS = "id, host, check_id, severity, title, included, outcome, ev
 
 /** Everything the check reads. Any failed read fails the whole. */
 export async function loadCheckInput(admin: SupabaseClient, report: { id: string; summary: string; created_at?: string | null }, engagement: Pick<EngagementRow, "id" | "owner" | "state" | "window_start" | "window_end">): Promise<Loaded<CheckInput>> {
-  const [items, findings, coverage, checklist, log, scope, handling, shots, scanned] = await Promise.all([
+  const [items, findings, coverage, checklist, log, scope, handling, shots, scanned, leftovers] = await Promise.all([
     admin.from("engagement_report_items").select(ITEM_COLUMNS).eq("report_id", report.id).order("priority", { ascending: true }),
     loadLiveFindings(admin, engagement.id, "analyst"),
     loadCoverage(admin, engagement.id),
@@ -327,11 +338,12 @@ export async function loadCheckInput(admin: SupabaseClient, report: { id: string
     admin.from("engagements").select("evidence_deleted_at").eq("id", engagement.id).maybeSingle(),
     reportScreenshots(admin, engagement.id),
     loadEngagementFindings(admin, engagement),
+    loadLeftovers(admin, engagement.id),
   ]);
   if (!scanned.ok && scanned.error !== NO_WINDOW_ERROR) return { ok: false, error: { message: scanned.error } };
-  for (const read of [findings, coverage, checklist, log, shots]) if (!read.ok) return read;
+  for (const read of [findings, coverage, checklist, log, shots, leftovers]) if (!read.ok) return read;
   for (const read of [items, scope, handling]) if (read.error) return { ok: false, error: read.error };
-  if (!findings.ok || !coverage.ok || !checklist.ok || !log.ok || !shots.ok) return { ok: false, error: { message: "a read failed" } };
+  if (!findings.ok || !coverage.ok || !checklist.ok || !log.ok || !shots.ok || !leftovers.ok) return { ok: false, error: { message: "a read failed" } };
   // No rows at all isn't an empty engagement here: the row is the one being published.
   if (!handling.data) return { ok: false, error: { message: "the engagement could not be read" } };
   return {
@@ -348,6 +360,7 @@ export async function loadCheckInput(admin: SupabaseClient, report: { id: string
       coverage: coverage.data,
       checklist: checklist.data,
       logEntries: log.data,
+      leftovers: leftovers.data,
       scanned: scanned.ok ? scanned.findings.map((f) => ({ host: f.host, check_id: f.checkId, severity: f.severity, title: f.title })) : [],
       scope: (scope.data ?? []) as CheckInput["scope"],
     },

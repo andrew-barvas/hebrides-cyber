@@ -73,4 +73,7 @@ it("gives what became of the scanner results, and has no such field on a report 
   expect(engagementReportJson(input({ scannerResults: COUNTS })).scanner_results).toEqual(COUNTS);
   expect(engagementReportJson(input())).not.toHaveProperty("scanner_results");
   expect(engagementReportJson(input({ scannerResults: null }))).not.toHaveProperty("scanner_results");
+  const leftBehind = [{ host: "a.example", kind: "account" as const, what: "test-1", status: "asked" as const, status_at: "2027-01-03T10:00:00Z" }];
+  expect(engagementReportJson(input({ leftBehind })).added_during_testing).toEqual([{ host: "a.example", kind: "account", what: "test-1", status: "asked", since: "2027-01-03T10:00:00Z" }]);
+  for (const none of [null, []]) expect(engagementReportJson(input({ leftBehind: none }))).not.toHaveProperty("added_during_testing");
 });

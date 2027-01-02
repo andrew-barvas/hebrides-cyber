@@ -613,6 +613,26 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("engagement_leftovers (217)", () => {
+    it("is service-role-only, needs a way to remove what the customer is asked to, and goes with its engagement", async () => {
+      const ADD = "insert into engagement_leftovers (engagement_id, owner, host, kind, what) values ($1, $2, 'a.example', $3, 'test-1')";
+      await seededEngagement(
+        "ref-left",
+        async (eng) => {
+          await db.pool.query(ADD, [eng, A, "account"]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_leftovers"]);
+          expect(await asActor(db, asA, (c) => attempt(c, ADD, [eng, A, "file"]))).toMatchObject({ ok: false, code: "42501" });
+          expect(await asActor(db, service, (c) => attempt(c, ADD, [eng, A, "virus"]))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, service, (c) => attempt(c, "update engagement_leftovers set status = 'asked'"))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, service, (c) => attempt(c, "update engagement_leftovers set status = 'asked', how_to_remove = 'Delete it'"))).toMatchObject({ ok: true });
+        },
+      );
+      expect(await count(service, "select 1 from engagement_leftovers")).toBe(0);
+    });
+  });
+
   describe("engagement_screenshots (164)", () => {
     it("are service-role-only, and the database refuses an unsealed key or a half-done deletion", async () => {
       const FINDING = "insert into engagement_findings (engagement_id, owner, source, host, check_id, severity, title) values ($1, $2, 'manual', 'a.example', 'manual:shot', 'low', 'T') returning id";

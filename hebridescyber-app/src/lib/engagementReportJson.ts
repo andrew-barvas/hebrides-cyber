@@ -52,6 +52,8 @@ export function engagementReportJson(input: EngagementPdfInput) {
     })),
     // Left out of a report published before these were counted, so its kept copy still matches.
     ...(input.scannerResults ? { scanner_results: input.scannerResults } : {}),
+    // The same.
+    ...(input.leftBehind?.length ? { added_during_testing: input.leftBehind.map((l) => ({ host: l.host, kind: l.kind, what: l.what, status: l.status, since: l.status_at })) } : {}),
     control_references_note: RELATED_CONTROLS_NOTE,
     findings: [...input.items]
       .sort((a, b) => a.priority - b.priority)

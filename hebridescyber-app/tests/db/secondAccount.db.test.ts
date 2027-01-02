@@ -128,6 +128,7 @@ const CASES: Case[] = [
   c("engagements/[id]/messages", "GET", "engagement"),
   c("engagements/[id]/readiness", "GET", "engagement"),
   c("engagements/[id]/risks", "GET", "engagement"),
+  c("engagements/[id]/leftovers", "GET", "engagement"),
   c("engagements/[id]/testers", "GET", "engagement"),
   c("engagements/[id]/report", "GET", "engagement"),
   c("engagements/[id]/calendar", "GET", "engagement"),
@@ -148,6 +149,7 @@ const CASES: Case[] = [
   { ...c("engagements/[id]/windows", "PUT", "booked", () => ({ windows: [{ startsAt: at(1), endsAt: at(1.2) }] })), staff: true },
   c("engagements/[id]/readiness", "POST", "booked", () => ({ item: "backups", status: "ready" })),
   // No such finding: the owner is told so, and the other account that there is no engagement.
+  { ...c("engagements/[id]/leftovers", "POST", "booked", (i) => ({ id: i.booked })), owner: 409 },
   { ...c("engagements/[id]/risks", "POST", "booked", (i) => ({ action: "end", decisionId: i.booked })), owner: 409 },
   // Not running yet, so the owner is refused too, but only after being told it is theirs.
   { ...c("engagements/[id]/take-out", "POST", "booked", () => ({ host: HOST })), owner: 409 },
