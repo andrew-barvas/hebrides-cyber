@@ -12,6 +12,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
 import { assessCeReadiness } from "./cyberEssentialsReadiness";
+import { cloudGap, type CloudService } from "./ceCloudServices";
+import { loadCeProfile } from "./ceProfile";
 import { combineReadiness, type CeAnswer, type CeAnswerValue, type CombinedCeReport } from "./ceSelfAssessment";
 import { deviceConflict, deviceLines, deviceSupport, loadCeDevices, type DeviceCeEvidence } from "./deviceAgent/ceEvidence";
 import { buildHostSignals, loadTargetContexts, rankFindings, type PrioritisedFinding } from "./estatePriority";
@@ -41,6 +43,8 @@ export type EvidenceInputs = {
   threats?: ThreatFixInput | null;
   /** What the device agent reports (src/lib/deviceAgent/ceEvidence.ts), when there is a device. */
   devices?: DeviceCeEvidence | null;
+  /** The cloud services the customer listed, with whether MFA is on (src/lib/ceCloudServices.ts). */
+  cloud?: CloudService[] | null;
 };
 
 const has = (rows: FindingRow[], test: (checkId: string) => boolean) => rows.filter((r) => test(r.checkId));
@@ -51,6 +55,23 @@ const DECLARED: Record<CeAnswerValue, string> = { yes: "Yes (self-declared)", no
 function declaredOr(answers: CeAnswer[], key: string, fallback: Omit<InsuranceAnswer, "id" | "question">): Omit<InsuranceAnswer, "id" | "question"> {
   const a = answerOf(answers, key);
   return a ? { source: "declared", answer: DECLARED[a], detail: ["From your Cyber Essentials self-assessment in Hebrides Cyber."] } : fallback;
+}
+
+const WORST_FIRST: CeAnswerValue[] = ["no", "partial", "yes", "na"];
+
+/** The 14-day rule is asked twice, for systems and for applications. The weaker answer counts, and one on its own says which half it is about. */
+function declaredPatching(answers: CeAnswer[], fallback: Omit<InsuranceAnswer, "id" | "question">): Omit<InsuranceAnswer, "id" | "question"> {
+  const systems = answerOf(answers, "updates.patch-window");
+  const apps = answerOf(answers, "updates.patch-window-apps");
+  const weaker = systems && apps ? [systems, apps].sort((a, b) => WORST_FIRST.indexOf(a) - WORST_FIRST.indexOf(b))[0] : (systems ?? apps);
+  if (!weaker) return fallback;
+  const from = "From your Cyber Essentials self-assessment in Hebrides Cyber.";
+  if ((systems && apps) || weaker !== "yes") return { source: "declared", answer: DECLARED[weaker], detail: [from] };
+  return {
+    source: "declared",
+    answer: `Yes, for ${systems ? "operating systems, routers and firewalls" : "applications"} (self-declared)`,
+    detail: [from, `The self-assessment doesn't say whether ${systems ? "applications" : "operating systems, routers and firewalls"} are too.`],
+  };
 }
 
 const NOT_EVIDENCED = (what: string): Omit<InsuranceAnswer, "id" | "question"> => ({
@@ -76,6 +97,7 @@ export function insuranceAnswers(input: EvidenceInputs): InsuranceAnswer[] {
 
   // MFA on email: only evidenced from a connected, checked tenant.
   const mfaGaps = has(rows, (c) => /^m365\.mfaNotEnforced|^m365\.legacyAuthAllowed|^workspace\.(2svNotEnforced|adminsWithout2sv)/.test(c));
+  const mfaOff = cloudGap(input.cloud, "user-access.mfa", { names: false });
   const checkedAt = input.m365Checked ?? input.workspaceChecked;
   add(
     "mfa_email",
@@ -84,7 +106,9 @@ export function insuranceAnswers(input: EvidenceInputs): InsuranceAnswer[] {
       ? { source: "gap", answer: "No: gaps found", detail: titles(mfaGaps) }
       : checkedAt
         ? { source: "evidenced", answer: "Yes", detail: [`Checked in your ${input.m365Checked ? "Microsoft 365" : "Google Workspace"} tenant on ${checkedAt.slice(0, 10)}; no accounts without MFA were found.`] }
-        : declaredOr(answers, "user-access.mfa", NOT_EVIDENCED("MFA on email (connect Microsoft 365 or Google Workspace to have it checked)")),
+        : mfaOff
+          ? { source: "gap", answer: "No: not on every service", detail: [`${mfaOff} (your list of cloud services).`] }
+          : declaredOr(answers, "user-access.mfa", NOT_EVIDENCED("MFA on email (connect Microsoft 365 or Google Workspace to have it checked)")),
   );
 
   const spoofing = has(rows, (c) => /^dns\.(spf-missing|spf-issues|dmarc-missing|dmarc-none|dkim-not-detected)/.test(c));
@@ -132,7 +156,7 @@ export function insuranceAnswers(input: EvidenceInputs): InsuranceAnswer[] {
           ? { source: "gap", answer: "Partly: a major threat isn't confirmed fixed", detail: [...threatGaps, ...lateDevices] }
           : lateDevices.length
           ? { source: "gap", answer: "Partly: some devices are behind", detail: lateDevices }
-          : withDevices(deviceDetail(devices, PATCH_KEYS), declaredOr(answers, "updates.patch-window", scanned ? { source: "evidenced", answer: "Yes, on internet-facing systems", detail: ["No known-vulnerable or unsupported software was found on your scanned sites. Devices without our agent aren't visible to us."] } : NOT_EVIDENCED("Patching"))),
+          : withDevices(deviceDetail(devices, PATCH_KEYS), declaredPatching(answers, scanned ? { source: "evidenced", answer: "Yes, on internet-facing systems", detail: ["No known-vulnerable or unsupported software was found on your scanned sites. Devices without our agent aren't visible to us."] } : NOT_EVIDENCED("Patching"))),
   );
 
   const tls = has(rows, (c) => /^tls\.(no-https|cert-expired|cert-untrusted|self-signed|weak-protocol|weak-cipher)/.test(c));
@@ -173,9 +197,9 @@ function endpointProtection(answers: CeAnswer[], devices: DeviceCeEvidence | nul
 }
 
 /** Pure: Cyber Essentials readiness from open findings plus the customer's answers. */
-export function ceReadinessFromRows(rows: FindingRow[], answers: CeAnswer[], threatWatch: ThreatFixInput | null = null, devices: DeviceCeEvidence | null = null): CombinedCeReport {
+export function ceReadinessFromRows(rows: FindingRow[], answers: CeAnswer[], threatWatch: ThreatFixInput | null = null, devices: DeviceCeEvidence | null = null, cloud: CloudService[] | null = null): CombinedCeReport {
   const findings = rows.map((r) => ({ checkId: r.checkId, severity: r.severity, title: r.title, detail: r.detail ?? "" })) as unknown as Finding[];
-  return combineReadiness(rows.length || answers.length || threatWatch ? assessCeReadiness(findings, { threatWatch }) : null, answers, devices);
+  return combineReadiness(rows.length || answers.length || threatWatch ? assessCeReadiness(findings, { threatWatch }) : null, answers, devices, cloud, { names: false });
 }
 
 export type EvidencePack = {
@@ -261,7 +285,7 @@ export function renderEvidencePackHtml(pack: EvidencePack): string {
 }
 
 export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: string, now: Date = new Date()): Promise<EvidencePack> {
-  const [view, targets, answersRes, user, scans, m365, workspace, awareness, threats, devices] = await Promise.all([
+  const [view, targets, answersRes, user, scans, m365, workspace, awareness, threats, devices, profile] = await Promise.all([
     loadFindingsView(supabaseAdmin, ownerId, now),
     loadTargetContexts(supabaseAdmin, ownerId),
     supabaseAdmin.from("ce_self_assessment").select("question_key, answer, note").eq("owner", ownerId),
@@ -272,6 +296,7 @@ export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: s
     loadAwarenessEvidence(supabaseAdmin, ownerId, now).catch(() => null),
     loadFixReport(supabaseAdmin, ownerId, { now }),
     loadCeDevices(supabaseAdmin, ownerId, now),
+    loadCeProfile(supabaseAdmin, ownerId),
   ]);
   if (!view.ok) throw new Error(view.error);
   // A document that goes to an insurer: a missing answer would read as a gap or as nothing to declare.
@@ -282,6 +307,8 @@ export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: s
   const answers: CeAnswer[] = ((answersRes.data ?? []) as Array<{ question_key: string; answer: CeAnswerValue; note: string | null }>).map((a) => ({ questionKey: a.question_key, answer: a.answer, note: a.note }));
 
   if (!devices.ok && !isMissingSchemaError(devices.error)) throw new Error(`Could not read the devices: ${devices.error.message}`);
+  if (!profile.ok) throw new Error(`Could not read the cloud services: ${profile.error.message}`);
+  const cloud = profile.profile.cloudServices;
   const onDevices = devices.ok ? devices.evidence : null;
   if (!scans.ok) throw new Error(`Could not read the scans: ${scans.error.message}`);
   const sites = [...scans.byHost].map(([host, scan]) => ({ host, lastScanAt: scan.created_at })).sort((a, b) => a.host.localeCompare(b.host));
@@ -294,8 +321,8 @@ export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: s
     company: ((user.data as { company_name?: string | null } | null)?.company_name) ?? null,
     generatedAt: now.toISOString(),
     sites,
-    ce: ceReadinessFromRows(rows, answers, fixes, onDevices),
-    insurance: insuranceAnswers({ rows, scannedSites: sites, m365Checked, workspaceChecked, answers, awareness, threats: fixes, devices: onDevices }),
+    ce: ceReadinessFromRows(rows, answers, fixes, onDevices, cloud),
+    insurance: insuranceAnswers({ rows, scannedSites: sites, m365Checked, workspaceChecked, answers, awareness, threats: fixes, devices: onDevices, cloud }),
     fixFirst: rankFindings(rows, targets.contexts, buildHostSignals(view.data.detailByHost)),
     threats,
     devices: (onDevices?.reporting ?? 0) > 0,

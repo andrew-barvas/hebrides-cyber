@@ -359,6 +359,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "questionnaire.created": show("reports", "Questionnaire uploaded", ["format", "questions"]),
   "questionnaire.deleted": show("reports", "Questionnaire deleted"),
   "ce_assessment.saved": show("reports", "Cyber Essentials answers saved", ["answered"]),
+  "ce_profile.saved": show("reports", "Cyber Essentials cloud services or renewal date saved", ["services", "expires_on"]),
   "security_profile.published": show("reports", "Security profile published", ["host"]),
   "security_profile.removed": show("reports", "Security profile removed", ["host"]),
   "trust_document.uploaded": show("reports", "Document uploaded", ["host", "kind", "visibility"]),
