@@ -219,7 +219,7 @@ async function main() {
     console.log(`[retention] deleted ${chat.deleted} expired chat_waiting row(s).`);
   }
 
-  // Emails our provider never accepted (migration 218).
+  // Emails our provider never accepted (migration 221).
   const mail = await deleteExpiredEmails(supabaseAdmin);
   if (mail.error) {
     console.error("[retention] email_waiting cleanup failed:", mail.error);
