@@ -3,13 +3,14 @@
 import { XMLParser } from "fast-xml-parser";
 import { signAwsGet, type AwsKeys } from "../awsSigV4";
 import { Collector, isRefusal, MAX_PAGES, NOT_SIGNED_IN, requestInit } from "./collect";
+import { dnsSystem } from "./dnsName";
 import type { CloudListing, CloudService, ListOptions } from "./types";
 
 export type AwsCredentials = AwsKeys | { roleArn: string; externalId: string };
 
 type Node = Record<string, unknown>;
 /** Lists in AWS's answers: a list of one would otherwise come back as the one. */
-const REPEATED = new Set(["item", "member", "DBInstance", "DistributionSummary", "CNAME", "Bucket", "Grant"]);
+const REPEATED = new Set(["item", "member", "DBInstance", "DistributionSummary", "CNAME", "Bucket", "Grant", "HostedZone", "ResourceRecordSet", "ResourceRecord"]);
 const parser = new XMLParser({ ignoreAttributes: true, parseTagValue: false, processEntities: true, htmlEntities: false, isArray: (name) => REPEATED.has(name) });
 
 const obj = (v: unknown): Node => (v && typeof v === "object" && !Array.isArray(v) ? (v as Node) : {});
@@ -21,6 +22,9 @@ const REGION = /^[a-z]{2}(-[a-z]+)+-\d{1,2}$/;
 const BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 /** S3's names for everyone, and for anyone with any AWS account. */
 const PUBLIC_GROUP = /\/groups\/global\/(AllUsers|AuthenticatedUsers)$/;
+const ZONE = /^(?:\/hostedzone\/)?([A-Z0-9]{1,32})$/;
+/** Names in Route 53 end in a dot, and write what isn't a letter, number or hyphen as a code: "*" is \052. */
+const plainName = (v: unknown) => (text(v) ?? "").replace(/\\052/g, "*").replace(/\.$/, "");
 const isTrue = (v: unknown) => text(v)?.toLowerCase() === "true";
 const HOME = "us-east-1";
 const AT_ONCE = 10;
@@ -117,6 +121,39 @@ export async function listAwsSystems(credentials: AwsCredentials, { fetchImpl = 
           if (d.Enabled === "true") out.add("aws-cloudfront", text(d.Id) ?? "", [text(d.DomainName), ...(Array.isArray(aliases) ? aliases.map(text) : [])]);
         }
       }) },
+    { service: "aws-route53", run: async () => {
+      const zones: string[] = [];
+      await pages((x) => get(keys, "route53.amazonaws.com", "/2013-04-01/hostedzone", x, HOME, "route53"), "marker", (n) => (isTrue(n.IsTruncated) ? n.NextMarker : null), (n) => {
+        for (const z of list(at(n, "HostedZones", "HostedZone"))) {
+          const id = ZONE.exec(text(z.Id) ?? "")?.[1];
+          if (!id) throw new Error("a zone without its ID");
+          // A private zone only answers inside the customer's own network.
+          if (!isTrue(at(z, "Config", "PrivateZone"))) zones.push(id);
+        }
+      });
+      let missed = false;
+      await inTurn(zones, async (id) => {
+        try {
+          let from: Record<string, string> = {};
+          for (let page = 0; page < MAX_PAGES; page++) {
+            const n = await get(keys, "route53.amazonaws.com", `/2013-04-01/hostedzone/${id}/rrset`, from, HOME, "route53");
+            for (const r of list(at(n, "ResourceRecordSets", "ResourceRecordSet"))) {
+              const targets = [plainName(at(r, "AliasTarget", "DNSName")), ...list(at(r, "ResourceRecords", "ResourceRecord")).map((v) => plainName(v.Value))];
+              const found = dnsSystem(text(r.Type) ?? "", plainName(r.Name), targets);
+              if (found) out.add("aws-route53", found.name, [found.host]);
+            }
+            if (!isTrue(n.IsTruncated)) return;
+            const [name, type, identifier] = [text(n.NextRecordName), text(n.NextRecordType), text(n.NextRecordIdentifier)];
+            if (!name || !type) throw new Error("the next page wasn't named");
+            from = { name, type, ...(identifier ? { identifier } : {}) };
+          }
+          throw new Error("too many pages");
+        } catch {
+          missed = true;
+        }
+      });
+      if (missed) throw new Error("some zones couldn't be read");
+    } },
     { service: "aws-s3", run: async () => {
       const buckets: Array<{ name: string; region: string }> = [];
       await pages((x) => get(keys, "s3.amazonaws.com", "/", { "max-buckets": "1000", ...x }, HOME, "s3"), "continuation-token", (n) => n.ContinuationToken, (n) => {

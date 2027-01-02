@@ -1,9 +1,9 @@
 // Browser-side calls to /api/questionnaires. Client-safe: no spreadsheet library, no
 // Supabase admin client.
-import type { AnswerStatus, Confidence, EvidenceCitation } from "./types";
+import type { AnswerStatus, Confidence, EvidenceCitation, QuestionnaireFormat } from "./types";
 
 export type Counts = Record<AnswerStatus, number> & { total: number };
-export type QuestionnaireSummary = { id: string; name: string; source_format: "xlsx" | "csv"; created_at: string; updated_at: string; counts: Counts };
+export type QuestionnaireSummary = { id: string; name: string; source_format: QuestionnaireFormat; created_at: string; updated_at: string; counts: Counts };
 export type SheetPreview = { name: string | null; headers: string[]; sample: string[][]; rowCount: number; suggestedColumn: number; confident: boolean; questions: number };
 export type ReviewAnswer = {
   id: string;
@@ -20,7 +20,7 @@ export type ReviewAnswer = {
   reused_from: string | null;
 };
 export type QuestionnaireDetail = {
-  questionnaire: { id: string; name: string; source_format: "xlsx" | "csv"; sheet_name: string | null; headers: string[]; question_column: number; created_at: string; rowCount: number };
+  questionnaire: { id: string; name: string; source_format: QuestionnaireFormat; sheet_name: string | null; headers: string[]; question_column: number; created_at: string; rowCount: number };
   answers: ReviewAnswer[];
   counts: Counts;
   aiAvailable: boolean;
@@ -49,7 +49,7 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 export const listQuestionnaires = (token: string) => call<{ questionnaires: QuestionnaireSummary[]; enabled: boolean; aiAvailable: boolean }>(token, "/api/questionnaires");
 
 export const previewQuestionnaire = (token: string, fileName: string, dataUrl: string) =>
-  call<{ format: "xlsx" | "csv"; sheets: SheetPreview[] }>(token, "/api/questionnaires", { method: "POST", body: JSON.stringify({ fileName, dataUrl, preview: true }) });
+  call<{ format: QuestionnaireFormat; sheets: SheetPreview[] }>(token, "/api/questionnaires", { method: "POST", body: JSON.stringify({ fileName, dataUrl, preview: true }) });
 
 export const createQuestionnaire = (token: string, input: { fileName: string; dataUrl: string; sheet: string | null; questionColumn: number }) =>
   call<{ id: string; questions: number }>(token, "/api/questionnaires", { method: "POST", body: JSON.stringify(input) });
@@ -65,7 +65,15 @@ export const wordWithAi = (token: string, id: string) =>
   call<{ status: "ok" | "not_configured" | "monthly_limit" | "error"; worded: number; remaining: number }>(token, `/api/questionnaires/${encodeURIComponent(id)}/word`, { method: "POST" });
 
 export async function downloadExport(token: string, id: string, format: "xlsx" | "csv"): Promise<{ blob: Blob; fileName: string }> {
-  const res = await fetch(`/api/questionnaires/${encodeURIComponent(id)}/export?format=${format}`, { headers: { Authorization: `Bearer ${token}` } });
+  return fileFrom(await fetch(`/api/questionnaires/${encodeURIComponent(id)}/export?format=${format}`, { headers: { Authorization: `Bearer ${token}` } }), format);
+}
+
+/** The customer's own Word file with their accepted answers written in. We don't keep the file, so they choose it again. */
+export async function fillWordFile(token: string, id: string, dataUrl: string): Promise<{ blob: Blob; fileName: string }> {
+  return fileFrom(await fetch(`/api/questionnaires/${encodeURIComponent(id)}/fill`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ dataUrl }) }), "docx");
+}
+
+async function fileFrom(res: Response, format: QuestionnaireFormat): Promise<{ blob: Blob; fileName: string }> {
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(body.error ?? `The export failed (${res.status}).`);

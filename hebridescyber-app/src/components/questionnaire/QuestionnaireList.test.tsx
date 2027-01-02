@@ -49,6 +49,18 @@ describe("QuestionnaireList", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/questionnaires", expect.objectContaining({ headers: { Authorization: "Bearer tok" } }));
   });
 
+  it("doesn't ask for a column when the file is a Word one", async () => {
+    render(<QuestionnaireList token="tok" />);
+    await screen.findByText("Insurer.xlsx");
+    fetchMock.mockResolvedValueOnce(json(200, { format: "docx", sheets: [{ name: null, headers: ["Question", "Where it is"], sample: [["Is MFA enforced?", "Table 1, row 2"]], rowCount: 1, suggestedColumn: 0, confident: true, questions: 1 }] }));
+    choose(file("Form.docx"));
+    expect(await screen.findByText(/Form\.docx: 1 question found/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Which column holds the questions?")).not.toBeInTheDocument();
+    expect(screen.getByText("Is MFA enforced?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Draft answers" }));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/dashboard/questionnaires/new-q"));
+  });
+
   it("previews an upload on the sheet with the most questions, then drafts and opens it", async () => {
     render(<QuestionnaireList token="tok" />);
     await screen.findByText("Insurer.xlsx");
@@ -81,7 +93,7 @@ describe("QuestionnaireList", () => {
     render(<QuestionnaireList token="tok" />);
     await screen.findByText("Insurer.xlsx");
     choose(file("q.xls"));
-    expect(await screen.findByText(/Upload an .xlsx or .csv file/)).toBeInTheDocument();
+    expect(await screen.findByText(/Upload an .xlsx, .csv or .docx file/)).toBeInTheDocument();
     choose(file("q.csv", 6 * 1024 * 1024));
     expect(await screen.findByText("The file is larger than 5 MB.")).toBeInTheDocument();
     fetchMock.mockResolvedValueOnce(json(400, { error: "No rows were found under the header row." }));

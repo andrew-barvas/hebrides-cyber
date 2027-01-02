@@ -102,6 +102,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   ce_self_assessment: {},
   ce_profiles: {},
   questionnaires: {},
+  suppliers: {},
   questionnaire_answers: {},
   trust_documents: { omit: ["object_key"] },
 

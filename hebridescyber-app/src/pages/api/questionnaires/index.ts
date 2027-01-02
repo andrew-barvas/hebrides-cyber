@@ -7,7 +7,8 @@
 //        → 201 { id, questions }: saved, with an answer drafted to every question
 //
 // Answers are drafted from the customer's own evidence only, and nothing is
-// final until a person accepts it (PATCH /api/questionnaires/[id]).
+// final until a person accepts it (PATCH /api/questionnaires/[id]). A Word file
+// (wordFile.ts) is read as one table of the questions found in it.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
@@ -21,6 +22,7 @@ import { isAiWordingConfigured } from "@/lib/questionnaire/aiWording";
 import { decodeUpload, detectQuestionColumn, formatFromName, parseQuestionnaire, questionRows, MAX_COLUMNS } from "@/lib/questionnaire/spreadsheet";
 import { createQuestionnaire, MAX_QUESTIONNAIRES, NOT_ENABLED, summarise } from "@/lib/questionnaire/store";
 import type { AnswerStatus } from "@/lib/questionnaire/types";
+import { parseWordQuestionnaire } from "@/lib/questionnaire/wordFile";
 
 const ROUTE = "questionnaires";
 // Uploads are expensive (a parse and an evidence load each), so a deliberate-action limit.
@@ -68,8 +70,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const body = parseBody(uploadSchema, req.body, res);
   if (!body) return;
-  const format = formatFromName(body.fileName);
-  if (!format) return res.status(400).json({ error: "Upload an .xlsx or .csv file." });
+  const format = /\.docx$/i.test(body.fileName) ? "docx" : formatFromName(body.fileName);
+  if (!format) return res.status(400).json({ error: "Upload an .xlsx, .csv or .docx file." });
 
   const limit = await checkRateLimit(caller.ownerId, "questionnaire-upload", UPLOAD_POLICY);
   if (!limit.allowed) {
@@ -79,21 +81,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const decoded = decodeUpload(body.dataUrl);
   if (!decoded.ok) return res.status(400).json({ error: decoded.error });
-  const parsed = await parseQuestionnaire(decoded.bytes, format);
+  const parsed = format === "docx" ? parseWordQuestionnaire(decoded.bytes) : await parseQuestionnaire(decoded.bytes, format);
   if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  const sheets = "sheet" in parsed ? [parsed.sheet] : parsed.sheets;
 
   if (body.preview || body.questionColumn === undefined) {
     return res.status(200).json({
       format,
-      sheets: parsed.sheets.map((s) => {
+      sheets: sheets.map((s) => {
         const guess = detectQuestionColumn(s);
         return { name: s.name, headers: s.headers, sample: s.rows.slice(0, 5), rowCount: s.rows.length, suggestedColumn: guess.column, confident: guess.confident, questions: questionRows(s.rows, guess.column).length };
       }),
     });
   }
 
-  const table = body.sheet ? parsed.sheets.find((s) => s.name === body.sheet) : parsed.sheets[0];
+  const table = body.sheet ? sheets.find((s) => s.name === body.sheet) : sheets[0];
   if (!table) return res.status(400).json({ error: "That sheet wasn't found in the file." });
+  // In a Word file the questions are always the first column: their place in it is how the answers go back.
+  if (format === "docx" && body.questionColumn !== 0) return res.status(400).json({ error: "In a Word file the questions are the first column." });
   if (body.questionColumn >= table.headers.length) return res.status(400).json({ error: "That column isn't in the sheet." });
 
   const { count, error: countError } = await supabaseAdmin.from("questionnaires").select("id", { count: "exact", head: true }).eq("owner", caller.ownerId);

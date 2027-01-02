@@ -8,6 +8,8 @@
 // read fails, so a missing source leaves questions as "Needs your answer"
 // rather than failing the whole draft. A failed read is never "clean"
 // (CLAUDE.md rule 7): absent evidence can't produce a "Yes".
+import { summariseSuppliers, type SupplierEvidence, type SupplierFacts } from "../suppliers/evidence";
+import { MAX_SUPPLIERS } from "../suppliers/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MFA_ADMINS, MFA_EVERYONE, type CloudService } from "../ceCloudServices";
 import { loadCeProfile } from "../ceProfile";
@@ -61,6 +63,8 @@ export type EvidenceFacts = {
   documents: DocumentEvidence[];
   /** Hosts with a published public security profile. */
   profileHosts: string[];
+  /** Null when they keep no supplier register, or it can't be read. */
+  suppliers: SupplierEvidence | null;
 };
 
 export const EMPTY_FACTS: EvidenceFacts = {
@@ -73,6 +77,7 @@ export const EMPTY_FACTS: EvidenceFacts = {
   devices: null,
   documents: [],
   profileHosts: [],
+  suppliers: null,
 };
 
 const MAX_SITES = 10;
@@ -104,7 +109,7 @@ const emailUnread = (r: ResultRow) => Array.isArray(r.dnsIncomplete) && r.dnsInc
 
 /** Load the customer's evidence. Never throws; a source that can't be read is left out. */
 export async function loadEvidenceFacts(supabaseAdmin: SupabaseClient, ownerId: string, now: Date = new Date()): Promise<EvidenceFacts> {
-  const [view, allScans, m365, workspace, declared, devices, documents, profiles, ce] = await Promise.all([
+  const [view, allScans, m365, workspace, declared, devices, documents, profiles, ce, suppliers] = await Promise.all([
     loadFindingsView(supabaseAdmin, ownerId, now).catch(() => null),
     latestScanOfEachSite(supabaseAdmin, ownerId).catch(() => null),
     supabaseAdmin.from("m365_tenants").select("last_checked_at").eq("owner", ownerId).order("last_checked_at", { ascending: false }).limit(1).maybeSingle(),
@@ -114,6 +119,7 @@ export async function loadEvidenceFacts(supabaseAdmin: SupabaseClient, ownerId: 
     supabaseAdmin.from("trust_documents").select("kind, title, uploaded_at, target_host").eq("owner", ownerId).is("deleted_at", null),
     supabaseAdmin.from("security_profiles").select("target_host").eq("owner", ownerId),
     loadCeProfile(supabaseAdmin, ownerId),
+    supabaseAdmin.from("suppliers").select("contract_terms, certificates, last_reviewed_on, next_review_on").eq("owner", ownerId).limit(MAX_SUPPLIERS),
   ]);
 
   // Without the findings, "checked, and nothing found" can't be said of anything
@@ -164,5 +170,6 @@ export async function loadEvidenceFacts(supabaseAdmin: SupabaseClient, ownerId: 
       ? []
       : ((documents.data ?? []) as Array<{ kind: DocumentKind; title: string; uploaded_at: string; target_host: string }>).map((d) => ({ kind: d.kind, title: d.title, uploadedAt: d.uploaded_at, host: d.target_host })),
     profileHosts: profiles.error ? [] : ((profiles.data ?? []) as Array<{ target_host: string }>).map((p) => p.target_host),
+    suppliers: suppliers.error ? null : summariseSuppliers((suppliers.data ?? []) as SupplierFacts[], now.toISOString().slice(0, 10)),
   };
 }

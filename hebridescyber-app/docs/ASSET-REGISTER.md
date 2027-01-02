@@ -741,8 +741,10 @@ register as a `web_host`. It runs daily after the reconcile
   allow public files.
 - **AWS** (the policy in `cloudSystems/types.ts`), in every region the account
   uses: EC2 instances and Elastic IPs in use, internet-facing load balancers,
-  CloudFront, RDS instances marked public, and S3 buckets open by policy or
-  access list.
+  CloudFront, RDS instances marked public, S3 buckets open by policy or access
+  list, and the names in Route 53's public zones that lead somewhere. An account
+  connected before Route 53 was added needs the new policy; until then Route 53
+  shows as not read.
 - **Cloudflare** (a token with Zone Read and DNS Read, migration 219): every A,
   AAAA and CNAME name in each active zone, with what it points to. Wildcards,
   names with a label that starts with `_`, and names that point to a private

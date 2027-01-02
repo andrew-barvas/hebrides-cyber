@@ -168,6 +168,8 @@ const CASES: Case[] = [
   c("kit-watch/[id]", "PATCH", "kit", () => ({ label: "Office" })),
   c("kit-watch/alerts/[id]", "PATCH", "kitAlert", () => ({ patchedOn: null, note: "Looked at" })),
   c("kit-watch/[id]", "DELETE", "kit"),
+  c("suppliers/[id]", "PATCH", "supplier", () => ({ notes: "Called them" })),
+  c("suppliers/[id]", "DELETE", "supplier"),
   c("lookout/reports/[id]", "GET", "lookout"),
   c("lookout/reports/[id]/work", "GET", "lookout"),
   c("lookout/reports/[id]", "POST", "lookout", () => ({ action: "acknowledge" })),
@@ -175,6 +177,8 @@ const CASES: Case[] = [
   c("lookout/contacts/[id]", "DELETE", "lookoutContact"),
   c("questionnaires/[id]/index", "GET", "questionnaire"),
   c("questionnaires/[id]/export", "GET", "questionnaire"),
+  // The owner gets past the check, then stops: this one didn't come from a Word file.
+  { ...c("questionnaires/[id]/fill", "POST", "questionnaire", () => ({ dataUrl: "data:;base64,UEs=" })), owner: 400 },
   // Says how many answers it worded: none, for a questionnaire that isn't the caller's.
   { ...c("questionnaires/[id]/word", "POST", "questionnaire"), listing: true },
   c("questionnaires/[id]/index", "PATCH", "questionnaire", (i) => ({ action: "accept", answerIds: [i.answer] })),
@@ -524,6 +528,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
 
     ids.kit = await seed("kit_items", { owner, other_name: "Router", label: HOST });
     ids.kitAlert = await seed("emerging_threat_alerts", { owner, target_host: HOST, cve_id: "CVE-2026-1", confidence: "affected", product: "Router", kit_item_id: ids.kit });
+    ids.supplier = await seed("suppliers", { owner, name: HOST });
     ids.lookout = await seed("lookout_reports", { customer: ANN, status: "published", summary: HOST });
     ids.lookoutContact = await seed("lookout_contacts", { owner, name: HOST, email: `it@${HOST}`, gets_reports: true });
     const copy = JSON.stringify({ period_start: "2026-11-01", period_end: "2026-11-30", summary: HOST, items: [], galleryScanId: null, lookalikes: [], breaches: [], trends: [] });

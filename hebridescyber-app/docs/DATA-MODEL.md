@@ -50,10 +50,11 @@ All cascade from `auth.users`, so account erasure removes them.
 
 | Table | What | Access |
 |---|---|---|
-| `questionnaires` | One uploaded security questionnaire: owner, `name` (the file name), `source_format` (`xlsx`/`csv`), `sheet_name`, the original `headers` and `rows` (jsonb, kept so the export returns them unchanged, capped at 3 MB) and `question_column` | Owner reads; team members read their owner's (read-only). Writes service role only, through `/api/questionnaires` |
+| `questionnaires` | One uploaded security questionnaire: owner, `name` (the file name), `source_format` (`xlsx`/`csv`, and `docx` since 220), `sheet_name`, the original `headers` and `rows` (jsonb, kept so the export returns them unchanged, capped at 3 MB) and `question_column` | Owner reads; team members read their owner's (read-only). Writes service role only, through `/api/questionnaires` |
 | `questionnaire_answers` | One drafted answer per question row: `row_index` (unique per questionnaire), `question`, `topic`, `draft_answer` (the rule-based draft), `answer` (current wording), `evidence` (jsonb citations with source and date), `confidence` (`high`/`medium`/`low`/`none`), `status` (`draft`/`needs_answer`/`accepted`/`rejected`), `edited`, `ai_checked`, `ai_worded`, `reused_from` (an earlier accepted answer), `decided_by`, `decided_at` | Same as `questionnaires`. Accepted answers are reused for similar later questions (`questionnaire_answers_reuse_idx`) |
+| `suppliers` (220) | One company the account relies on: `name`, `service`, `reaches` (what it holds or can get to), `importance`, `contract_terms`, `certificates` (jsonb `[{name, expiresOn}]`), `notes`, `last_reviewed_on`, `review_every_months`, `next_review_on` (generated from those two) and `reminded_on` (the last reminder) | Owner and team read. Writes service role only, through `/api/suppliers` and the daily reminders |
 
-Both cascade from `auth.users` (and answers from their questionnaire), so account erasure removes them.
+All cascade from `auth.users` (and answers from their questionnaire), so account erasure removes them.
 
 ## Kit Watch (migration 088, P-01)
 

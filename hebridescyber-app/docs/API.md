@@ -1643,6 +1643,18 @@ Session only (`403` with an API key).
 - `DELETE { "id": "<uuid>" }` revokes the device's token (`404` if it isn't
   yours or is already revoked). Audited as `agent_device.revoked`.
 
+## Suppliers (`/api/suppliers`)
+
+The supplier register on `/dashboard/suppliers` (`src/lib/suppliers/`, migration 220). Logged-in session only, Pro and up; `403 plan_required` below that.
+
+- `GET /api/suppliers` returns `{ suppliers, enabled }`, up to 500. `next_review_on` is worked out from `last_reviewed_on` and `review_every_months`.
+- `POST /api/suppliers { name, service?, reaches?, importance?, contract_terms?, certificates?, notes?, last_reviewed_on?, review_every_months? }` returns `201 { supplier }`. `reaches` is any of `personal_data`, `payment_data`, `business_data`, `systems` and `premises`; `importance` is `high`, `medium` or `low`; `certificates` is up to ten `{ name, expiresOn }`. `409` at 500 suppliers, `429` after 300 in an hour.
+- `PATCH /api/suppliers/{id}` takes the same fields and changes only those sent; `null` clears one. `DELETE` removes it.
+
+## Word questionnaires (`POST /api/questionnaires/{id}/fill`)
+
+`{ dataUrl }` is the Word file the questionnaire came from. The answer is the same file with the accepted answers written in. Logged-in session only, Pro and up. `400` when it didn't come from a Word file, nothing is accepted yet, or the file no longer holds the same questions. The file isn't stored. 30 an hour.
+
 ## Kit Watch (`/api/kit-watch/*`)
 
 Office kit checked against CISA's Known Exploited Vulnerabilities list and

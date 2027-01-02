@@ -406,6 +406,32 @@ function assetInventory({ facts }: Ctx): Resolved {
   );
 }
 
+/** What the supplier register shows. It is the customer's own record, so never more than medium confidence. */
+function suppliers({ question, facts }: Ctx): Resolved {
+  const s = facts.suppliers;
+  if (!s) return needsAnswer("You have no suppliers in your register. Add them under Suppliers, or answer this yourself.");
+  const all = s.total === 1 ? "our one recorded supplier" : `all ${s.total} recorded suppliers`;
+  const cite: EvidenceCitation = {
+    source: "supplier_register",
+    label: "Your supplier register",
+    detail: `${s.total} supplier${s.total === 1 ? "" : "s"} recorded, ${s.reviewed} reviewed in the last 12 months, ${s.covered} with security terms in the contract, ${s.overdue} needing attention now.`,
+    date: s.lastReviewOn,
+  };
+  const note = "From your own register. Hebrides Cyber hasn't checked your suppliers.";
+  // Names go to someone else's company, so the customer chooses them.
+  if (/\b(list|names?|who|which|sub-?processors?)\b/i.test(question)) return needsAnswer("Your supplier register has the names. Choose which ones to give here.", [cite]);
+  if (/\b(contracts?|contractual(ly)?|agreements?|clauses?|terms)\b/i.test(question)) {
+    if (s.covered === 0) return needsAnswer("Your register doesn't say whether your contracts cover security. Record it there, or answer this yourself.", [cite]);
+    return s.covered === s.total
+      ? draft(`Yes. Our contracts with ${all} cover security and data protection.`, "medium", [cite], note)
+      : draft(`Partly. Our contracts with ${s.covered} of our ${s.total} recorded suppliers cover security and data protection.`, "medium", [cite], note);
+  }
+  const kept = "We keep a register of our suppliers, what each can reach and how much we depend on them";
+  if (s.reviewed === s.total) return draft(`Yes. ${kept}, and have reviewed ${all} in the last 12 months.`, "medium", [cite], note);
+  if (s.reviewed > 0) return draft(`Partly. ${kept}. We have reviewed ${s.reviewed} of ${s.total} in the last 12 months.`, "medium", [cite], note);
+  return draft(`Partly. ${kept}. We haven't reviewed them in the last 12 months.`, "low", [cite], note);
+}
+
 // ---------------------------------------------------------------- topics
 
 const orgOnly = (what: string) => () => needsAnswer(`${what} can't be seen from outside your organisation, so it needs your answer.`);
@@ -450,7 +476,7 @@ export const TOPICS: readonly Topic[] = [
   { id: "vulnerability_scanning", label: "Vulnerability scanning", patterns: [/vulnerability (scan|assessment|management|test)/i, /scan(s|ned|ning)? for vulnerabilit/i, /external scan/i, /attack surface/i], resolve: scanning },
   { id: "web_security", label: "Website security", patterns: [/web ?(site|application) security/i, /security headers/i, /\bowasp\b/i, /website/i], resolve: webSecurity },
   // Last: "supplier" is often the respondent ("Does the supplier use MFA?"), so a technical topic must win any tie.
-  { id: "third_parties", label: "Your suppliers", patterns: [/third[- ]part(y|ies)/i, /sub-?contractors?/i, /supply chain/i, /(your|own) (suppliers|vendors)/i], resolve: orgOnly("How you manage your own suppliers") },
+  { id: "third_parties", label: "Your suppliers", patterns: [/third[- ]part(y|ies)/i, /sub-?contractors?/i, /supply chain/i, /(your|own) (suppliers|vendors)/i], resolve: suppliers },
   { id: "asset_inventory", label: "Asset inventory", patterns: [/asset (inventory|register|list)/i, /inventory of/i, /hardware (register|inventory)/i, /device inventory/i, /list of (devices|assets|hardware)/i], resolve: assetInventory },
 ];
 

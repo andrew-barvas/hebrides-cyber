@@ -1,7 +1,7 @@
 // The names a customer's Cloudflare DNS points at something on the internet,
 // read with a token that holds only Zone Read and DNS Read.
-import { isRestrictedAddress } from "../restrictedAddress";
 import { Collector, isRefusal, MAX_PAGES, NOT_SIGNED_IN, requestInit } from "./collect";
+import { dnsSystem } from "./dnsName";
 import type { CloudListing, ListOptions } from "./types";
 
 export type CloudflareCredentials = { apiToken: string };
@@ -9,20 +9,6 @@ export type CloudflareCredentials = { apiToken: string };
 const API = "https://api.cloudflare.com/client/v4";
 type Zone = { id?: unknown; status?: unknown };
 type DnsRecord = { type?: unknown; name?: unknown; content?: unknown; proxied?: unknown };
-
-/** What a record says is there, or null when it isn't a system someone can reach by this name. */
-function described(r: DnsRecord): { host: string; name: string } | null {
-  const { type, name, content } = r;
-  if (typeof type !== "string" || typeof name !== "string" || typeof content !== "string") return null;
-  if (type !== "A" && type !== "AAAA" && type !== "CNAME") return null;
-  // "*" is no one system. A label that starts with _ proves or signs something (_acme-challenge, _domainkey).
-  if (name.split(".").some((label) => label === "*" || label.startsWith("_"))) return null;
-  const through = r.proxied === true ? ", through Cloudflare" : "";
-  if (type === "CNAME") return { host: name, name: `points to ${content}${through}`.slice(0, 200) };
-  // A private address can't be reached from outside, unless Cloudflare passes visitors on to it.
-  if (!through && isRestrictedAddress(content)) return null;
-  return { host: name, name: `points to ${content}${through}` };
-}
 
 export async function listCloudflareSystems({ apiToken }: CloudflareCredentials, { fetchImpl = fetch, signal }: ListOptions = {}): Promise<CloudListing> {
   const headers = { Authorization: `Bearer ${apiToken}` };
@@ -55,7 +41,9 @@ export async function listCloudflareSystems({ apiToken }: CloudflareCredentials,
       const records = await all<DnsRecord>(`/zones/${encodeURIComponent(zone.id as string)}/dns_records`, 100);
       if (!records) throw new Error("no access to this zone's records");
       for (const r of records) {
-        const found = described(r);
+        const { type, name, content } = r;
+        if (typeof type !== "string" || typeof name !== "string" || typeof content !== "string") continue;
+        const found = dnsSystem(type, name, [content], r.proxied === true ? "Cloudflare" : null);
         if (found) out.add("cloudflare-dns", found.name, [found.host]);
       }
     });

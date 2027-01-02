@@ -29,6 +29,8 @@ vi.mock("@/lib/questionnaire/evidence", async (orig) => {
   return { ...real, loadEvidenceFacts: vi.fn().mockResolvedValue({ ...real.EMPTY_FACTS, m365CheckedAt: "2026-11-21T00:00:00Z" }) };
 });
 
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import fillHandler from "@/pages/api/questionnaires/[id]/fill";
 import listHandler from "@/pages/api/questionnaires";
 import itemHandler from "@/pages/api/questionnaires/[id]";
 import exportHandler from "@/pages/api/questionnaires/[id]/export";
@@ -129,7 +131,7 @@ describe("POST /api/questionnaires", () => {
   });
 
   it("refuses bad input", async () => {
-    expect(json((await call(listHandler, "POST", { body: { fileName: "q.pdf", dataUrl: csv(file) } }))).error).toBe("Upload an .xlsx or .csv file.");
+    expect(json((await call(listHandler, "POST", { body: { fileName: "q.pdf", dataUrl: csv(file) } }))).error).toBe("Upload an .xlsx, .csv or .docx file.");
     expect((await call(listHandler, "POST", { body: { dataUrl: csv(file) } })).statusCode).toBe(400);
     expect((await call(listHandler, "POST", { body: { fileName: "q.csv", dataUrl: "data:text/csv;base64,!!!" } })).statusCode).toBe(400);
     expect(json((await call(listHandler, "POST", { body: { fileName: "q.xlsx", dataUrl: csv(file) } }))).error).toMatch(/isn't an .xlsx/);
@@ -367,5 +369,70 @@ describe("POST /api/questionnaires/[id]/word", () => {
     rateMock.mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 5 });
     expect((await call(wordHandler, "POST", { query: { id: QID } })).statusCode).toBe(429);
     errSpy.mockRestore();
+  });
+});
+
+describe("Word questionnaires", () => {
+  const xml = "<w:document><w:body><w:p><w:r><w:t>Is MFA enforced?</w:t></w:r></w:p><w:p><w:r><w:t>Do staff get training?</w:t></w:r></w:p></w:body></w:document>";
+  const word = (text = xml) => `data:application/octet-stream;base64,${Buffer.from(zipSync({ "word/document.xml": strToU8(text) })).toString("base64")}`;
+  const stored = { id: QID, name: "Insurer form.docx", source_format: "docx", sheet_name: null, headers: ["Question", "Where it is"], rows: [["Is MFA enforced?", "In the text"], ["Do staff get training?", "In the text"]], question_column: 0, created_at: "c", updated_at: "u" };
+  const answers = [{ id: AID, row_index: 0, answer: "Yes, for everyone", status: "accepted", evidence: [] }, { id: BID, row_index: 1, answer: "A draft nobody checked", status: "draft", evidence: [] }];
+  const fill = (body: unknown = { dataUrl: word() }, id = QID) => call(fillHandler, "POST", { body, query: { id } });
+  const has = (q = stored, a = answers) => {
+    state.resolve = (c) => ({ data: c.table === "questionnaires" ? q : a });
+  };
+
+  it("previews and saves one, with an answer to each question", async () => {
+    const preview = json(await call(listHandler, "POST", { body: { fileName: "Form.DOCX", dataUrl: word(), preview: true } }));
+    expect(preview).toMatchObject({ format: "docx", sheets: [{ rowCount: 2, suggestedColumn: 0, confident: true, questions: 2 }] });
+    state.resolve = (q) => (q.options?.head ? { count: 0 } : q.table === "questionnaires" && q.op === "insert" ? { data: { id: QID } } : { data: [] });
+    const res = await call(listHandler, "POST", { body: { fileName: "Form.docx", dataUrl: word(), questionColumn: 0 } });
+    expect(json(res)).toEqual({ id: QID, questions: 2 });
+    expect(state.calls.find((c) => c.table === "questionnaires" && c.op === "insert")!.values).toMatchObject({ source_format: "docx", rows: stored.rows });
+    expect((await call(listHandler, "POST", { body: { fileName: "Form.docx", dataUrl: word(), questionColumn: 1 } })).statusCode).toBe(400);
+    expect((await call(listHandler, "POST", { body: { fileName: "Form.docx", dataUrl: csv("a,b"), questionColumn: 0 } })).statusCode).toBe(400);
+  });
+
+  it("writes only the accepted answers into the customer's file", async () => {
+    has();
+    const res = await fill();
+    expect(res.statusCode).toBe(200);
+    expect(res.getHeader("Content-Disposition")).toBe('attachment; filename="Insurer form - draft answers.docx"');
+    const out = strFromU8(unzipSync(new Uint8Array(res._getData() as unknown as Buffer))["word/document.xml"]);
+    expect(out).toContain("Yes, for everyone");
+    expect(out).not.toContain("A draft nobody checked");
+    expect(state.calls.every((c) => c.filters.some(([, col, v]) => col === "owner" && v === "owner-1"))).toBe(true);
+  });
+
+  it("says why it can't", async () => {
+    has();
+    expect(json(await fill({ dataUrl: word(xml.replace("MFA", "SSO")) })).error).toMatch(/isn't the file/);
+    expect((await fill({ dataUrl: "!!!" })).statusCode).toBe(400);
+    expect((await fill({})).statusCode).toBe(400);
+    expect((await fill(undefined, "nope")).statusCode).toBe(400);
+    has(stored, [answers[1]]);
+    expect(json(await fill()).error).toMatch(/Accept at least one answer/);
+    has({ ...stored, source_format: "csv" });
+    expect(json(await fill()).error).toMatch(/didn't come from a Word file/);
+    state.resolve = () => ({ data: null });
+    expect((await fill()).statusCode).toBe(404);
+    state.resolve = () => missing;
+    expect((await fill()).statusCode).toBe(503);
+    state.resolve = () => ({ error: { message: "x" } });
+    expect((await fill()).statusCode).toBe(500);
+  });
+
+  it("is for a signed-in person on the plan, and not without limit", async () => {
+    authMock.mockResolvedValueOnce(null);
+    expect((await fill()).statusCode).toBe(401);
+    authMock.mockResolvedValueOnce({ ownerId: "owner-1", via: "api_key" });
+    expect((await fill()).statusCode).toBe(403);
+    gateMock.mockResolvedValueOnce("denied");
+    expect((await fill()).statusCode).toBe(403);
+    gateMock.mockResolvedValueOnce("error");
+    expect((await fill()).statusCode).toBe(500);
+    rateMock.mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 60 });
+    expect((await fill()).statusCode).toBe(429);
+    expect((await call(fillHandler, "GET", { query: { id: QID } })).statusCode).toBe(405);
   });
 });

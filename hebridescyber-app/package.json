@@ -75,6 +75,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "csp_evaluator": "1.1.8",
+    "fflate": "^0.8.4",
     "isomorphic-dompurify": "^3.19.0",
     "lucide-react": "^1.96.0",
     "marked": "^13.0.2",
