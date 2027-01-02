@@ -23,7 +23,7 @@ const ackSchema = z.object({ action: z.literal("acknowledge"), seen_updated_at: 
 
 /** What the customer sees of each item: no internal scan ids. */
 const ITEM_COLUMNS = "id, host, check_id, severity, title, priority, outcome, exploitability_band, evidence, business_impact, remediation, analyst_note, attack_refs, cvss_vector, retest_status, retested_at, found_at";
-const REPORT_COLUMNS = "id, status, summary, published_at, acknowledged_at, updated_at";
+const REPORT_COLUMNS = "id, status, summary, published_at, acknowledged_at, updated_at, scanner_results";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET" && req.method !== "POST") {

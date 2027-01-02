@@ -205,3 +205,20 @@ describe("oncallIntegrations", () => {
     });
   });
 });
+
+describe("long titles", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("are cut to what each service takes, so the page isn't refused for its length", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 202, json: async () => ({}) });
+    vi.stubGlobal("fetch", fetchMock);
+    const long = "x".repeat(2000);
+    await createPagerDutyIncident("rk", { dedupKey: "k", summary: long, severity: "critical", sourceUrl: "https://a.test", detailsUrl: "https://a.test" });
+    await createOpsgenieAlert("og", "eu", { alias: "k", message: long, description: "d", priority: "critical", sourceUrl: "https://a.test" });
+    const [pagerduty, opsgenie] = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(pagerduty.payload.summary).toHaveLength(1024);
+    expect(opsgenie.message).toHaveLength(130);
+  });
+});

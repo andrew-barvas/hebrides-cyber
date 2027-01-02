@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { decideTicketAction, ticketHostOf, buildProviderClient, findTicketIntegration, findTicketLink, recordTicketLink, type TicketLink } from "./ticketLinks";
+import { decideTicketAction, ticketHostOf, buildProviderClient, findTicketIntegration, findTicketLink, markTicketLinkClosed, recordTicketLink, type TicketLink } from "./ticketLinks";
 import { fakeSupabase } from "./phishing/testFixtures";
+import { memoryDb } from "./threatWatch/testDb";
 import { sealSecrets } from "./credentialEncryption";
 
 function link(overrides: Partial<TicketLink> = {}): TicketLink {
@@ -182,5 +183,23 @@ describe("when the database can't be read or written", () => {
     expect(await findTicketLink(rows, "o1", "jira", "a.example", "x")).toEqual({ id: "ticket_links" });
     expect(await findTicketIntegration(rows, "o1")).toEqual({ id: "ticket_integrations" });
     expect(await findTicketLink(fakeSupabase().client, "o1", "jira", "a.example", "x")).toBeNull();
+  });
+});
+
+describe("markTicketLinkClosed", () => {
+  const db = () => memoryDb({ ticket_links: [{ id: "l1", closed_at: null }] });
+  it("tries again when the first save fails", async () => {
+    const d = db();
+    d.fail({ table: "ticket_links", op: "update", message: "down", once: true });
+    expect(await markTicketLinkClosed(d.client, "l1")).toBe(true);
+    expect(d.rows("ticket_links")[0].closed_at).toEqual(expect.any(String));
+  });
+  it("says so when it couldn't be saved", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const d = db();
+    d.fail({ table: "ticket_links", op: "update", message: "down" });
+    expect(await markTicketLinkClosed(d.client, "l1")).toBe(false);
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
   });
 });

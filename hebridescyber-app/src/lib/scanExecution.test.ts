@@ -89,6 +89,7 @@ import { executeScan, confirmExploitable } from "./scanExecution";
 import { enrichFindingsWithCvss, generateAiSummary, runAllChecks, scoreFromFindings, summariseResults } from "./scanners";
 import { HaltController, runWithHalt } from "./toolHalt";
 import * as findingTriage from "./findingTriage";
+import { autoCloseFixedFindingTickets } from "./ticketAutoClose";
 import { canDetectFromResults } from "./findingLifecycle";
 import { EXTENDED_TOOL_NAMES } from "./scanProfiles";
 import { classifyScanFailure } from "./scanFailure";
@@ -200,6 +201,39 @@ describe("executeScan wiring", () => {
       "sendAttackSurfaceAlerts",
       "sendLookalikeDomainAlerts",
     ]);
+  });
+
+  describe("what the alerts are told was fixed", () => {
+    const before = [
+      { checkId: "headers.csp", severity: "medium", title: "No CSP", detail: "" },
+      { checkId: "cookies.secure", severity: "low", title: "Cookie without Secure", detail: "" },
+    ];
+    const run = async () => {
+      const actual = await vi.importActual<typeof import("./scanReport")>("./scanReport");
+      vi.mocked(runAllChecks).mockResolvedValueOnce({ headers: { status: "error", note: "timed out" }, cookies: { status: "checked" } } as never);
+      reportMock.mockClear();
+      reportMock.mockImplementationOnce((scan, result, _previous, triage) => actual.buildScanReport(scan, result, before as never, triage));
+      vi.mocked(autoCloseFixedFindingTickets).mockClear();
+      const db = fakeSupabase();
+      await executeScan(db.client, "scan-f", "owner-1", "https://shop.example");
+      return { ...db, closing: vi.mocked(autoCloseFixedFindingTickets).mock.calls[0] };
+    };
+
+    it("leaves out what a check that failed this time couldn't look for", async () => {
+      const { closing } = await run();
+      expect(closing[2].fixed_findings?.map((f) => f.check_id)).toEqual(["cookies.secure"]);
+    });
+
+    it("comes from the results that were stored, so the alerts and the scan's page agree", async () => {
+      const { resultInserts } = await run();
+      expect(reportMock.mock.calls[0][1].results).toEqual(resultInserts[0].results);
+    });
+
+    it("lets the ticket closer ask what this scan could see", async () => {
+      const { closing } = await run();
+      const couldSee = closing[3];
+      expect([couldSee({ checkId: "cookies.secure" }), couldSee({ checkId: "headers.csp" }), couldSee({ checkId: "nuclei.x" })]).toEqual([true, false, false]);
+    });
   });
 
   describe("in a test with a speed limit", () => {

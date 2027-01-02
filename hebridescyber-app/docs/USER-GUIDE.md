@@ -157,6 +157,15 @@ answers for you, because other devices may not have the agent. If a device
 contradicts a "Yes", that answer stops counting as met until you fix it or
 change it. A device that has gone quiet counts as not known.
 
+The questions follow the rules in force since April 2026. Four answers would
+fail the whole assessment by themselves: multi-factor authentication (MFA) for
+everyone, MFA for administrators, and updates within 14 days for operating
+systems and for applications. The page names any of them that isn't a "Yes".
+List your **cloud services** too, because none can be left out of the
+assessment: one that offers MFA without it turned on counts against your MFA
+answers. If you already hold a certificate, add the date it runs out and we
+email you 60 days before, 14 days before, and if it runs out.
+
 ### 3.3 Reporting and output
 
 - **Scored report** (0–100, weighted by finding severity) with a plain-
@@ -223,7 +232,8 @@ change it. A device that has gone quiet counts as not known.
    nothing. Optionally (off by default, per integration), a later scan that
    no longer finds the issue moves its ticket to your workflow's done status
    and comments when it was verified — nothing in your tracker moves unless
-   you turn that on.
+   you turn that on. If your tracker refuses, we try again after each later
+   scan of that site.
 5. **"Check it's fixed"** (on demand, from the report or the Findings list) — just pushed a fix and
    don't want to wait for the next scheduled scan? Most findings are answered
    in a few minutes by a quick scan of the site. A finding from a deep check
@@ -241,8 +251,9 @@ change it. A device that has gone quiet counts as not known.
 Slack and Microsoft Teams webhooks (independent — set either, both, or
 neither), critical-finding email alerts (every active plan, including
 Basic), outbound webhooks when a scan completes, fails or finds something new
-(HMAC-signed, for anyone building their own integration), and the monthly
-digest email.
+(HMAC-signed, for anyone building their own integration, and sent again for
+most of a day if your endpoint doesn't accept one), and the monthly digest
+email.
 
 **Notices.** Dashboard → Notices lists the alerts we've sent you in the last 90 days, newest first, with a count of the unread ones in the menu. Each colleague sees their own list, and someone who leaves a team stops seeing that account's. Regular summaries, such as the weekly and monthly emails, aren't listed. Dashboard → Alerts is where you see which messages are on.
 
@@ -251,6 +262,8 @@ digest email.
 **Scan windows.** Under Assets → monitored sites → scan window, choose the hours a site's scheduled scans may start in, and the time zone. The shortest is 4 hours. We check a few times a day, so a longer window is less likely to miss a day. "Scan now" ignores the window.
 
 **Lookout: who we contact.** On Lookout, list up to 10 people under Dashboard → Lookout → Reports. For each, choose whether we email them when a report is ready, and where they come in the order we ring people about something urgent. The email says only that a report is ready: whoever holds the account signs in to read or share it, and the people you list get no access. The call order isn't an emergency line, and we can't promise when we'd ring. We always email the account owner about a new report.
+
+**On-call paging.** Connect PagerDuty or Opsgenie under Dashboard → Integrations → On-call alerting, and each new critical finding pages your on-call team. The page closes once a later scan confirms the fix. If the service doesn't accept a page, we try again every 10 minutes or so: for up to 7 days for a finding, and a day for Threat Watch. The owner gets one email, and the Integrations page says what went wrong. "Send a test" opens a page and closes it, and "Change key" replaces the key without disconnecting.
 
 **Uptime monitoring (Pro and above).** Connect your own UptimeRobot account under Dashboard → Integrations → Uptime monitoring (the free UptimeRobot plan checks every 5 minutes). Hebrides creates monitors for your verified sites in your account, shows whether each is up or down (on the Integrations card and next to each site under Assets → monitored sites), and sends one message (email, plus Slack/Teams if set) when a site goes down and one when it recovers. Your monitors and UptimeRobot's terms stay with your account; disconnecting here does not delete them.
 

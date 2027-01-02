@@ -50,7 +50,11 @@ export type RegisterRow = {
   internet_facing: EffectiveInternetFacing;
   /** Null for anything but a website. */
   ownership: OwnershipState | null;
+  last_test: { on: string; retestedOn: string | null } | "unread" | null;
 };
+
+/** Only our own tests are known here, so "none" never means the site hasn't been tested. */
+export const lastTestText = (test: RegisterRow["last_test"]): string => (test === "unread" ? "Couldn't be read" : test ? shortDate(test.on) : "None with us");
 
 type Summary = { byKind: Partial<Record<AssetKind, number>>; unknown: number; unassigned: number; noCriticality: number };
 type ListResponse = { assets: RegisterRow[]; nextCursor: string | null; summary: Summary | null; kinds: AssetKind[]; role: string; readOnly: boolean; kindsComplete: boolean };
@@ -132,6 +136,7 @@ const COLUMNS: ReadonlyArray<{ key: RegisterColumn; label: string }> = [
   { key: "status", label: "Status" },
   { key: "findings", label: "Open findings" },
   { key: "last_seen", label: "Last seen" },
+  { key: "last_test", label: "Last penetration test" },
   { key: "seen_by", label: "Seen by" },
 ];
 
@@ -573,6 +578,7 @@ export default function AssetRegister({ token, initialAccount = "", initialSeenB
                       <td className="px-3 py-2 text-xs text-cybertext">{r.kind === "web_host" && counts && r.asset_key in counts ? counts[r.asset_key] : <span className="text-cybermuted">—</span>}</td>
                     )}
                     {show("last_seen") && <td className="px-3 py-2 text-xs text-cybertext">{shortDate(r.last_seen_at)}</td>}
+                    {show("last_test") && <td className="px-3 py-2 text-xs text-cybertext">{r.kind === "web_host" ? lastTestText(r.last_test) : <span className="text-cybermuted">—</span>}</td>}
                     {show("seen_by") && <td className="px-3 py-2 text-xs text-cybermuted">{r.seen_by.map((s) => SOURCE_LABELS[s]).join(", ") || "—"}</td>}
                   </tr>
                 ))}
@@ -611,6 +617,12 @@ export default function AssetRegister({ token, initialAccount = "", initialSeenB
                   )}
                   <dt className="text-cybermuted">Last seen</dt>
                   <dd className="text-cybertext">{shortDate(r.last_seen_at)}</dd>
+                  {r.kind === "web_host" && (
+                    <>
+                      <dt className="text-cybermuted">Last penetration test</dt>
+                      <dd className="text-cybertext">{lastTestText(r.last_test)}</dd>
+                    </>
+                  )}
                 </dl>
               </li>
             ))}

@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { ApiError, apiFetch } from "../_shared";
 import EngagementHandlingPanel from "./EngagementHandlingPanel";
 import EngagementProgressPanel from "./EngagementProgressPanel";
+import EngagementSchedulePanel from "./EngagementSchedulePanel";
 import EngagementReportPanel from "./EngagementReportPanel";
 import EngagementRequestsPanel from "./EngagementRequestsPanel";
 import EngagementRetestPanel from "./EngagementRetestPanel";
@@ -63,6 +64,13 @@ export default function EngagementsTab({ token }: { token: string }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [notice, setNotice] = useState<Notice>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+
+  const detail = useRef<HTMLDivElement>(null);
+  /** It opens below the list, which is a long way down from the schedule. */
+  function openFromSchedule(id: string) {
+    setOpenId(id);
+    detail.current?.scrollIntoView({ block: "start" });
+  }
 
   const [truncated, setTruncated] = useState(false);
   /** Undefined until a list of every account has loaded. */
@@ -138,6 +146,7 @@ export default function EngagementsTab({ token }: { token: string }) {
   return (
     <div className="space-y-6">
       {totals !== undefined && <EngagementTotalsBar totals={totals} />}
+      <EngagementSchedulePanel token={token} onOpen={openFromSchedule} />
       <ExploitReadinessPanel token={token} />
       <TestersPanel token={token} />
       <EngagementRequestsPanel
@@ -234,6 +243,7 @@ export default function EngagementsTab({ token }: { token: string }) {
         </div>
       )}
 
+      <div ref={detail} />
       {openId && (
         <EngagementDetail
           key={openId}

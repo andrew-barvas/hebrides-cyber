@@ -15,6 +15,7 @@ export default function EngagementsPage() {
   const { accessToken } = useAppSession();
   const [rows, setRows] = useState<EngagementSummary[] | null>(null);
   const [error, setError] = useState(false);
+  const [booked, setBooked] = useState(0);
 
   useEffect(() => {
     if (!accessToken) return;
@@ -22,12 +23,12 @@ export default function EngagementsPage() {
       .then(async (r) => (r.ok ? ((await r.json()) as { engagements: EngagementSummary[] }).engagements : Promise.reject()))
       .then(setRows)
       .catch(() => setError(true));
-  }, [accessToken]);
+  }, [accessToken, booked]);
 
   return (
     <>
       <PageHeader title="Testing engagements" description="Authorised tests of the systems you own, with their scope, window and status." />
-      {accessToken && <EngagementRequestSection accessToken={accessToken} />}
+      {accessToken && <EngagementRequestSection accessToken={accessToken} onBooked={() => setBooked((n) => n + 1)} />}
       {accessToken && rows && rows.length > 0 && <FixProgressCard accessToken={accessToken} />}
       {error && (
         <p role="alert" className="text-sm text-danger">

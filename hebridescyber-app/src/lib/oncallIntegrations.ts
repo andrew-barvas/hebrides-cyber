@@ -69,7 +69,8 @@ export async function createPagerDutyIncident(
         event_action: "trigger",
         dedup_key: opts.dedupKey,
         payload: {
-          summary: opts.summary,
+          // PagerDuty takes up to 1,024 characters.
+          summary: opts.summary.slice(0, 1024),
           source: opts.sourceUrl,
           severity: pdSeverity,
           custom_details: { dashboard: opts.detailsUrl },
@@ -134,7 +135,8 @@ export async function createOpsgenieAlert(
       method: "POST",
       headers: { Authorization: `GenieKey ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        message: opts.message,
+        // Opsgenie takes up to 130 characters; the rest is in the description.
+        message: opts.message.slice(0, 130),
         alias: opts.alias,
         description: opts.description,
         priority: ogPriority,

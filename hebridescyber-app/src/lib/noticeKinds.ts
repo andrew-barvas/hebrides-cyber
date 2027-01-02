@@ -8,7 +8,7 @@ export const NOTICE_KINDS = [
   ...ALERT_KINDS, "old-device-token", "site-down",
   "threat-exposure", "threat-deadline", "threat-change", "emerging-threat", "kit-watch", "threat-search",
   "engagement", "test-finding-assigned", "test-finding-back",
-  "billing", "ownership", "repository", "chat-broken", "webhook-off", "siem-failing", "api-key-ending", "new-sign-in", "two-factor", "access-review", "document-request",
+  "billing", "ownership", "repository", "chat-broken", "webhook-off", "siem-failing", "on-call-failing", "api-key-ending", "new-sign-in", "two-factor", "access-review", "ce-renewal", "document-request",
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 

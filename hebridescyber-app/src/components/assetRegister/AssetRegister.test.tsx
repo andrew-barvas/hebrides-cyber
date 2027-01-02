@@ -21,6 +21,7 @@ const row = (over: Partial<RegisterRow> = {}): RegisterRow => ({
   seen_by: ["monitored_target", "scan_inventory"],
   internet_facing: { value: "yes", basis: "evidence", conflict: false, evidenceAt: "2026-12-10T00:00:00Z" },
   ownership: "confirmed",
+  last_test: null,
   ...over,
 });
 

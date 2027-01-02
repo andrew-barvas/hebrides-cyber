@@ -67,3 +67,10 @@ describe("engagementReportJson", () => {
     expect(text).toContain("Tried the login form");
   });
 });
+
+const COUNTS = { total: 3, confirmed: 1, ruled_out: { false_alarm: 2, duplicate: 0, not_a_problem: 0, not_reproduced: 0 }, withdrawn: 0, information: 0, open: 0 };
+it("gives what became of the scanner results, and has no such field on a report published before they were counted", () => {
+  expect(engagementReportJson(input({ scannerResults: COUNTS })).scanner_results).toEqual(COUNTS);
+  expect(engagementReportJson(input())).not.toHaveProperty("scanner_results");
+  expect(engagementReportJson(input({ scannerResults: null }))).not.toHaveProperty("scanner_results");
+});
