@@ -1419,7 +1419,11 @@ From a session: `POST /api/webhooks/secret { id, step }`, where `step` is
   Redirects are not followed, and the address is re-checked against private
   and metadata ranges on every attempt.
 - `scan.completed` is sent as the scan finishes: on failure, one retry follows
-  after ~2 seconds, then it's recorded as failed.
+  after ~2 seconds. If that fails too, it joins the queue below as its first
+  failed attempt and is sent again with the same `hc-delivery-id` and
+  `hc-event-id`. The report is read again each time, so a retry has the
+  decisions made on its findings since. If the scan is deleted first, the
+  delivery is marked dead.
 - Every other event is queued and sent by a worker that runs about every 10
   minutes, so it isn't real time: when that worker is late, delivery can take
   several hours. A failed attempt becomes due
@@ -1429,7 +1433,8 @@ From a session: `POST /api/webhooks/secret { id, step }`, where `step` is
   in rare cases (a worker stopped between sending and recording the result)
   it can arrive twice with the same `hc-event-id`, so deduplicate on it.
 - **Dashboard → Integrations → Webhooks → Deliveries** lists the last 30 days
-  of queued deliveries, with a failed-only filter. **Redeliver** puts one
+  of queued deliveries, with a failed-only filter. A `scan.completed` is listed
+  only if it had to be queued. **Redeliver** puts one
   back in the queue for the next run (audited as `webhook_delivery.redelivered`), keeping its
   `hc-delivery-id` and `hc-event-id`. From a session:
   `GET /api/webhooks/deliveries?webhook_id=&status=pending|succeeded|dead`

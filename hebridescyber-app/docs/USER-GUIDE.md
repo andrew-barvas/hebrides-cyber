@@ -223,7 +223,8 @@ change it. A device that has gone quiet counts as not known.
    nothing. Optionally (off by default, per integration), a later scan that
    no longer finds the issue moves its ticket to your workflow's done status
    and comments when it was verified — nothing in your tracker moves unless
-   you turn that on.
+   you turn that on. If your tracker refuses, we try again after each later
+   scan of that site.
 5. **"Check it's fixed"** (on demand, from the report or the Findings list) — just pushed a fix and
    don't want to wait for the next scheduled scan? Most findings are answered
    in a few minutes by a quick scan of the site. A finding from a deep check
@@ -241,8 +242,9 @@ change it. A device that has gone quiet counts as not known.
 Slack and Microsoft Teams webhooks (independent — set either, both, or
 neither), critical-finding email alerts (every active plan, including
 Basic), outbound webhooks when a scan completes, fails or finds something new
-(HMAC-signed, for anyone building their own integration), and the monthly
-digest email.
+(HMAC-signed, for anyone building their own integration, and sent again for
+most of a day if your endpoint doesn't accept one), and the monthly digest
+email.
 
 **Notices.** Dashboard → Notices lists the alerts we've sent you in the last 90 days, newest first, with a count of the unread ones in the menu. Each colleague sees their own list, and someone who leaves a team stops seeing that account's. Regular summaries, such as the weekly and monthly emails, aren't listed. Dashboard → Alerts is where you see which messages are on.
 

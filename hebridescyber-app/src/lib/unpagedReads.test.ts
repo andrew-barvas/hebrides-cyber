@@ -77,6 +77,7 @@ const SAFE: Record<string, [number, string]> = {
   "lib/threatWatch/threatTickets.ts threat_exposures": [1, "by id, for at most 1,000 tickets"],
   "lib/threatWatch/registerAssets.ts assets": [1, "100 keys at a time, unique per account and kind"],
   "lib/threatWatch/tracker.ts threat_assets": [1, "200 ids at a time"],
+  "lib/ticketAutoClose.ts finding_lifecycle": [1, "100 check ids at a time on one site, one row each"],
   "scripts/verify-scan-run.ts scan_jobs": [1, "the jobs one Actions run claimed: 15 for each of a few shards"],
   "scripts/verify-scan-run.ts scan_results": [1, "that run's scans, one row each"],
   "scripts/verify-scan-run.ts version_reads": [1, "that run's scans, one row each"],
