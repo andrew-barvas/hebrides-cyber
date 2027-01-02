@@ -48,6 +48,36 @@ describe("retests", () => {
     await waitFor(() => expect(sent()).toEqual([{ action: "request", itemIds: ["i1"], name: "A Person", role: "Director", note: "", agree: true }]));
   });
 
+  it("starts with what is marked as fixed on the work list, and still needs permission", async () => {
+    const other = { id: "i2", host: "b.example", severity: "low", title: "Old banner", marked_fixed: false, returned: true };
+    retests = { ...retests, work_read: true, items: [{ id: "i1", host: "a.example", severity: "high", title: "Weak lock-out", marked_fixed: true, returned: false }, other] };
+    show();
+    expect(await screen.findByText(/1 finding is marked as fixed on your work list, and nobody has checked it yet\. 1 more isn't marked as fixed/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ask for a retest" }));
+    expect(screen.getByRole("checkbox", { name: /Weak lock-out/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Old banner.*a scan has seen it since/ })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /again on a\.example until/ })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Give permission and ask" })).toBeDisabled();
+  });
+
+  it("says when the work list couldn't be read, and ticks nothing", async () => {
+    retests = { ...retests, work_read: false };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask for a retest" }));
+    expect(screen.getByText(/couldn't read your work list/)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Weak lock-out/ })).not.toBeChecked();
+  });
+
+  it("scrolls to the form when the work list sent them", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    window.location.hash = "#retests";
+    show();
+    await screen.findByRole("button", { name: "Ask for a retest" });
+    expect(scroll).toHaveBeenCalled();
+    window.location.hash = "";
+  });
+
   it("shows a waiting one with who gave permission, and lets it be cancelled", async () => {
     retests = { ...retests, terms: { included: 2, left: 1, askBefore: null, problem: "A retest is already waiting." }, retests: [RETEST] };
     refuse = "That retest isn't waiting any more.";
