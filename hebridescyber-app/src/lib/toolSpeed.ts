@@ -39,8 +39,9 @@ function slower(args: Args, name: string, perSecond: number): string[] {
 export const PROGRAMS: Readonly<Record<string, Program>> = {
   // It goes over the number it is given by one or so, so it is given a tenth less.
   dalfox: { checks: ["dalfox"], hold: (args, n) => slower(args, "--rate-limit", n - Math.max(1, Math.ceil(n / 10))), slowest: 2, measured: "3.3.0" },
-  // Told only the rate, it sends two seconds' worth at once. One in each gap keeps to 5 and above, not to 1 or 2.
-  nuclei: { checks: ["nuclei"], hold: (args, n) => set(args, { "-rl": "1", "-c": "1", "-bs": "1", "-rld": `${Math.round(gap(n) * 1000)}ms` }), slowest: 5, measured: "v3.11.1" },
+  // Told only the rate, it sends two seconds' worth at once. Told one in each gap it comes close, but still sent 11 at a
+  // limit of 10 and 7 at 5, and ran out of time on a whole run.
+  nuclei: { checks: ["nuclei"], hold: (args, n) => set(args, { "-rl": "1", "-c": "1", "-bs": "1", "-rld": `${Math.round(gap(n) * 1000)}ms` }) },
   // Sends up to four times the limit, even one at a time at half the rate.
   katana: { checks: ["katana"], hold: (args, n) => slower(args, "-rl", n) },
   // Its own rate goes over by one. Its own -maxtime is off: that ends it half-way as if it had finished.
