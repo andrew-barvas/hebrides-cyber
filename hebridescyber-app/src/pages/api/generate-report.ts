@@ -19,6 +19,7 @@ import { respondInternalError } from "@/lib/apiError";
 import { clientFor } from "@/lib/clients";
 import { subscriptionGrants } from "@/lib/planAccess";
 import { checkRateLimit } from "@/lib/rateLimit";
+import { sweepOldFiles } from "@/lib/reportRetention";
 import { renderExecutiveReportHtml } from "@/lib/executiveReport";
 import { hasPlanAccess, hasProAccess } from "@/lib/planAccess";
 import { THREAT_EXPOSURES_TIER } from "@/lib/threatWatch/config";
@@ -129,6 +130,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (storageConnectionString) {
     try {
       const url = await uploadToBlobStorage(pdfBuffer, `report-${scanId}.pdf`);
+      await sweepOldFiles(storageConnectionString);
       return res.status(200).json({ url, expiresInSeconds: 3600 });
     } catch (err) {
       return respondInternalError(res, "generate-report", err as Error, { publicMessage: "Could not store the PDF. Try again." });
