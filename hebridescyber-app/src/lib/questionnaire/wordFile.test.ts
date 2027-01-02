@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { randomBytes } from "node:crypto";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { questionRows } from "./spreadsheet";
@@ -75,8 +76,9 @@ describe("finding the questions in a Word file", () => {
   });
 
   it("refuses a small file that unpacks to a huge one", () => {
-    const big = docx(FORM, { "word/media/a.bin": new Uint8Array(61 * 1024 * 1024) });
-    expect(big.byteLength).toBeLessThan(1024 * 1024);
+    const big = docx(FORM, { "word/media/a.bin": randomBytes(64 * 1024) });
+    // What the last entry says it unpacks to: about 1000 times its size, the most a zip can. Really zipping 61 MB takes seconds.
+    new DataView(big.buffer, big.byteOffset).setUint32(Buffer.from(big).lastIndexOf("PK\x01\x02") + 24, 61 * 1024 * 1024, true);
     expect(parseWordQuestionnaire(big)).toEqual({ ok: false, error: expect.stringContaining("too large once unpacked") });
   });
 });
