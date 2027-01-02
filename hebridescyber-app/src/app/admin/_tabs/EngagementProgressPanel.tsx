@@ -18,6 +18,7 @@ import { COVERAGE_LABEL, COVERAGE_LISTS, COVERAGE_STATUSES, areaName, byList, co
 import { REPORT_ANCHORS } from "@/lib/engagementReportRules";
 import { RESPONSE_LABEL, type DefenceSummary } from "@/lib/engagementDefence";
 import type { ActivityEntry, LiveFinding } from "@/lib/engagementProgress";
+import type { RuleOutShown } from "@/lib/ruleOut";
 import type { Screenshot } from "@/lib/screenshotRules";
 import { fromLocalInput } from "@/lib/engagementAdmin";
 import { formatWhen } from "@/lib/engagementStatus";
@@ -29,13 +30,14 @@ import EngagementChecklist from "./EngagementChecklist";
 import { LibraryList, LibraryPicker, SaveToLibrary, type Library, type LibraryAct } from "./FindingLibrary";
 import FindingScreenshots, { type ScreenshotAct } from "./FindingScreenshots";
 import ImportResults, { roomNote } from "./ImportResults";
+import RuleOutFinding from "./RuleOutFinding";
 import ThreatLeads from "./ThreatLeads";
 
 const SELECT = "h-10 rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext";
 const LIBRARY = "/api/admin/finding-library";
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 
-type Finding = LiveFinding & { screenshots?: Screenshot[] };
+type Finding = LiveFinding & { screenshots?: Screenshot[]; rule_out?: RuleOutShown | null; /** Ruling it out takes two admins. */ two_people?: boolean };
 /** `mine` is only sent to a tester. */
 type LogEntry = ActivityEntry & { mine?: boolean };
 type Data = { coverage: CoverageEntry[]; lists: CoverageListId[]; findings: Finding[]; activity: LogEntry[]; defence: DefenceSummary };
@@ -330,7 +332,8 @@ function FindingRow({ finding: f, hosts, disabled, valid, act, engagementId, lib
   const [draft, setDraft] = useState(() => draftOf(f));
   const [reason, setReason] = useState("");
   const fixed = f.status === "withdrawn";
-  const locked = tester && f.status !== "draft";
+  const ruledOut = f.status === "ruled_out";
+  const locked = ruledOut || (tester && f.status !== "draft");
   const tool = toolOf(f.check_id);
   const { host: _host, evidence: _evidence, cves: _cves, ...wording } = draft;
   const changed = JSON.stringify(draft) !== JSON.stringify(draftOf(f));
@@ -342,7 +345,7 @@ function FindingRow({ finding: f, hosts, disabled, valid, act, engagementId, lib
           [{f.severity}] {f.title}
         </span>{" "}
         <span className="text-cybermuted">
-          · {f.host} · {f.status === "confirmed" ? "Confirmed, customer can see it" : f.status === "withdrawn" ? "Withdrawn" : "Draft"}
+          · {f.host} · {f.status === "confirmed" ? "Confirmed, customer can see it" : f.status === "withdrawn" ? "Withdrawn" : ruledOut ? "Ruled out" : f.rule_out ? "Draft, ruling out not settled" : "Draft"}
           {f.source === "manual" ? " · found by hand" : tool ? ` · from ${tool}` : ""}
         </span>
       </summary>
@@ -361,7 +364,7 @@ function FindingRow({ finding: f, hosts, disabled, valid, act, engagementId, lib
               Save
             </Button>
           )}
-          {!tester && f.status !== "confirmed" && (
+          {!tester && !ruledOut && f.status !== "confirmed" && (
             <Button disabled={disabled || !valid(draft)} onClick={() => edit({ status: "confirmed", seen: f.updated_at }, "Confirmed. The customer can see it now.")}>
               {fixed ? "Confirm it again" : "Confirm and show the customer"}
             </Button>
@@ -377,7 +380,8 @@ function FindingRow({ finding: f, hosts, disabled, valid, act, engagementId, lib
               </Button>
             </>
           )}
-          {!fixed && !tester && <SaveToLibrary id={f.id} engagementId={engagementId} wording={wording} hosts={hosts} disabled={busy} act={libraryAct} />}
+          {(f.status === "draft" || ruledOut) && <RuleOutFinding findingId={f.id} seen={f.updated_at} answer={f.rule_out ?? null} twoPeople={Boolean(f.two_people)} tester={tester} disabled={disabled} unsaved={changed} act={act} />}
+          {!fixed && !ruledOut && !tester && <SaveToLibrary id={f.id} engagementId={engagementId} wording={wording} hosts={hosts} disabled={busy} act={libraryAct} />}
         </div>
       </div>
     </details>

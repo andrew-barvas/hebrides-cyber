@@ -150,10 +150,11 @@ describe("/api/admin/engagement-reports", () => {
     reportRow = { id: RID, engagement_id: EID, status: "draft", summary: "Testing was limited to one site." };
     const get = async () => (await call(indexHandler, "GET", { query: { engagementId: EID } })).body;
     expect((await get()).check).toEqual({ must_fix: [], worth_a_look: [] });
+    expect((await get()).scanner_results).toMatchObject({ total: 1, confirmed: 1 });
     logged = [];
     expect((await get()).check).toMatchObject({ must_fix: [{ rule: "empty_log" }] });
     failing = ["engagement_activity"];
-    expect(await get()).toMatchObject({ report: { id: RID }, check: { error: "engagement_activity is down" } });
+    expect(await get()).toMatchObject({ report: { id: RID }, check: { error: "engagement_activity is down" }, scanner_results: null });
     reportRow = { ...reportRow, status: "acknowledged" };
     expect((await get()).check).toBeNull();
   });
@@ -330,6 +331,27 @@ describe("/api/admin/engagement-reports/<id>", () => {
     expect(status).toBe(200);
     expect(reportUpdate()).toMatchObject({ status: "published", published_at: expect.any(String) });
     expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.published", metadata: { engagement_id: EID, second_person: false, version: 1, sha256: "a".repeat(64) } }));
+  });
+
+  it("saves what became of the scanner results before the copy is kept, and clears it when it goes back to draft", async () => {
+    liveFindings = [{ id: "f9", host: "a.example", check_id: "old", severity: "high", title: "Old", status: "ruled_out", source: "scan", rule_out_reason: "false_alarm", evidence: "", business_impact: "", remediation: "", cvss_vector: null, updated_at: "2026-12-02T00:00:00Z" }];
+    keepMock.mockImplementation(async () => {
+      expect(calls.find((c) => c.op === "update" && c.table === "engagement_reports")?.payload).toMatchObject({ scanner_results: { total: 2, confirmed: 1, ruled_out: { false_alarm: 1 }, open: 0 } });
+      return { ok: true, data: { version: 1, sha256: "a".repeat(64) } };
+    });
+    expect((await patch({ status: "published" })).status).toBe(200);
+    expect(keepMock).toHaveBeenCalled();
+    reportRow = { ...reportRow, status: "published" };
+    calls = [];
+    expect((await patch({ status: "draft" })).status).toBe(200);
+    expect(reportUpdate()).toMatchObject({ status: "draft", scanner_results: null });
+  });
+
+  it("won't publish with a serious scanner result nobody has answered", async () => {
+    findingsMock.mockResolvedValue({ ok: true, findings: [{ ...FINDING, checkId: "never-looked-at", severity: "critical" }], includedHosts: ["a.example"] });
+    const { status, body } = await patch({ status: "published" });
+    expect(status).toBe(409);
+    expect(body.error).toMatch(/1 high or critical result has no answer/);
   });
 
   it("queues the webhook event only when it is really published", async () => {

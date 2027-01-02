@@ -89,7 +89,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   };
   const audit = (action: string, metadata: Record<string, unknown>, status: string | null) =>
     // On a draft it stays out of the customer's own log, as the draft does.
-    logAuditEvent(db, { actorId: staffId, ownerId: status === "draft" ? null : engagement.owner, action, resourceType: "engagement", resourceId: engagement.id, metadata });
+    logAuditEvent(db, { actorId: staffId, ownerId: status === "draft" || status === "ruled_out" ? null : engagement.owner, action, resourceType: "engagement", resourceId: engagement.id, metadata });
 
   if (body.action === "add") {
     if (!isCredentialEncryptionConfigured()) return res.status(503).json({ error: "Screenshots can't be stored until CREDENTIALS_ENC_KEY is set." });
@@ -100,6 +100,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (finding.error) return failed(finding.error);
     if (!finding.status) return res.status(404).json({ error: "That finding isn't on this engagement." });
     if (finding.status === "withdrawn") return res.status(409).json({ error: "That finding is withdrawn. Confirm it again before adding a screenshot." });
+    if (finding.status === "ruled_out") return res.status(409).json({ error: "That finding is ruled out. Reopen it before adding a screenshot." });
     if (tester && finding.status !== "draft") return res.status(403).json({ error: NOT_A_DRAFT });
     const added = await addScreenshot(db, { engagementId: engagement.id, findingId: body.findingId, owner: engagement.owner, callerId: staffId, caption: body.caption, picture: read.picture });
     if (!added.ok) return failed(added.error);
@@ -127,7 +128,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (noted.error) return failed(noted.error);
   const removed = await deleteScreenshots(db, engagement.id, { id: body.screenshotId });
   if (!removed.ok) return failed(removed.error);
-  if (finding.status === "draft") {
+  // The customer never saw a draft or one that was ruled out, so there is nothing to account for.
+  if (finding.status === "draft" || finding.status === "ruled_out") {
     const gone = await db.from("engagement_screenshots").delete().eq("id", body.screenshotId).eq("engagement_id", engagement.id);
     if (gone.error) return failed(gone.error);
   }

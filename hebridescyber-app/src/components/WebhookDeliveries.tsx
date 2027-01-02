@@ -1,6 +1,6 @@
 "use client";
 
-// Every event but scan.completed: the last 30 days of queued deliveries to one webhook (docs/THREAT-WATCH.md
+// Every event, but a scan.completed only if it had to be queued: the last 30 days of queued deliveries to one webhook (docs/THREAT-WATCH.md
 // §7.3): status, response code, attempts, and a Redeliver button.
 import { useCallback, useEffect, useState } from "react";
 
