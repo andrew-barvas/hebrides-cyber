@@ -1,4 +1,4 @@
--- Migration 215: the pages of a monitored site our scans must never visit
+-- Migration 218: the pages of a monitored site our scans must never visit
 -- (src/lib/leftOut.ts), such as an admin area or a link that places an order.
 --
 -- Empty, the default, leaves nothing out. Customers can write their own rows

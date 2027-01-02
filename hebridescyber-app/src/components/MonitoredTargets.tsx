@@ -84,7 +84,7 @@ export default function MonitoredTargets({ clients = false }: { clients?: boolea
   // null = migration 067 not applied (or the read failed): the control is hidden
   // rather than offering a setting that can't be saved.
   const [importance, setImportance] = useState<Record<string, Importance> | null>(null);
-  /** Each site's pages never to visit (migration 215). null hides the control: the list couldn't be read, so it can't be safely replaced. */
+  /** Each site's pages never to visit (migration 218). null hides the control: the list couldn't be read, so it can't be safely replaced. */
   const [neverVisit, setNeverVisit] = useState<Record<string, string[]> | null>(null);
   const [newUrl, setNewUrl] = useState("");
   const [loading, setLoading] = useState(true);

@@ -743,7 +743,7 @@ register as a `web_host`. It runs daily after the reconcile
   uses: EC2 instances and Elastic IPs in use, internet-facing load balancers,
   CloudFront, RDS instances marked public, and S3 buckets open by policy or
   access list.
-- **Cloudflare** (a token with Zone Read and DNS Read, migration 216): every A,
+- **Cloudflare** (a token with Zone Read and DNS Read, migration 219): every A,
   AAAA and CNAME name in each active zone, with what it points to. Wildcards,
   names with a label that starts with `_`, and names that point to a private
   address without Cloudflare in front are left out. A token that can see no zone
