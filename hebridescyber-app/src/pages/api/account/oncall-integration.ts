@@ -102,7 +102,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await noteAccepted(supabaseAdmin, connection.id);
       return res.status(200).json({ ok: true, closed: closed.ok });
     } catch (err) {
-      return respondInternalError(res, "account/oncall-integration", err);
+      return respondInternalError(res, "account/oncall-integration", err as Error);
     }
   }
 

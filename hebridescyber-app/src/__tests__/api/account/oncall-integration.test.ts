@@ -121,7 +121,7 @@ describe("PATCH /api/account/oncall-integration: send a test", () => {
     const res = await test();
     expect(res._getJSONData()).toEqual({ ok: true, closed: true });
     expect(open).toHaveBeenCalledWith("rk", expect.objectContaining({ summary: expect.stringContaining("nothing is wrong"), severity: "low" }));
-    expect(close).toHaveBeenCalledWith("rk", open.mock.calls[0][1].dedupKey);
+    expect(close).toHaveBeenCalledWith("rk", (open.mock.calls as unknown as Array<[string, { dedupKey: string }]>)[0][1].dedupKey);
     expect(updates).toEqual([{ last_error: null, failing_since: null }]);
   });
 
@@ -129,7 +129,7 @@ describe("PATCH /api/account/oncall-integration: send a test", () => {
     open.mockResolvedValue({ ok: false, error: "PagerDuty 400" });
     const res = await test();
     expect(res._getStatusCode()).toBe(400);
-    expect(res._getJSONData().error).toBe("PagerDuty didn't accept the test: PagerDuty 400");
+    expect((res._getJSONData() as { error: string }).error).toBe("PagerDuty didn't accept the test: PagerDuty 400");
     expect(updates).toEqual([{ last_error: "PagerDuty 400", failing_since: "2026-12-31T10:00:00Z" }]);
     expect(close).not.toHaveBeenCalled();
   });

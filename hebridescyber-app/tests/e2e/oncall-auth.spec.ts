@@ -11,7 +11,7 @@ for (const [width, theme] of [[1280, "dark"], [360, "light"]] as const) {
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript((t) => localStorage.setItem("hc-theme", t), theme);
     await signIn(context);
-    const connections: object[] = [connection];
+    const connections: Array<Record<string, unknown>> = [connection];
     await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "pro", status: "active" }], scans: [], ticket_integrations: connections });
     const sent: unknown[] = [];
     await mockApi(page, {
