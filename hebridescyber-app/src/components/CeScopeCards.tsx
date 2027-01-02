@@ -87,7 +87,7 @@ export function CloudServicesCard({ profile, save }: Props) {
             <Label htmlFor="cloud-mfa">MFA</Label>
             <div className="mt-1"><MfaSelect id="cloud-mfa" label="MFA" value={mfa} onChange={setMfa} /></div>
           </div>
-          <Button type="submit" variant="outline" disabled={busy || !name.trim()}>Add service</Button>
+          <Button type="submit" variant="secondary" disabled={busy || !name.trim()}>Add service</Button>
         </form>
       )}
     </Card>
@@ -137,7 +137,7 @@ export function RenewalCard({ profile, save }: Props) {
           <Label htmlFor="ce-expiry">Runs out on</Label>
           <Input id="ce-expiry" type="date" className="mt-1" value={date} onChange={(e) => setDate(e.target.value)} />
         </div>
-        <Button type="submit" variant="outline" disabled={busy || !date || date === saved}>Save date</Button>
+        <Button type="submit" variant="secondary" disabled={busy || !date || date === saved}>Save date</Button>
         {saved && (
           <Button type="button" variant="ghost" disabled={busy} onClick={() => void put(null)}>Clear</Button>
         )}

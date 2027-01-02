@@ -1,12 +1,12 @@
 // The one row per account behind the Cyber Essentials page's cloud services and
 // renewal date (ce_profiles, migration 208).
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { CloudService } from "./ceCloudServices";
-import { isMissingSchemaError, type DbError } from "./dbErrors";
+import { isMissingSchemaError } from "./dbErrors";
 
 export type CeProfile = { cloudServices: CloudService[]; certificateExpiresOn: string | null };
 /** `available: false` before the migration. Nothing saved yet reads as an empty profile. */
-export type CeProfileRead = { ok: true; available: boolean; profile: CeProfile } | { ok: false; error: DbError };
+export type CeProfileRead = { ok: true; available: boolean; profile: CeProfile } | { ok: false; error: PostgrestError };
 
 const EMPTY: CeProfile = { cloudServices: [], certificateExpiresOn: null };
 

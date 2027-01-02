@@ -29,4 +29,12 @@ create index if not exists ce_profiles_expiry_idx on public.ce_profiles (certifi
 alter table public.ce_profiles enable row level security;
 
 drop policy if exists "Users can view their own ce profile" on public.ce_profiles;
-create policy "Users can view their own ce profile" on public.ce_profiles for select using (auth.uid() = owner);
+create policy "Users can view their own ce profile" on public.ce_profiles for select to authenticated using (auth.uid() = owner);
+
+drop policy if exists "Two-step sign-in must be complete" on public.ce_profiles;
+create policy "Two-step sign-in must be complete"
+  on public.ce_profiles as restrictive for all to authenticated
+  using ((select public.session_meets_two_factor()))
+  with check ((select public.session_meets_two_factor()));
+
+-- No insert, update or delete policy: writes are service-role only.

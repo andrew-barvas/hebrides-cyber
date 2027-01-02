@@ -18,7 +18,7 @@ export function AddToCalendar({ engagementId, accessToken }: { engagementId: str
 
   return (
     <div className="mt-4">
-      <Button variant="outline" size="sm" disabled={busy} onClick={() => void download()}>
+      <Button variant="secondary" size="sm" disabled={busy} onClick={() => void download()}>
         {busy ? "Preparing…" : "Add dates to your calendar"}
       </Button>
       <p className="mt-2 text-xs text-cybermuted">A calendar file with the testing times, agreed fix dates and the last day to ask for a retest. It names no system or finding. Download it again if a date changes.</p>

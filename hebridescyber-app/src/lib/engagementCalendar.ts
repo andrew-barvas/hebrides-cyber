@@ -18,7 +18,7 @@ export type CalendarInput = {
 };
 
 const DAY_MS = 86_400_000;
-const STILL_TO_TEST: readonly EngagementState[] = ["draft", "scoped", "authorised", "in_window"];
+const STILL_TO_TEST: readonly EngagementState[] = ["booked", "scoped", "authorised", "in_window"];
 
 const moment = (iso: string) => `${new Date(iso).toISOString().slice(0, 19).replace(/[-:]/g, "")}Z`;
 const dayOf = (iso: string) => iso.slice(0, 10).replace(/-/g, "");
