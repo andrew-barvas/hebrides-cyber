@@ -1,5 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { memoryDb, type MemoryDb } from "./threatWatch/testDb";
+
+const { countOverdueFiles } = vi.hoisted(() => ({ countOverdueFiles: vi.fn() }));
+vi.mock("./reportRetention", () => ({ countOverdueFiles }));
 import { launchEvidence } from "./launchEvidence";
 
 const NOW = new Date("2027-01-10T12:00:00Z");
@@ -8,6 +11,8 @@ const ANN = "0a000000-0000-4000-8000-000000000001";
 
 let db: MemoryDb;
 beforeEach(() => {
+  vi.stubEnv("AZURE_STORAGE_CONNECTION_STRING", "");
+  countOverdueFiles.mockReset().mockResolvedValue(0);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   db = memoryDb({ verifications: [], subscriptions: [], monitored_targets: [], scans: [], users: [], audit_logs: [], notices: [] });
 });
@@ -23,8 +28,8 @@ const scanned = (hours: number, over: object = {}) => db.rows("scans").push({ id
 
 it("has seen nothing yet on a new site, and says so for each", async () => {
   const checks = await launchEvidence(db.client, NOW);
-  expect(checks.map((c) => [c.id, c.status])).toEqual([["scanned", "todo"], ["bought", "todo"], ["grace", "todo"], ["terms", "todo"], ["export", "todo"]]);
-  for (const c of checks) expect(c.detail).toMatch(/not seen yet/i);
+  expect(checks.map((c) => [c.id, c.status])).toEqual([["scanned", "todo"], ["bought", "todo"], ["grace", "todo"], ["terms", "todo"], ["export", "todo"], ["files", "todo"]]);
+  for (const c of checks.filter((c) => c.id !== "files")) expect(c.detail).toMatch(/not seen yet/i);
 });
 
 it("sees a proved site on a plan scanned within a day", async () => {
@@ -105,4 +110,14 @@ it.each([["verifications", "scanned"], ["subscriptions", "scanned"], ["monitored
   proved(50);
   db.fail({ table, op: "select", message: "down" });
   expect(await one(id)).toMatchObject({ status: "unknown" });
+});
+
+it("sees whether old report PDFs are really being deleted", async () => {
+  expect(await one("files")).toMatchObject({ status: "todo", detail: expect.stringContaining("storage isn't connected") });
+  vi.stubEnv("AZURE_STORAGE_CONNECTION_STRING", "conn");
+  expect(await one("files")).toMatchObject({ status: "done", detail: expect.stringContaining("None kept past 90 days") });
+  countOverdueFiles.mockResolvedValue(3);
+  expect(await one("files")).toMatchObject({ status: "todo", detail: expect.stringContaining("3 kept past 90 days") });
+  countOverdueFiles.mockRejectedValue(new Error("down"));
+  expect(await one("files")).toMatchObject({ status: "unknown" });
 });

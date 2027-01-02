@@ -143,8 +143,10 @@ figures rather than changing policy first:
   automatic purge — `src/scripts/cleanup-retention.ts`, run nightly by
   `.github/workflows/data-retention-cleanup.yml` (git root).
 - PDF reports (Azure Blob Storage, `reports` container): **90 days**, then
-  deletion — same script, skipped (not failed) when
-  `AZURE_STORAGE_CONNECTION_STRING` is unset.
+  deletion — same script, skipped with a warning when
+  `AZURE_STORAGE_CONNECTION_STRING` is unset. The site also clears old PDFs and
+  screenshots itself, at most once a day, when it stores a new PDF
+  (`src/lib/reportRetention.ts`).
 - Contact enquiries: **12 months**, then deletion — same script.
 - Audit log entries: **12 months**, then deletion — same script
   (`AUDIT_LOG_RETENTION_DAYS` in `src/lib/auditRetention.ts`).

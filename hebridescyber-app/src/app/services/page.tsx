@@ -134,7 +134,7 @@ const complianceServices: Service[] = [
       "Patch management and malware protection assessment",
       "Completed self-assessment questionnaire support",
     ],
-    meta: "Readiness report within 7 business days; CE+ assessment by arrangement",
+    meta: "Readiness report within 7 business days; certification is by an independent certification body",
   },
   {
     name: "Security Policy & Incident Response Planning",

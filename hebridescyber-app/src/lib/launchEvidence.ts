@@ -7,6 +7,7 @@ import type { LaunchCheck } from "./exploitReadiness";
 import { hostOf } from "./findingLifecycle";
 import { NOTICE_RETENTION_DAYS } from "./notices";
 import { readAllRows, type ReadAll } from "./pagedRead";
+import { countOverdueFiles } from "./reportRetention";
 import { graceDate } from "./paymentGrace";
 import { isVerificationCurrent } from "./verificationExpiry";
 
@@ -90,6 +91,13 @@ async function exported(db: SupabaseClient): Promise<Result> {
   return last ? { status: "done", detail: `Last on ${graceDate(last)}. Open a file yourself to check what is in it.` } : notSeen("Download your own data from the Account page.");
 }
 
+async function oldFilesDeleted(now: Date): Promise<Result> {
+  const storage = process.env.AZURE_STORAGE_CONNECTION_STRING;
+  if (!storage) return { status: "todo", detail: "Couldn't look: the site's file storage isn't connected." };
+  const overdue = await countOverdueFiles(storage, now);
+  return overdue > 0 ? { status: "todo", detail: `${overdue} kept past 90 days. Set OT-29, or download any report and look again.` } : { status: "done", detail: "None kept past 90 days." };
+}
+
 export async function launchEvidence(db: SupabaseClient, now: Date = new Date()): Promise<LaunchCheck[]> {
   const plans = rows<Plan>(readAllRows(() => db.from("subscriptions").select("id, owner, status, source, stripe_subscription_id, created_at")));
   const look = async (id: string, label: string, read: Promise<Result>): Promise<LaunchCheck> => {
@@ -106,5 +114,6 @@ export async function launchEvidence(db: SupabaseClient, now: Date = new Date())
     look("grace", "A failed card starts the days of grace (L-06)", graceStarted(db)),
     look("terms", "Signing up records that the terms were accepted (L-09)", termsRecorded(db)),
     look("export", "A customer downloads their data (L-11)", exported(db)),
+    look("files", "Old report PDFs and screenshots are deleted after 90 days (OT-29)", oldFilesDeleted(now)),
   ]);
 }

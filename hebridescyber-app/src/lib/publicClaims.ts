@@ -12,6 +12,7 @@ export const CLAIM_RULES: readonly ClaimRule[] = [
   { id: "customers", pattern: /trusted by|testimonials?\b|our (?:happy |existing )?customers (?:say|love|include)|join \d[\d,]* /gi, why: "No customer names, quotes or counts until they are real and agreed." },
   { id: "guarantee", pattern: /guarantee|unhackable|(?:completely|fully|totally|100%) (?:secure|protected|safe)\b/gi, why: "Nobody can promise that a site is secure, or that every flaw is found." },
   { id: "certification", pattern: /\b(?:certified|accredited|CREST|CHECK[- ](?:approved|scheme)|SOC 2 (?:compliant|attested))\b/g, why: "We hold no certification or accreditation." },
+  { id: "ce-plus", pattern: /(?:CE\+|Cyber Essentials Plus) (?:assessment|audit|certification)/gi, why: "Only an accredited certification body can assess Cyber Essentials Plus." },
   { id: "round-the-clock", pattern: /24\/7|24x7|round[- ]the[- ]clock/gi, why: "Nobody watches out of hours. Checks run on a schedule." },
   { id: "full-scan", pattern: /\bfull scans?\b/gi, why: "The free scan leaves out the deeper checks that scheduled scans can run, so it isn't full." },
 ];

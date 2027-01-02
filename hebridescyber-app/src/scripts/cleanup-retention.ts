@@ -41,10 +41,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { readSealCopy, sealAndCheckAuditLog } from "../lib/auditSeal";
 import { forPublicLog } from "../lib/publicLog";
 import { deleteOldNotices, NOTICE_RETENTION_DAYS } from "../lib/notices";
+import { deleteOldFiles, REPORT_CONTAINER, REPORT_PDF_RETENTION_DAYS } from "../lib/reportRetention";
 
 export const SCAN_RESULTS_RETENTION_DAYS = 365;
 export const CONTACT_ENQUIRIES_RETENTION_DAYS = 365;
-export const REPORT_PDF_RETENTION_DAYS = 90;
 /** Asset register history (docs/ASSET-REGISTER.md §12): 13 months. Assets themselves are kept while the account exists. */
 export const ASSET_EVENTS_RETENTION_DAYS = 396;
 
@@ -236,45 +236,18 @@ async function main() {
   if (hadError) process.exit(1);
 }
 
-/**
- * Deletes report PDFs in the "reports" Blob Storage container older than
- * `retentionDays`, using each blob's own createdOn/lastModified timestamp —
- * no DB join needed since generate-report.ts names blobs `report-{scanId}.pdf`
- * with no separate metadata table. Resolves { ok: true, deleted: 0 } rather
- * than failing when Blob Storage isn't configured or the container doesn't
- * exist yet, matching this codebase's convention of degrading gracefully on
- * an unset optional integration.
- */
-export async function cleanupOldReportBlobs(retentionDays: number, containerName = "reports"): Promise<{ ok: boolean; deleted: number }> {
+/** Report PDFs or screenshots past their window (src/lib/reportRetention.ts). Without the storage key it says so and carries on: the site clears them itself too. */
+export async function cleanupOldReportBlobs(retentionDays: number, containerName = REPORT_CONTAINER): Promise<{ ok: boolean; deleted: number }> {
   const connectionString = process.env.AZURE_STORAGE_CONNECTION_STRING;
   if (!connectionString) {
-    console.log("[retention] AZURE_STORAGE_CONNECTION_STRING not set — skipping PDF report cleanup.");
+    console.log(`::warning::[retention] AZURE_STORAGE_CONNECTION_STRING not set — skipping "${containerName}".`);
     return { ok: true, deleted: 0 };
   }
-
   try {
-    const { BlobServiceClient } = await import("@azure/storage-blob");
-    const blobService = BlobServiceClient.fromConnectionString(connectionString);
-    const container = blobService.getContainerClient(containerName);
-
-    if (!(await container.exists())) {
-      console.log(`[retention] "${containerName}" container does not exist yet — nothing to clean up.`);
-      return { ok: true, deleted: 0 };
-    }
-
-    const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
-    let deleted = 0;
-
-    for await (const blob of container.listBlobsFlat()) {
-      const createdOn = blob.properties.createdOn ?? blob.properties.lastModified;
-      if (createdOn && createdOn.getTime() < cutoff) {
-        await container.deleteBlob(blob.name);
-        deleted += 1;
-      }
-    }
-
+    const { deleted, failed } = await deleteOldFiles(connectionString, containerName, retentionDays);
     console.log(`[retention] deleted ${deleted} blob(s) from "${containerName}" older than ${retentionDays} days.`);
-    return { ok: true, deleted };
+    if (failed > 0) console.error(`[retention] ${failed} blob(s) in "${containerName}" couldn't be deleted.`);
+    return { ok: failed === 0, deleted };
   } catch (err) {
     console.error(`[retention] "${containerName}" cleanup failed:`, (err as Error).message);
     return { ok: false, deleted: 0 };
