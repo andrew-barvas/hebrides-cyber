@@ -5,7 +5,8 @@
 // Each is started by its own wrapper, as a real run starts it, at every speed in
 // SPEEDS and five times over, and is stopped MEASURE_MS after its first request:
 // long enough to reach the later stages, which send differently from the first.
-// One second over the limit in one run is a fail.
+// One second over the limit in one run is a fail. So is a run that sent too little
+// to have gone over: that shows nothing.
 //
 // A measured program that goes over fails here. For the others, and for other
 // ways of asking (TRY), the numbers are only printed. tool-integration.yml's
@@ -32,8 +33,8 @@ vi.mock("@/lib/toolSpeed", async (original) => {
   return {
     ...real,
     speedPlan: (file: string, args: readonly string[], perSecond: number) => {
-      const plan = real.speedPlan(file, args, perSecond);
-      return plan.run === "as_is" ? plan : { run: "alone" as const, args: chosen.hold!(args, perSecond) };
+      const plan = real.speedPlan(file, args, perSecond, null);
+      return plan.run === "as_is" ? plan : { run: "alone" as const, args: chosen.hold!(args, perSecond), checks: [], limitMs: real.LONGEST_MS };
     },
   };
 });
@@ -47,7 +48,7 @@ const TOOL = process.env.SPEED_TOOL ?? "";
 const APP = new URL(process.env.TEST_APP_URL ?? "http://127.0.0.1:8099");
 
 const RUN: Record<string, (site: string) => Promise<{ status: string }>> = {
-  dalfox: (site) => runDalfox(`${site}/search?q=hello`),
+  dalfox: (site) => runDalfox(`${site}/many?${Array.from({ length: 60 }, (_, i) => `q${i}=hello`).join("&")}`),
   ffuf: (site) => runContentDiscovery(site),
   katana: (site) => runKatana(`${site}/`),
   nuclei: (site) => runNuclei(`${site}/`, []),
@@ -79,7 +80,9 @@ const PAGE = `<html><head><title>Practice</title></head><body><form action="/sea
 // Counts, then hands on to the practice app, which has real holes to find.
 const server = createServer((req, res) => {
   heard.push(performance.now());
-  const { pathname } = new URL(req.url ?? "/", "http://x");
+  const { pathname, searchParams } = new URL(req.url ?? "/", "http://x");
+  // Many inputs that come back on the page, so there is a lot to try. Encoded: only the count matters here.
+  if (pathname === "/many") return void res.setHeader("content-type", "text/html").end(`<html><body>${[...searchParams.values()].map((v) => `<p>${encodeURIComponent(v)}</p>`).join("")}</body></html>`);
   if (pathname === "/" || /^\/p\d+$/.test(pathname)) return void res.setHeader("content-type", "text/html").end(PAGE);
   const on = request({ host: APP.hostname, port: APP.port, path: req.url, method: req.method, headers: req.headers }, (from) => {
     res.writeHead(from.statusCode ?? 502, from.headers);
@@ -128,8 +131,10 @@ describe.skipIf(process.env.RUN_TOOL_INTEGRATION !== "1" || !program)(`the speed
     async (way, perSecond, hold, counts) => {
       const runs = [];
       for (let i = 0; i < TIMES; i++) runs.push(await measure(perSecond, hold));
-      const kept = runs.every((r) => r.sent > 0 && r.busiest <= perSecond);
-      console.log(`[speed] ${TOOL} | ${way} | limit ${perSecond} | ${kept ? "KEPT" : "WENT OVER OR SENT NOTHING"} | busiest ${runs.map((r) => r.busiest).join(" ")} | sent ${runs.map((r) => r.sent).join(" ")} | seconds ${runs.map((r) => r.seconds).join(" ")} | ${[...new Set(runs.map((r) => r.status))].join(", ")}`);
+      const over = runs.some((r) => r.busiest > perSecond);
+      const enough = runs.every((r) => r.sent >= perSecond * 3);
+      const kept = enough && !over;
+      console.log(`[speed] ${TOOL} | ${way} | limit ${perSecond} | ${over ? "WENT OVER" : enough ? "KEPT" : "SENT TOO LITTLE TO TELL"} | busiest ${runs.map((r) => r.busiest).join(" ")} | sent ${runs.map((r) => r.sent).join(" ")} | seconds ${runs.map((r) => r.seconds).join(" ")} | ${[...new Set(runs.map((r) => r.status))].join(", ")}`);
       if (counts) expect(kept).toBe(true);
     },
     TIMES * (START_MS + MEASURE_MS + 20_000),

@@ -8,7 +8,7 @@
 // The report prints only what the analyst kept: what was found, the evidence,
 // why it matters and how to fix it. It never carries a payload or the steps to
 // exploit anything.
-import { checkName } from "./checkGaps";
+import { speedRecordNames } from "./checkGaps";
 import { speedText } from "./speedLimit";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EngagementRow } from "./engagements";
@@ -142,13 +142,14 @@ function speedSection(engagement: EngagementPdfInput["engagement"]): string {
   const limit = engagement.max_requests_per_second;
   if (limit == null) return "";
   const e = escapeHtml;
-  const left = notRunNames(engagement.speed_checks_not_run);
+  const { notRun: left, unfinished, ran } = speedRecordNames(engagement.speed_checks_not_run);
+  const list = (names: string[]) => `<ul>${names.map((n) => `<li>${e(n)}</li>`).join("")}</ul>`;
   return `<p><b>Speed limit:</b> ${e(speedText(limit))}. Automated tests are held to it. What a tester sends by hand is not measured.</p>
-  ${left.length ? `<p><b>${e("Not run, because they can't be held to that speed")}</b> ${e("(this doesn't mean they found nothing)")}</p><ul>${left.map((n) => `<li>${e(n)}</li>`).join("")}</ul>` : ""}`;
+  ${left.length ? `<p><b>${e("Not run, because they can't be held to that speed")}</b> ${e("(this doesn't mean they found nothing)")}</p>${list(left)}` : ""}
+  ${unfinished.length ? `<p><b>${e("Started but not finished, because that speed made them take too long")}</b> ${e("(what they found is in this report; the rest wasn't checked)")}</p>${list(unfinished)}` : ""}
+  ${ran.length ? `<p><b>${e("Attack tools that ran, held to that speed")}</b></p>${list(ran)}` : ""}`;
 }
 
-/** What was left out of automated runs to keep to the speed limit, by name. */
-export const notRunNames = (checks: readonly string[] | null | undefined): string[] => [...new Set((checks ?? []).map(checkName))].sort();
 
 /** "Did your defences notice?": the customer's own answers, and what to record and alert on next. */
 function defenceSection(activity: readonly ActivityEntry[]): string {

@@ -100,7 +100,7 @@ import { triggerOncallAlerts, resolveOncallAlerts } from "./oncallAlerts";
 import { pushNewCriticals } from "./pushAlerts";
 import { logAuditEvent } from "./audit";
 import { assertNotHalted, currentHalt } from "./toolHalt";
-import type { SpeedLimitResult } from "./checkGaps";
+import { speedLimitResult, speedRecord } from "./checkGaps";
 import { forwardToSiem } from "./siemIntegration";
 import { runCloudPostureChecks } from "./scanners/cloudPosture";
 import { runProwlerIam } from "../worker/tools/prowlerIam";
@@ -1414,9 +1414,10 @@ export async function executeScan(
     // here and in the test's report, so it never passes for a clean result.
     const pace = currentHalt()?.pace;
     if (pace) {
-      const speedLimit: SpeedLimitResult = { perSecond: pace.perSecond, engagementId: pace.engagementId, notRun: [...pace.notRun].sort() };
+      const speedLimit = speedLimitResult(pace, extended);
+      const record = speedRecord(speedLimit);
       extended = { ...extended, speedLimit };
-      if (speedLimit.notRun.length) await saveForSure("what the speed limit left out", () => supabaseAdmin.rpc("note_speed_checks_not_run", { p_engagement_id: pace.engagementId, p_checks: speedLimit.notRun }));
+      if (record.length) await saveForSure("what the speed limit left out", () => supabaseAdmin.rpc("note_speed_checks_not_run", { p_engagement_id: pace.engagementId, p_checks: record }));
     }
 
     const { error: clearError } = await supabaseAdmin.from("scan_results").delete().eq("scan_id", scanId);

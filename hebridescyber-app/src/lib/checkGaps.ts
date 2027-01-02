@@ -7,6 +7,7 @@
 // then list a page of checks nobody asked for.
 import { signedInCrawlStatus } from "./signedInCrawlStatus";
 import type { ExtendedToolName } from "./scanProfiles";
+import { MEASURED_CHECKS } from "./toolSpeed";
 
 export type CheckGapStatus = "error" | "partial" | "not_configured" | "paused" | "speed_limit";
 export type CheckGap = { key: string; name: string; status: CheckGapStatus };
@@ -104,7 +105,26 @@ const incomplete = (v: unknown): boolean => {
 };
 
 /** What a run held to an agreed speed limit (pace.ts) stores in its results: which checks it left out because they can't keep to it. */
-export type SpeedLimitResult = { perSecond: number; engagementId: string; notRun: string[] };
+export type SpeedLimitResult = { perSecond: number; engagementId: string; notRun: string[]; /** Started, and stopped because the limit made them take too long. */ unfinished?: string[]; ran?: string[] };
+
+/** What a run that has ended stores. A check that failed is not said to have run. */
+export function speedLimitResult(pace: { perSecond: number; engagementId: string; notRun: Set<string>; ran: Set<string>; unfinished: Set<string> }, extended: Record<string, unknown> | null | undefined): SpeedLimitResult {
+  const ran = [...pace.ran].filter((c) => !pace.unfinished.has(c) && statusOf(extended?.[c]) !== "error");
+  return { perSecond: pace.perSecond, engagementId: pace.engagementId, notRun: [...pace.notRun].sort(), unfinished: [...pace.unfinished].sort(), ran: ran.sort() };
+}
+
+/** An engagement keeps one list for all its runs (speed_checks_not_run), so a check that ran or was cut short says so in front of its name. */
+export const speedRecord = (r: SpeedLimitResult): string[] => [...r.notRun, ...(r.ran ?? []).map((c) => `ran:${c}`), ...(r.unfinished ?? []).map((c) => `unfinished:${c}`)];
+
+/** That list read back, by name. One that finished on one system and not on another is unfinished. */
+export function speedRecordNames(list: readonly string[] | null | undefined): { notRun: string[]; unfinished: string[]; ran: string[] } {
+  const all = list ?? [];
+  const names = (keys: readonly string[]) => [...new Set(keys.map(checkName))].sort();
+  const starting = (word: string) => all.filter((c) => c.startsWith(word)).map((c) => c.slice(word.length));
+  const notRun = names(all.filter((c) => !c.includes(":")));
+  const unfinished = names(starting("unfinished:"));
+  return { notRun, unfinished, ran: names(starting("ran:")).filter((n) => !notRun.includes(n) && !unfinished.includes(n)) };
+}
 
 export function speedLimitOf(results: Record<string, unknown> | null | undefined): SpeedLimitResult | null {
   const v = (results?.extended as { speedLimit?: SpeedLimitResult } | null | undefined)?.speedLimit;
@@ -114,10 +134,18 @@ export function speedLimitOf(results: Record<string, unknown> | null | undefined
 /** A check's name in plain words, from its key in the results. */
 export const checkName = (key: string): string => DEEP_NAMES[key as ExtendedToolName] ?? BASE_NAMES[key] ?? UNNAMED;
 
+/** The attack tools that can run in a test with a speed limit, by name. */
+export const RUNS_UNDER_A_LIMIT: readonly string[] = [...new Set(MEASURED_CHECKS.map(checkName))].sort();
+
 export function checkGaps(results: Record<string, unknown> | null | undefined): CheckGap[] {
   // Listed from what the run says it left out, not from what each check stored in its place.
   const slow = new Set(speedLimitOf(results)?.notRun);
   const out: CheckGap[] = [...slow].map((key) => ({ key: `speed.${key}`, name: checkName(key), status: "speed_limit" }));
+  // Cut short, whatever it stored for itself.
+  for (const key of speedLimitOf(results)?.unfinished ?? []) {
+    slow.add(key);
+    out.push({ key: `speed.${key}`, name: checkName(key), status: "partial" });
+  }
   for (const [key, value] of Object.entries(results ?? {})) {
     if (key === "extended" || slow.has(key)) continue;
     const status = statusOf(value);

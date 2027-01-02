@@ -3,14 +3,21 @@
 // Written out by hand so a column added to a table never reaches the file by
 // itself. No internal ids, and no payload or steps to exploit anything. It
 // names no supplier, as an Agency customer may pass it on under their brand.
+import { speedRecordNames } from "./checkGaps";
 import { scoreCvss } from "./cvss";
 import { listOf } from "./engagementCoverage";
 import { summariseDefence } from "./engagementDefence";
 import { RELATED_CONTROLS_NOTE } from "./engagementReportRules";
-import { engagementPdfFileName, notRunNames, type EngagementPdfInput } from "./engagementReportPdf";
+import { engagementPdfFileName, type EngagementPdfInput } from "./engagementReportPdf";
 
 /** Goes up when a field is removed or changes meaning, not when one is added. */
 export const REPORT_JSON_VERSION = 1;
+
+/** The limit, with what it left out, and what ran or was cut short when there was any. */
+function speedLimit(perSecond: number, checks: readonly string[] | null | undefined) {
+  const { notRun, unfinished, ran } = speedRecordNames(checks);
+  return { requests_per_second: perSecond, checks_not_run: notRun, ...(ran.length ? { checks_run: ran } : {}), ...(unfinished.length ? { checks_not_finished: unfinished } : {}) };
+}
 
 export function engagementReportJson(input: EngagementPdfInput) {
   const { engagement: e, report } = input;
@@ -39,7 +46,7 @@ export function engagementReportJson(input: EngagementPdfInput) {
       taken_out: (input.takenOut ?? []).map((t) => ({ host: t.host, at: t.at })),
       // Left out when there are none, so a copy kept before this field existed still matches.
       ...(input.scopeChanges?.length ? { changes: input.scopeChanges.map((c) => ({ host: c.host, change: c.change, at: c.at })) } : {}),
-      ...(e.max_requests_per_second != null ? { speed_limit: { requests_per_second: e.max_requests_per_second, checks_not_run: notRunNames(e.speed_checks_not_run) } } : {}),
+      ...(e.max_requests_per_second != null ? { speed_limit: speedLimit(e.max_requests_per_second, e.speed_checks_not_run) } : {}),
     },
     coverage: (input.coverage ?? []).map((c) => ({
       list: listOf(c.area),

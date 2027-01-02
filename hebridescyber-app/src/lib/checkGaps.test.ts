@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { GAP_WORDS, checkGaps } from "./checkGaps";
+import { GAP_WORDS, checkGaps, speedLimitResult } from "./checkGaps";
 import { EXTENDED_TOOL_NAMES } from "./scanProfiles";
 
 const names = (r: Record<string, unknown> | null) => checkGaps(r).map((g) => [g.name, g.status]);
@@ -41,6 +41,16 @@ it("says the customer's own checks are paused, but nothing when they have none",
   expect(names({ extended: { customNuclei: { status: "paused" } } })).toEqual([["Your own checks", "paused"]]);
   expect(GAP_WORDS.paused).toMatch(/paused.*active testing/);
   expect(names({ extended: { customNuclei: { status: "not_configured" } } })).toEqual([]);
+});
+
+it("doesn't say a check ran under the speed limit when it failed or was cut short", () => {
+  const pace = { perSecond: 5, engagementId: "e1", notRun: new Set(["zap", "nmap"]), ran: new Set(["sqlmap", "nuclei", "dalfox"]), unfinished: new Set(["sqlmap"]) };
+  expect(speedLimitResult(pace, { dalfox: { status: "completed" }, sqlmap: { status: "completed" }, nuclei: { status: "error" } })).toEqual({ perSecond: 5, engagementId: "e1", notRun: ["nmap", "zap"], unfinished: ["sqlmap"], ran: ["dalfox"] });
+});
+
+it("lists a check the speed limit cut short as completed only in part, whatever it says itself", () => {
+  const speedLimit = { perSecond: 2, engagementId: "e1", notRun: [], unfinished: ["sqlmap"], ran: ["dalfox"] };
+  expect(names({ extended: { speedLimit, sqlmap: { status: "completed" }, dalfox: { status: "completed" } } })).toEqual([["Database injection check", "partial"]]);
 });
 
 it("lists a check left out to keep to an agreed speed limit once, and as not run", () => {

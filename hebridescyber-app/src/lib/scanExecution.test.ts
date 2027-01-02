@@ -208,6 +208,8 @@ describe("executeScan wiring", () => {
       const db = fakeSupabase();
       vi.mocked(runAllChecks).mockImplementationOnce(async () => {
         controller.pace?.refuse("playwright", "nmap");
+        for (const c of ["dalfox", "sqlmap"]) controller.pace?.ran.add(c);
+        controller.pace?.unfinished.add("sqlmap");
         return { fingerprint: { status: "error", note: "stub" } } as never;
       });
       return runWithHalt(controller, () => executeScan(Object.assign(db.client, { rpc }) as never, "scan-s", "owner-1", "https://shop.example", { leaveFailureToCaller: true })).then((result) => ({ result, ...db }));
@@ -217,8 +219,8 @@ describe("executeScan wiring", () => {
       const rpc = vi.fn(async () => ({ data: null, error: null }));
       const { result, resultInserts } = await run(rpc);
       expect(result.ok).toBe(true);
-      expect(resultInserts[0].results.extended).toMatchObject({ speedLimit: { perSecond: 5, engagementId: "e1", notRun: ["nmap", "playwright"] } });
-      expect(rpc).toHaveBeenCalledWith("note_speed_checks_not_run", { p_engagement_id: "e1", p_checks: ["nmap", "playwright"] });
+      expect(resultInserts[0].results.extended).toMatchObject({ speedLimit: { perSecond: 5, engagementId: "e1", notRun: ["nmap", "playwright"], unfinished: ["sqlmap"], ran: ["dalfox"] } });
+      expect(rpc).toHaveBeenCalledWith("note_speed_checks_not_run", { p_engagement_id: "e1", p_checks: ["nmap", "playwright", "ran:dalfox", "unfinished:sqlmap"] });
     });
 
     it("fails the scan when what was left out can't be saved for the report", async () => {
