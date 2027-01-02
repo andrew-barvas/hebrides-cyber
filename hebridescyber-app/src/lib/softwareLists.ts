@@ -75,7 +75,7 @@ export async function checkSoftwareParts(parts: readonly SoftwarePart[], deps: C
   const flawFor = (id: string): SoftwareFlaw => {
     const d = details.get(id);
     const cves = cveIdsOf(d ? [d] : [{ id }]);
-    const s = d ? osvSeverity(d) : null;
+    const s = osvSeverity(d ?? { id });
     return { id, cves, severity: s && s in RANK ? (s as keyof typeof RANK) : null, exploited: cves.some((c) => kev?.has(c)), summary: d?.summary?.slice(0, 200) ?? "" };
   };
   const urgency = (id: string) => (flaws[id].exploited ? -1 : flaws[id].severity ? RANK[flaws[id].severity] : 4);

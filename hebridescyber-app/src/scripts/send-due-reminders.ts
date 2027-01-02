@@ -2,7 +2,8 @@
 // (src/lib/certificateReminders.ts), findings that fell due or overdue today
 // (src/lib/slaDaily.ts), fixed penetration-test findings seen again
 // (src/lib/testFindingReturns.ts), dates coming up in a penetration test
-// (src/lib/engagementReminders.ts), devices that have stopped reporting
+// (src/lib/engagementReminders.ts) or agreed after one
+// (src/lib/fixDateReminders.ts), devices that have stopped reporting
 // (src/lib/deviceAgent/quietDevices.ts), devices with a new problem
 // (src/lib/deviceAgent/postureAlerts.ts), API keys about to end
 // (src/lib/apiKeyReminders.ts), Cyber Essentials certificates about to end
@@ -19,6 +20,7 @@ import { sendCertificateReminders } from "../lib/certificateReminders";
 import { sendQuietDeviceNotices } from "../lib/deviceAgent/quietDevices";
 import { sendPostureAlerts } from "../lib/deviceAgent/postureAlerts";
 import { sendEngagementReminders } from "../lib/engagementReminders";
+import { sendFixDateReminders } from "../lib/fixDateReminders";
 import { filterConsole, forPublicLog } from "../lib/publicLog";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { sendDailySlaAlerts } from "../lib/slaDaily";
@@ -30,7 +32,7 @@ async function main() {
   const db = createScriptSupabase();
   // Each on its own, so one failing doesn't stop the others.
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
-  const [certs, sla, returned, quiet, posture, keys, reviews, tests, renewals] = await Promise.allSettled([sendCertificateReminders(db, { siteUrl }), sendDailySlaAlerts(db), alertReturnedFindings(db), sendQuietDeviceNotices(db, { siteUrl }), sendPostureAlerts(db, { siteUrl }), sendApiKeyReminders(db, { siteUrl }), sendAccessReviewReminders(db, { siteUrl }), sendEngagementReminders(db), sendCeRenewalReminders(db, { siteUrl })]);
+  const [certs, sla, returned, quiet, posture, fixDates, keys, reviews, tests, renewals] = await Promise.allSettled([sendCertificateReminders(db, { siteUrl }), sendDailySlaAlerts(db), alertReturnedFindings(db), sendQuietDeviceNotices(db, { siteUrl }), sendPostureAlerts(db, { siteUrl }), sendFixDateReminders(db), sendApiKeyReminders(db, { siteUrl }), sendAccessReviewReminders(db, { siteUrl }), sendEngagementReminders(db), sendCeRenewalReminders(db, { siteUrl })]);
   const errors: string[] = [];
   if (certs.status === "fulfilled") {
     console.log(`Certificates: ${certs.value.sites} sites, ${certs.value.unanswered} didn't answer, ${certs.value.sent} accounts reminded.`);
@@ -52,6 +54,10 @@ async function main() {
     console.log(`Device protection: ${posture.value.devices} devices with something new, ${posture.value.sent} accounts told.`);
     errors.push(...posture.value.errors);
   } else errors.push(`Device protection: ${(posture.reason as Error).message}`);
+  if (fixDates.status === "fulfilled") {
+    console.log(`Agreed fix dates: ${fixDates.value.tests} tests checked, ${fixDates.value.sent} reminders sent.`);
+    errors.push(...fixDates.value.errors);
+  } else errors.push(`Agreed fix dates: ${(fixDates.reason as Error).message}`);
   if (keys.status === "fulfilled") {
     console.log(`API keys: ${keys.value.keys} ending or ended, ${keys.value.sent} accounts told.`);
     errors.push(...keys.value.errors);

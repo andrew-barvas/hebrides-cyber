@@ -7,7 +7,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Input, Label } from "@/components/ui/input";
 
 type Format = "json" | "cef" | "leef";
-type Connection = { id: string; name: string; endpoint: string; format: Format; event_types: string[]; enabled: boolean; last_sent: string | null; last_error: string | null; failing_since: string | null; activity_from: string | null };
+type Connection = { id: string; name: string; endpoint: string; format: Format; event_types: string[]; enabled: boolean; last_sent: string | null; last_error: string | null; failing_since: string | null; activity_from: string | null; /** Null when it couldn't be read. */ waiting: number | null };
 
 const THREATS = ["threat.exposure.opened", "threat.exposure.changed", "threat.exposure.resolved"];
 const FORMATS: Array<{ id: Format; label: string }> = [
@@ -47,6 +47,7 @@ export default function SiemConnections({ token }: { token: string }) {
   const [choice, setChoice] = useState<Choice>({ scans: true, threats: true, activity: false });
   const [busy, setBusy] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [changing, setChanging] = useState<{ id: string; endpoint: string; authHeader: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -81,7 +82,10 @@ export default function SiemConnections({ token }: { token: string }) {
       setNote(done);
       return true;
     } catch (err) {
-      setError((err as Error).message);
+      const message = (err as Error).message;
+      // A failed test changes what we know about the connection too.
+      await load();
+      setError(message);
       return false;
     } finally {
       setBusy(null);
@@ -170,7 +174,13 @@ export default function SiemConnections({ token }: { token: string }) {
                 {c.last_error && (
                   <p className="mt-1 text-xs text-danger [overflow-wrap:anywhere]">
                     Last problem: {c.last_error}
-                    {c.failing_since && ` Failing since ${when(c.failing_since)}. The activity log waits and nothing in it is lost.`}
+                    {c.failing_since && `. Failing since ${when(c.failing_since)}. We try again every 10 minutes or so.`}
+                    {c.failing_since && c.activity_from && " The activity log waits and nothing in it is lost."}
+                  </p>
+                )}
+                {!!c.waiting && (
+                  <p className="mt-1 text-xs text-cybermuted">
+                    {c.waiting === 1 ? "1 scan or alert is" : `${c.waiting.toLocaleString("en-GB")} scans and alerts are`} waiting to be sent. We keep each for 7 days.
                   </p>
                 )}
               </div>
@@ -182,7 +192,36 @@ export default function SiemConnections({ token }: { token: string }) {
                   void run(c.id, `Saved for ${c.name}.`, () => call("PATCH", { id: c.id, ...(activity ? { activity: next.activity } : { eventTypes: eventTypes(next) }) }));
                 }}
               />
+              {changing?.id === c.id && (
+                <form
+                  className="space-y-3 rounded-lg border border-cyberborder p-4"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void run(c.id, `${c.name} is changed. A test event reached it.`, () => call("PATCH", { id: c.id, endpoint: changing.endpoint, authHeader: changing.authHeader || null })).then((ok) => ok && setChanging(null));
+                  }}
+                >
+                  <div className="space-y-1">
+                    <Label htmlFor={`siem-endpoint-${c.id}`}>New address</Label>
+                    <Input id={`siem-endpoint-${c.id}`} type="url" required value={changing.endpoint} onChange={(e) => setChanging({ ...changing, endpoint: e.target.value })} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor={`siem-auth-${c.id}`}>New authorization header</Label>
+                    <Input id={`siem-auth-${c.id}`} type="password" autoComplete="off" value={changing.authHeader} onChange={(e) => setChanging({ ...changing, authHeader: e.target.value })} aria-describedby={`siem-auth-help-${c.id}`} />
+                    <p id={`siem-auth-help-${c.id}`} className="text-xs text-cybermuted">Enter it again even if it hasn&apos;t changed: we can&apos;t show you the saved one. Left empty, we send none.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" size="sm" disabled={busy !== null}>{busy === c.id ? "Testing…" : "Test and save"}</Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setChanging(null)}>Cancel</Button>
+                  </div>
+                </form>
+              )}
               <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => void run(c.id, `A test event reached ${c.name}.`, () => call("PATCH", { id: c.id, test: true }))}>
+                  {busy === c.id && !changing ? "Working…" : "Send a test"}
+                </Button>
+                {changing?.id !== c.id && (
+                  <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => setChanging({ id: c.id, endpoint: c.endpoint, authHeader: "" })}>Change address</Button>
+                )}
                 <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => void run(c.id, c.enabled ? `${c.name} is paused.` : `${c.name} is on again.`, () => call("PATCH", { id: c.id, enabled: !c.enabled }))}>
                   {c.enabled ? "Pause" : "Resume"}
                 </Button>

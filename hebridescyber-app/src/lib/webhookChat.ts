@@ -77,6 +77,16 @@ function describe(event: string, data: Obj): Message {
       url,
     };
   }
+  if (event === "threat.published") {
+    const search = obj(data.search);
+    const listed = (Array.isArray(data.threats) ? data.threats : []).slice(0, MAX_FINDINGS).map(obj);
+    const total = num(data.total);
+    return {
+      title: `${total} new threat${total === 1 ? "" : "s"}: ${str(search.description)}`,
+      lines: [...listed.map((t) => `${str(t.product)}: ${str(t.name)}${t.exploited === true ? ". Being exploited" : ""}`), total > listed.length ? `${total - listed.length} more on the list` : ""],
+      url: str(search.url) || `${SITE_URL}/threats`,
+    };
+  }
   if (event.startsWith("threat.")) {
     const exposure = obj(data.exposure);
     return { title: TITLES[event] ?? "Threat Watch", lines: [str(obj(data.threat).name), str(obj(exposure.asset).label), str(exposure.reason_text)], url };

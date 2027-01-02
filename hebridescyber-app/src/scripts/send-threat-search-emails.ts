@@ -16,7 +16,7 @@ async function main() {
   const supabase = createScriptSupabase();
   const s = await runThreatSearches(supabase, { dryRun });
   if (s.skipped) console.log(`Saved threat searches: skipped (${s.skipped}).`);
-  else console.log(`Saved threat searches${dryRun ? " (dry run)" : ""}: ${s.searches} saved, ${s.due} with something new, ${s.emailsSent} email(s) sent.`);
+  else console.log(`Saved threat searches${dryRun ? " (dry run)" : ""}: ${s.searches} saved, ${s.due} with something new, ${s.emailsSent} email(s) sent, ${s.posted} posted to channels, ${s.notPosted} refused by a channel.`);
   const f = await runThreatFollows(supabase, { dryRun });
   if (f.skipped) console.log(`Followers: skipped (${f.skipped}).`);
   else console.log(`Followers${dryRun ? " (dry run)" : ""}: ${f.following} followed, ${f.due} with something new, ${f.emailsSent} email(s) sent, ${f.expired} unconfirmed request(s) deleted.`);

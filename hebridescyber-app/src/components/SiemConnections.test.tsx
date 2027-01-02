@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SiemConnections from "./SiemConnections";
 
-const base = { id: "c1", name: "SOC", endpoint: "https://siem.example.com/in", format: "cef", event_types: ["scan.completed"], enabled: true, last_sent: null, last_error: null, failing_since: null, activity_from: null };
+const base = { id: "c1", name: "SOC", endpoint: "https://siem.example.com/in", format: "cef", event_types: ["scan.completed"], enabled: true, last_sent: null, last_error: null, failing_since: null, activity_from: null, waiting: 0 };
 let list: Array<Record<string, unknown>>;
 let sent: Array<{ method: string; body: Record<string, unknown> }>;
 let answer: { status: number; json: object } | null;
@@ -63,7 +63,44 @@ describe("SiemConnections", () => {
   it("shows what is wrong and since when", async () => {
     list = [{ ...base, last_error: "HTTP 503", failing_since: "2026-12-30T10:00:00Z", activity_from: "2026-12-01T00:00:00Z" }];
     render(<SiemConnections token="t" />);
-    expect(await screen.findByText(/Last problem: HTTP 503 Failing since 30 Dec 2026/)).toBeInTheDocument();
+    expect(await screen.findByText(/Last problem: HTTP 503\. Failing since 30 Dec 2026.*nothing in it is lost/)).toBeInTheDocument();
+    expect(screen.queryByText(/waiting to be sent/)).not.toBeInTheDocument();
+  });
+
+  it("says how many events wait, and nothing when that couldn't be read", async () => {
+    list = [{ ...base, waiting: 1 }, { ...base, id: "c2", name: "B", waiting: 1200 }, { ...base, id: "c3", name: "C", waiting: null }];
+    render(<SiemConnections token="t" />);
+    expect(await screen.findByText(/^1 scan or alert is waiting/)).toBeInTheDocument();
+    expect(screen.getByText(/^1,200 scans and alerts are waiting/)).toBeInTheDocument();
+    expect(screen.getAllByText(/waiting to be sent/)).toHaveLength(2);
+  });
+
+  it("sends a test, and keeps the reason on screen when it isn't accepted", async () => {
+    list = [base];
+    render(<SiemConnections token="t" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Send a test" }));
+    expect(await screen.findByText("A test event reached SOC.")).toBeInTheDocument();
+    expect(sent).toEqual([{ method: "PATCH", body: { id: "c1", test: true } }]);
+    answer = { status: 400, json: { error: "The test event wasn't accepted: HTTP 401" } };
+    fireEvent.click(screen.getByRole("button", { name: "Send a test" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 401");
+  });
+
+  it("changes the address and sign-in together, and keeps the form when the test fails", async () => {
+    list = [base];
+    render(<SiemConnections token="t" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change address" }));
+    expect(screen.getByLabelText("New address")).toHaveValue(base.endpoint);
+    fireEvent.change(screen.getByLabelText("New authorization header"), { target: { value: "Bearer new" } });
+    answer = { status: 400, json: { error: "Webhook validation failed: HTTP 401" } };
+    fireEvent.click(screen.getByRole("button", { name: "Test and save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 401");
+    expect(screen.getByLabelText("New authorization header")).toHaveValue("Bearer new");
+    answer = null;
+    fireEvent.click(screen.getByRole("button", { name: "Test and save" }));
+    expect(await screen.findByText("SOC is changed. A test event reached it.")).toBeInTheDocument();
+    expect(sent[1]).toEqual({ method: "PATCH", body: { id: "c1", endpoint: base.endpoint, authHeader: "Bearer new" } });
+    expect(screen.queryByLabelText("New address")).not.toBeInTheDocument();
   });
 
   it("pauses, and asks before removing", async () => {

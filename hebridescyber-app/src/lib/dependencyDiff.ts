@@ -15,7 +15,7 @@
 // - A lockfile missing on base (newly added) has every head package introduced;
 //   a lockfile deleted on head introduces nothing.
 import { LOCKFILES, parseLockfile, packageKey, type LockfilePackage, type OsvEcosystem } from "./scanners/dependencyLockfiles";
-import { cveIdsOf, fetchOsvVulnDetails, fixedVersionFromVulns, osvSeverity, queryOsvBatch, type OsvVulnDetail } from "./scanners/osv";
+import { cveIdsOf, fetchOsvVulnDetails, fixedVersionFromVulns, isMalware, osvSeverity, queryOsvBatch, type OsvVulnDetail } from "./scanners/osv";
 
 export const MAX_DIFF_FILES = 20;
 export const MAX_INTRODUCED_QUERIED = 2000;
@@ -65,6 +65,8 @@ export type IntroducedVulnerability = {
   introduced_via: string[] | null;
   file: string;
   severity: DiffSeverity;
+  /** Published to do harm. Remove it: there is nothing to upgrade to. */
+  malware: boolean;
   fixed_version: string | null;
   advisories: { id: string; cve_ids: string[]; severity: DiffSeverity | null; summary: string | null }[];
 };
@@ -191,7 +193,7 @@ export async function computeDependencyDiff(files: DiffFileInput[]): Promise<Dep
     const fixed = known.every((d) => d) ? fixedVersionFromVulns(known as OsvVulnDetail[], pkg.ecosystem, pkg.name, pkg.version) : null;
     const advisories = live.sort().map((id) => {
       const d = details.get(id);
-      return { id, cve_ids: cveIdsOf(d ? [d] : [{ id }]), severity: d ? osvSeverity(d) : null, summary: d?.summary ? d.summary.slice(0, 200) : null };
+      return { id, cve_ids: cveIdsOf(d ? [d] : [{ id }]), severity: osvSeverity(d ?? { id }), summary: d?.summary ? d.summary.slice(0, 200) : null };
     });
     const rated = advisories.map((a) => a.severity).filter((s): s is DiffSeverity => s !== null);
     vulnerabilities.push({
@@ -203,6 +205,7 @@ export async function computeDependencyDiff(files: DiffFileInput[]): Promise<Dep
       introduced_via: pkg.introducedVia ?? null,
       file,
       severity: maxSeverity(rated),
+      malware: live.some((id) => isMalware(details.get(id) ?? { id })),
       fixed_version: fixed,
       advisories,
     });

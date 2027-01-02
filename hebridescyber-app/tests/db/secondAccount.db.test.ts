@@ -201,6 +201,7 @@ const CASES: Case[] = [
   c("threats/assets/[id]", "PATCH", "threatAsset", () => ({ criticality: "high" })),
   c("threats/views/[id]", "PATCH", "view", () => ({ name: "Renamed" })),
   c("threats/views/[id]", "DELETE", "view"),
+  c("threat-searches/[id]", "PATCH", "search", () => ({ send_to: "email" })),
   c("threat-searches/[id]", "DELETE", "search"),
   c("findings/views/[id]", "PATCH", "findingView", () => ({ name: "Renamed" })),
   c("findings/views/[id]", "DELETE", "findingView"),
