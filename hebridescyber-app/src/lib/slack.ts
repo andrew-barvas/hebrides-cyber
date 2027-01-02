@@ -27,17 +27,29 @@ function severityEmoji(score: number): string {
   return "🟢";
 }
 
-export async function sendSlackAlert(
-  webhookUrl: string,
-  payload: SlackAlertPayload
-): Promise<void> {
+/** Posts one message. Throws unless Slack accepted it. */
+export async function postSlack(webhookUrl: string, message: object): Promise<void> {
   // SSRF guard: webhookUrl is customer-supplied (subscriptions.slack_webhook_url)
   // and this fetch runs server-side, so refuse anything that isn't Slack's
   // real webhook host rather than trusting the "https://" check alone.
   if (!isValidSlackWebhookUrl(webhookUrl)) {
     throw new Error("Refusing to send Slack alert: URL is not a hooks.slack.com webhook");
   }
+  const res = await fetch(webhookUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(message),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Slack responded ${res.status}`);
+}
 
+export async function sendSlackAlert(webhookUrl: string, payload: SlackAlertPayload): Promise<void> {
+  await postSlack(webhookUrl, slackAlertMessage(payload));
+}
+
+/** New findings after a scan, ready to post. */
+export function slackAlertMessage(payload: SlackAlertPayload) {
   const {
     scanId,
     targetUrl,
@@ -61,7 +73,7 @@ export async function sendSlackAlert(
     `${changeLine}\n` +
     `<${dashboardUrl}/dashboard/scans/${scanId}|View full report>`;
 
-  const body = {
+  return {
     text,
     blocks: [
       {
@@ -102,15 +114,6 @@ export async function sendSlackAlert(
       },
     ],
   };
-
-  const res = await fetch(webhookUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10_000),
-  });
-
-  if (!res.ok) throw new Error(`Slack responded ${res.status}`);
 }
 
 // ---- Emerging-threat alert (src/lib/emergingThreatAlerts.ts) ---------------
@@ -144,11 +147,11 @@ export function threatItemSummary(item: ThreatAlertItem): string {
  * an alert delivered after a send that actually succeeded.
  */
 export async function sendSlackThreatAlert(webhookUrl: string, items: ThreatAlertItem[], dashboardUrl: string): Promise<void> {
-  if (!isValidSlackWebhookUrl(webhookUrl)) {
-    throw new Error("Refusing to send Slack alert: URL is not a hooks.slack.com webhook");
-  }
-  if (items.length === 0) return;
+  if (items.length > 0) await postSlack(webhookUrl, slackThreatMessage(items, dashboardUrl));
+}
 
+/** Newly exploited flaws that match, ready to post. */
+export function slackThreatMessage(items: ThreatAlertItem[], dashboardUrl: string) {
   const shown = items.slice(0, THREAT_ALERT_ITEM_CAP);
   const lines = shown.map((item) => {
     const name = item.vulnerabilityName ? ` (${slackEscape(item.vulnerabilityName)})` : "";
@@ -161,23 +164,17 @@ export async function sendSlackThreatAlert(webhookUrl: string, items: ThreatAler
       : `🚨 *Hebrides Cyber: ${items.length} newly exploited vulnerabilities match your sites*`;
   const intro = "CISA has added these to its Known Exploited Vulnerabilities catalog: attackers are using them now.";
 
-  const res = await fetch(webhookUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      text: `${heading}\n${intro}\n${lines.join("\n")}`,
-      blocks: [
-        { type: "section", text: { type: "mrkdwn", text: `${heading}\n${intro}` } },
-        { type: "section", text: { type: "mrkdwn", text: lines.join("\n") } },
-        {
-          type: "actions",
-          elements: [{ type: "button", text: { type: "plain_text", text: "Open dashboard" }, url: `${dashboardUrl}/dashboard`, style: "danger" }],
-        },
-      ],
-    }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) throw new Error(`Slack responded ${res.status}`);
+  return {
+    text: `${heading}\n${intro}\n${lines.join("\n")}`,
+    blocks: [
+      { type: "section", text: { type: "mrkdwn", text: `${heading}\n${intro}` } },
+      { type: "section", text: { type: "mrkdwn", text: lines.join("\n") } },
+      {
+        type: "actions",
+        elements: [{ type: "button", text: { type: "plain_text", text: "Open dashboard" }, url: `${dashboardUrl}/dashboard`, style: "danger" }],
+      },
+    ],
+  };
 }
 
 /** A titled list of lines with a dashboard link, ready to post. */
@@ -203,16 +200,7 @@ export function slackNoticeMessage(title: string, lines: string[], dashboardUrl:
 const SLACK_SECTION_LIMIT = 3000;
 
 export async function sendSlackNotice(webhookUrl: string, title: string, lines: string[], dashboardUrl: string): Promise<void> {
-  if (!isValidSlackWebhookUrl(webhookUrl)) {
-    throw new Error("Refusing to send Slack alert: URL is not a hooks.slack.com webhook");
-  }
-  const res = await fetch(webhookUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(slackNoticeMessage(title, lines, dashboardUrl)),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) throw new Error(`Slack responded ${res.status}`);
+  await postSlack(webhookUrl, slackNoticeMessage(title, lines, dashboardUrl));
 }
 
 // Admin global Slack alert (for internal monitoring — not customer-facing).

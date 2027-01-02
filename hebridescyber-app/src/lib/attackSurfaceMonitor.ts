@@ -42,6 +42,7 @@
 import { createHash } from "node:crypto";
 import type { CaaRecord } from "node:dns";
 import { sendTracked } from "./chatAlertHealth";
+import { keepChatAlert } from "./chatWaiting";
 import { Resolver } from "node:dns/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readAlertsOff, type AlertKind } from "./alertKinds";
@@ -49,14 +50,14 @@ import { forPublicLog } from "./publicLog";
 import { isMissingSchemaError } from "./dbErrors";
 import { escapeHtml, sendEmail } from "./email";
 import { channelsFor, type OwnerContext } from "./emergingThreatAlerts";
-import { sendTeamsNotice } from "./msTeams";
+import { sendTeamsNotice, teamsNoticeMessage } from "./msTeams";
 import { planIncludes } from "./planAccess";
 import type { ReconResult } from "./scanners/recon";
 import { COMMON_DKIM_SELECTORS, checkDnssec, looksLikeDkimRecord } from "./scanners/dns";
 import { isWithinDomain, ownerDomain } from "./scanners/registrableDomain";
 import { recordSiteAlert } from "./siteAlertHistory";
 import type { SiteAlertChannel } from "./siteAlertHistoryText";
-import { sendSlackNotice } from "./slack";
+import { sendSlackNotice, slackNoticeMessage } from "./slack";
 import { recordNotice, sitePath } from "./notices";
 
 /** Hostnames listed in one alert; the rest are counted. */
@@ -478,7 +479,7 @@ export async function deliverNotice(supabase: SupabaseClient, owner: OwnerContex
   const channels = channelsFor(owner);
   if (channels.slack) {
     try {
-      await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackNotice(owner.slackWebhookUrl!, title, lines, dashboardUrl));
+      await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackNotice(owner.slackWebhookUrl!, title, lines, dashboardUrl), { triedAgain: true });
       sentTo.push("slack");
     } catch (err) {
       failed.push("slack");
@@ -487,12 +488,17 @@ export async function deliverNotice(supabase: SupabaseClient, owner: OwnerContex
   }
   if (channels.teams) {
     try {
-      await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, dashboardUrl));
+      await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, dashboardUrl), { triedAgain: true });
       sentTo.push("teams");
     } catch (err) {
       failed.push("teams");
       errors.push(`Teams failed: ${(err as Error).message}`);
     }
+  }
+  // One no channel took is sent again by the next run, unless there isn't one.
+  if (sentTo.length > 0 || notice.retried === false) {
+    if (failed.includes("slack")) await keepChatAlert(supabase, owner.ownerId, "slack", slackNoticeMessage(title, lines, dashboardUrl));
+    if (failed.includes("teams")) await keepChatAlert(supabase, owner.ownerId, "teams", teamsNoticeMessage(title, lines, dashboardUrl));
   }
   await recordSiteAlert(supabase, owner.ownerId, { kind, title, channels: sentTo, failed, ...(notice.retried === false && { retried: false as const }) });
   // Listed when it goes: one no channel took is sent, and listed, next time.

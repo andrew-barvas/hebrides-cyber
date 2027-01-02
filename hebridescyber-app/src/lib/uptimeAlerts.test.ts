@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-const m = vi.hoisted(() => ({ slack: vi.fn(), teams: vi.fn(), email: vi.fn(), push: vi.fn(), notice: vi.fn() }));
+const m = vi.hoisted(() => ({ slack: vi.fn(), teams: vi.fn(), email: vi.fn(), push: vi.fn(), notice: vi.fn(), keep: vi.fn(), drop: vi.fn() }));
+vi.mock("./chatWaiting", async (orig) => ({ ...(await orig<typeof import("./chatWaiting")>()), keepChatAlert: m.keep, dropChatAlert: m.drop }));
 vi.mock("./notices", () => ({ recordNotice: m.notice }));
 vi.mock("./pushAlerts", () => ({ sendPushAlert: m.push }));
-vi.mock("./slack", () => ({ sendSlackNotice: m.slack }));
-vi.mock("./msTeams", () => ({ sendTeamsNotice: m.teams }));
+vi.mock("./slack", async (orig) => ({ ...(await orig<typeof import("./slack")>()), sendSlackNotice: m.slack }));
+vi.mock("./msTeams", async (orig) => ({ ...(await orig<typeof import("./msTeams")>()), sendTeamsNotice: m.teams }));
 vi.mock("./email", async (orig) => ({ ...(await orig<typeof import("./email")>()), sendEmail: m.email }));
 
 import { buildUptimeMessage, sendUptimeAlert } from "./uptimeAlerts";
@@ -24,6 +25,8 @@ function db(sub: Record<string, unknown> | null, user: Record<string, unknown> |
 
 beforeEach(() => {
   m.notice.mockReset();
+  m.keep.mockReset();
+  m.drop.mockReset();
   m.slack.mockReset().mockResolvedValue(undefined);
   m.teams.mockReset().mockResolvedValue(undefined);
   m.email.mockReset().mockResolvedValue({ ok: true });
@@ -73,6 +76,21 @@ describe("sendUptimeAlert", () => {
     m.slack.mockRejectedValue(new Error("slack down"));
     await expect(sendUptimeAlert(db({ slack_webhook_url: "https://hooks.slack.com/x" }, { email: "me@example.co.uk" }), "o1", "down", "https://shop.example.co.uk")).resolves.toBe(true);
     expect(m.email).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps what a channel refuses under the site, and not when the whole alert will be repeated", async () => {
+    const slack = { slack_webhook_url: "https://hooks.slack.com/x" };
+    m.slack.mockRejectedValue(new Error("slack down"));
+    await sendUptimeAlert(db(slack, { email: "me@example.co.uk" }), "o1", "down", "https://shop.example.co.uk");
+    expect(m.keep).toHaveBeenCalledExactlyOnceWith(expect.anything(), "o1", "slack", expect.objectContaining({ text: expect.stringContaining("Site down: shop.example.co.uk") }), "uptime:shop.example.co.uk");
+    m.email.mockResolvedValue({ ok: false });
+    await sendUptimeAlert(db(slack, { email: "me@example.co.uk" }), "o1", "down", "https://shop.example.co.uk");
+    expect(m.keep).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets an older alert about the site once a newer one is posted, so 'down' can't arrive after 'back up'", async () => {
+    await sendUptimeAlert(db({ slack_webhook_url: "https://hooks.slack.com/x" }, null), "o1", "recovered", "https://shop.example.co.uk");
+    expect(m.drop).toHaveBeenCalledExactlyOnceWith(expect.anything(), "o1", "slack", "uptime:shop.example.co.uk");
   });
 
   it("escapes the host in the email body", async () => {

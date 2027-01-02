@@ -631,6 +631,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
       await seed("uptime_monitors", { owner, target_url: `https://${HOST}`, provider: "uptimerobot" });
       await seed("uptime_integrations", { owner, provider: "uptimerobot" });
       await seed("chat_alert_failures", { owner, channel: "slack" });
+      await seed("chat_waiting", { owner, channel: "slack", topic: HOST, message: {}, expires_at: at(1) });
       await db.pool.query("update users set terms_version = 'older' where id = $1", [ANN]);
       const { rows: [threat] } = await db.pool.query("select id from threats where slug = $1", [SLUG]);
       await seed("threat_owner_summaries", { owner, threat_id: threat.id, exposed: 1 });

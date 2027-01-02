@@ -17,11 +17,11 @@ type Link = { title: string; url: string };
 
 // A TextRun is shown exactly as written. A TextBlock or FactSet reads
 // markdown, and hostnames and vulnerability names aren't our text.
-function line(text: string, style: TextStyle = {}) {
+export function teamsLine(text: string, style: TextStyle = {}) {
   return { type: "RichTextBlock", inlines: [{ type: "TextRun", text, ...style }] };
 }
 
-const heading = (text: string, color?: TextStyle["color"]) => line(text, { weight: "Bolder", size: "Medium", ...(color && { color }) });
+const heading = (text: string, color?: TextStyle["color"]) => teamsLine(text, { weight: "Bolder", size: "Medium", ...(color && { color }) });
 
 function scoreColor(score: number): TextStyle["color"] {
   if (score < 40) return "Attention";
@@ -50,10 +50,10 @@ function cardMessage(summary: string, body: object[], links: Link[]) {
 
 /** A titled list of lines with a dashboard link, ready to post. */
 export const teamsNoticeMessage = (title: string, lines: string[], dashboardUrl: string) =>
-  cardMessage(title, [heading(title), ...lines.map((text) => line(text))], [{ title: "Open dashboard", url: dashboardUrl }]);
+  cardMessage(title, [heading(title), ...lines.map((text) => teamsLine(text))], [{ title: "Open dashboard", url: dashboardUrl }]);
 
 /** Posts one card. Throws unless the workflow accepted it. */
-async function postCard(webhookUrl: string, message: object): Promise<void> {
+export async function postTeams(webhookUrl: string, message: object): Promise<void> {
   if (isRetiredTeamsWebhookUrl(webhookUrl)) {
     throw new Error("Refusing to send Teams alert: Microsoft has retired this kind of webhook");
   }
@@ -75,6 +75,11 @@ async function postCard(webhookUrl: string, message: object): Promise<void> {
 
 /** New findings after a scan. Throws if it wasn't accepted, as the others do. */
 export async function sendTeamsAlert(webhookUrl: string, payload: SlackAlertPayload): Promise<void> {
+  await postTeams(webhookUrl, teamsAlertMessage(payload));
+}
+
+/** New findings after a scan, ready to post. */
+export function teamsAlertMessage(payload: SlackAlertPayload) {
   const {
     scanId,
     targetUrl,
@@ -107,18 +112,15 @@ export async function sendTeamsAlert(webhookUrl: string, payload: SlackAlertPayl
     ? `Hebrides Cyber — ${targetUrl} scored ${score}/100, ${newFindingsCount} new finding${newFindingsCount === 1 ? "" : "s"}`
     : `Hebrides Cyber — ${targetUrl} scored ${score}/100 (${findingsCount} finding${findingsCount === 1 ? "" : "s"})`;
 
-  await postCard(
-    webhookUrl,
-    cardMessage(
-      summaryLine,
-      [
-        heading(hasChangeData ? "Hebrides Cyber: new findings detected" : "Hebrides Cyber: scan complete"),
-        line(targetUrl),
-        line(`Score ${score}/100`, { weight: "Bolder", color: scoreColor(score) }),
-        { type: "FactSet", facts },
-      ],
-      [{ title: "View full report", url: reportUrl }],
-    ),
+  return cardMessage(
+    summaryLine,
+    [
+      heading(hasChangeData ? "Hebrides Cyber: new findings detected" : "Hebrides Cyber: scan complete"),
+      teamsLine(targetUrl),
+      teamsLine(`Score ${score}/100`, { weight: "Bolder", color: scoreColor(score) }),
+      { type: "FactSet", facts },
+    ],
+    [{ title: "View full report", url: reportUrl }],
   );
 }
 
@@ -128,33 +130,33 @@ export async function sendTeamsAlert(webhookUrl: string, payload: SlackAlertPayl
  * only marks an alert delivered after a send that was accepted.
  */
 export async function sendTeamsThreatAlert(webhookUrl: string, items: ThreatAlertItem[], dashboardUrl: string): Promise<void> {
-  if (items.length === 0) return;
+  if (items.length > 0) await postTeams(webhookUrl, teamsThreatMessage(items, dashboardUrl));
+}
 
+/** Newly exploited flaws that match, ready to post. */
+export function teamsThreatMessage(items: ThreatAlertItem[], dashboardUrl: string) {
   const shown = items.slice(0, THREAT_ALERT_ITEM_CAP);
   const title =
     items.length === 1
       ? "Hebrides Cyber: a newly exploited vulnerability matches your site"
       : `Hebrides Cyber: ${items.length} newly exploited vulnerabilities match your sites`;
   const lines = shown.flatMap((item) => [
-    line(`${item.cveId} on ${item.host}`, { weight: "Bolder" }),
-    line(`${item.vulnerabilityName ? `${item.vulnerabilityName}. ` : ""}${threatItemSummary(item)}.`),
+    teamsLine(`${item.cveId} on ${item.host}`, { weight: "Bolder" }),
+    teamsLine(`${item.vulnerabilityName ? `${item.vulnerabilityName}. ` : ""}${threatItemSummary(item)}.`),
   ]);
-  if (items.length > shown.length) lines.push(line(`${items.length - shown.length} more in the email`));
+  if (items.length > shown.length) lines.push(teamsLine(`${items.length - shown.length} more in the email`));
 
-  await postCard(
-    webhookUrl,
-    cardMessage(
-      title,
-      [
-        heading(title, "Attention"),
-        line("CISA has added these to its Known Exploited Vulnerabilities catalog: attackers are using them now.", { isSubtle: true }),
-        ...lines,
-      ],
-      [
-        { title: "Open dashboard", url: `${dashboardUrl}/dashboard` },
-        ...(items.length === 1 ? [{ title: "Latest report", url: items[0].reportUrl }] : []),
-      ],
-    ),
+  return cardMessage(
+    title,
+    [
+      heading(title, "Attention"),
+      teamsLine("CISA has added these to its Known Exploited Vulnerabilities catalog: attackers are using them now.", { isSubtle: true }),
+      ...lines,
+    ],
+    [
+      { title: "Open dashboard", url: `${dashboardUrl}/dashboard` },
+      ...(items.length === 1 ? [{ title: "Latest report", url: items[0].reportUrl }] : []),
+    ],
   );
 }
 
@@ -163,5 +165,5 @@ export async function sendTeamsThreatAlert(webhookUrl: string, items: ThreatAler
  * (attackSurfaceMonitor.ts). Throws on a non-2xx response.
  */
 export async function sendTeamsNotice(webhookUrl: string, title: string, lines: string[], dashboardUrl: string): Promise<void> {
-  await postCard(webhookUrl, teamsNoticeMessage(title, lines, dashboardUrl));
+  await postTeams(webhookUrl, teamsNoticeMessage(title, lines, dashboardUrl));
 }

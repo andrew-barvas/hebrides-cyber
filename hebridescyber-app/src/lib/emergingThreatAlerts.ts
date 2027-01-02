@@ -20,7 +20,8 @@
 //     matched against the same new KEV additions, as one more inventory per
 //     owner. Its rows carry kit_item_id and target_host "kit:<item id>".
 //     Before 088 the kit_items read fails and the run carries on without kit.
-import { sendTracked } from "./chatAlertHealth";
+import { sendTracked, type ChatChannel } from "./chatAlertHealth";
+import { keepChatAlert } from "./chatWaiting";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
 import { EVIDENCE_STATUSES, loadScanEvidence, scansWithEvidence } from "./scanEvidence";
@@ -40,7 +41,7 @@ import {
   type ScanCandidate,
   type ThreatMatch,
 } from "./emergingThreats";
-import { sendTeamsThreatAlert } from "./msTeams";
+import { sendTeamsThreatAlert, teamsThreatMessage } from "./msTeams";
 import { readAllRows } from "./pagedRead";
 import { planIncludes, plansFor } from "./planAccess";
 import { emergingThreatSteps } from "./scanners/remediationText";
@@ -50,7 +51,7 @@ import { collectTechInventory } from "./scanners/techInventory";
 import type { FingerprintResult } from "./scanners/fingerprint";
 import type { WebAppResult } from "./scanners/webapp";
 import { loadKev } from "./scanners/threatIntel";
-import { sendSlackThreatAlert, type ThreatAlertItem } from "./slack";
+import { sendSlackThreatAlert, slackThreatMessage, type ThreatAlertItem } from "./slack";
 import { hostInventory, matchStoredHost, type HostInventory } from "./kevRecheck/match";
 import { queueKevRechecks, type SiteMatch } from "./kevRecheck/service";
 import { recordNotice, sitePath } from "./notices";
@@ -527,23 +528,28 @@ export async function deliver(
     reportUrl: alertLink(i, siteUrl),
   }));
   const channels = channelsFor(owner);
+  const refused: Array<[ChatChannel, object]> = [];
   if (channels.slack) {
     try {
-      await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackThreatAlert(owner.slackWebhookUrl!, chatItems, siteUrl));
+      await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackThreatAlert(owner.slackWebhookUrl!, chatItems, siteUrl), { triedAgain: true });
       delivered = true;
     } catch (err) {
+      refused.push(["slack", slackThreatMessage(chatItems, siteUrl)]);
       errors.push(`Slack alert for owner ${owner.ownerId} failed: ${(err as Error).message}`);
     }
   }
   if (channels.teams) {
     try {
-      await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsThreatAlert(owner.teamsWebhookUrl!, chatItems, siteUrl));
+      await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsThreatAlert(owner.teamsWebhookUrl!, chatItems, siteUrl), { triedAgain: true });
       delivered = true;
     } catch (err) {
+      refused.push(["teams", teamsThreatMessage(chatItems, siteUrl)]);
       errors.push(`Teams alert for owner ${owner.ownerId} failed: ${(err as Error).message}`);
     }
   }
   if (delivered) {
+    // One no channel took is sent again by the next run.
+    for (const [channel, message] of refused) await keepChatAlert(supabase, owner.ownerId, channel, message);
     await recordNotice(supabase, { owner: owner.ownerId, kind: items.every((i) => i.kit) ? "kit-watch" : "emerging-threat", title: buildThreatAlertEmail(items, siteUrl).subject, path: sitePath(alertLink(items[0], siteUrl)) });
   }
   return { delivered, errors };

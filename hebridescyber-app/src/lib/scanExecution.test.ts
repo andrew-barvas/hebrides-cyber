@@ -70,10 +70,12 @@ vi.mock("./scanReport", async (orig) => {
   reportMock.mockImplementation(actual.buildScanReport);
   return { ...actual, buildScanReport: reportMock };
 });
-vi.mock("./slack", () => ({ sendSlackAlert: slackMock }));
-const { trackedMock } = vi.hoisted(() => ({ trackedMock: vi.fn((_db: unknown, _owner: string, _channel: string, send: () => Promise<void>) => send()) }));
+vi.mock("./slack", () => ({ sendSlackAlert: slackMock, slackAlertMessage: (p: { scanId: string }) => ({ slack: p.scanId }) }));
+const { keepMock } = vi.hoisted(() => ({ keepMock: vi.fn() }));
+vi.mock("./chatWaiting", () => ({ keepChatAlert: keepMock }));
+const { trackedMock } = vi.hoisted(() => ({ trackedMock: vi.fn((_db: unknown, _owner: string, _channel: string, send: () => Promise<void>, _opts?: unknown) => send()) }));
 vi.mock("./chatAlertHealth", () => ({ sendTracked: trackedMock }));
-vi.mock("./msTeams", () => ({ sendTeamsAlert: teamsMock }));
+vi.mock("./msTeams", () => ({ sendTeamsAlert: teamsMock, teamsAlertMessage: (p: { scanId: string }) => ({ teams: p.scanId }) }));
 vi.mock("./exploitability", async (orig) => {
   const actual = await orig<typeof import("./exploitability")>();
   return {
@@ -740,6 +742,7 @@ describe("executeScan: the Slack and Teams change alert", () => {
 
   beforeEach(() => {
     trackedMock.mockClear();
+    keepMock.mockReset().mockResolvedValue(undefined);
     slackMock.mockClear();
     teamsMock.mockClear();
   });
@@ -750,6 +753,18 @@ describe("executeScan: the Slack and Teams change alert", () => {
     expect(slackMock).toHaveBeenCalledWith(sub.slack_webhook_url, payload);
     expect(teamsMock).toHaveBeenCalledWith(sub.ms_teams_webhook_url, payload);
     expect(trackedMock.mock.calls.map(([, owner, channel]) => [owner, channel])).toEqual([["owner-1", "slack"], ["owner-1", "teams"]]);
+  });
+
+  it("keeps what a channel refuses, to send again, and only that", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    slackMock.mockRejectedValueOnce(new Error("Slack responded 503"));
+    await scanWith({ newFindings: 2, sub });
+    expect(keepMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), "owner-1", "slack", { slack: "scan-alert" });
+    expect(trackedMock.mock.calls[0][4]).toEqual({ triedAgain: true });
+    teamsMock.mockRejectedValueOnce(new Error("Teams responded 503"));
+    await scanWith({ newFindings: 2, sub });
+    expect(keepMock).toHaveBeenLastCalledWith(expect.anything(), "owner-1", "teams", { teams: "scan-alert" });
+    errors.mockRestore();
   });
 
   it("isn't sent when nothing is new, without a plan, on a lapsed or Basic plan, or with no webhook", async () => {
