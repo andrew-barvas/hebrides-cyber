@@ -1,5 +1,5 @@
 // Reminders about a test, sent once each by the daily job (send-due-reminders.ts,
-// migration 208): the customer can sign for their systems now, testing starts or
+// migration 210): the customer can sign for their systems now, testing starts or
 // its window closes soon, and a retest is planned, running out of time or can be
 // asked for. Each goes to the customer, and to us and the testers where they have
 // something to do.
