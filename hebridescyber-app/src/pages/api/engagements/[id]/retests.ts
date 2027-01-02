@@ -1,7 +1,10 @@
 // /api/engagements/<id>/retests — asking for fixed findings to be checked again
 // (migration 112).
-//   GET  → { terms, retests, items, permission }: what is left, every retest so
-//          far, the findings that can be chosen, and the end date being agreed to
+//   GET  → { terms, retests, items, until, work_read }: what is left, every retest
+//          so far, the findings that can be chosen, and the end date being agreed
+//          to. Each finding says whether the work list has it marked as fixed, and
+//          whether a scan has seen it since a retest passed. `work_read` is false
+//          when that couldn't be read
 //   POST { action: "request", itemIds, name, role, agree: true, note? }
 //   POST { action: "cancel", retestId } while it is still waiting
 // The engagement's owner only, session only (an admin can read). Asking is also
@@ -20,6 +23,7 @@ import { closeRetest, loadRetests, requestRetest, unprovedHosts } from "@/lib/en
 import { loadEngagement } from "@/lib/engagements";
 import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
 import { parseBody } from "@/lib/validate";
+import { currentTestState, loadTestFindings } from "@/lib/workList";
 
 const ROUTE = "engagements/[id]/retests";
 const LOAD_FAILED = { publicMessage: "Could not load the retests" };
@@ -37,6 +41,18 @@ const bodySchema = z.discriminatedUnion("action", [
 ]);
 
 type Item = { id: string; host: string; severity: string; title: string; outcome: string; retest_status: string };
+type Standing = { markedFixed: boolean; returned: boolean };
+
+/** Where the work list has each finding in this report, or null when that couldn't be read. */
+async function standings(engagement: { id: string; owner: string }): Promise<Map<string, Standing> | null> {
+  try {
+    const found = await loadTestFindings(supabaseAdmin, engagement.owner);
+    return new Map(found.filter((f) => f.engagementId === engagement.id).map((f) => [f.id, { markedFixed: currentTestState(f, false).state === "fixed_unchecked", returned: f.returned !== null }]));
+  } catch (err) {
+    console.error(`[${ROUTE}] the work list could not be read:`, (err as Error).message);
+    return null;
+  }
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET" && req.method !== "POST") {
@@ -47,11 +63,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!access) return;
   const { report, engagement } = access;
 
-  const [retests, terms, items, scope] = await Promise.all([
+  const [retests, terms, items, scope, work] = await Promise.all([
     loadRetests(supabaseAdmin, engagement.id),
     supabaseAdmin.from("engagements").select("retests_included, retest_days").eq("id", engagement.id).maybeSingle(),
     supabaseAdmin.from("engagement_report_items").select("id, host, severity, title, outcome, retest_status").eq("report_id", report.id).eq("included", true).order("priority", { ascending: true }),
     supabaseAdmin.from("engagement_scope_hosts").select("host").eq("engagement_id", engagement.id).eq("included", true).is("removed_at", null),
+    standings(engagement),
   ]);
   if (!retests.ok) return respondInternalError(res, ROUTE, retests.error, LOAD_FAILED);
   const failed = terms.error ?? items.error ?? scope.error;
@@ -62,11 +79,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const allowed = retestTerms({ state: engagement.state, included: retests_included, days: retest_days, publishedAt: report.published_at, statuses: retests.data.map((r) => r.status), now });
   // Only systems still in the engagement's scope: a retest can't widen it.
   const inScope = new Set(((scope.data ?? []) as Array<{ host: string }>).map((h) => h.host));
-  const choices = ((items.data ?? []) as Item[]).filter((i) => canRetestItem(i) && inScope.has(i.host));
+  const choices = ((items.data ?? []) as Item[]).filter((i) => canRetestItem(i, work?.get(i.id)?.returned) && inScope.has(i.host));
 
   if (req.method === "GET") {
     res.setHeader("Cache-Control", "private, no-store");
-    return res.status(200).json({ terms: allowed, retests: retests.data, items: choices.map(({ id, host, severity, title }) => ({ id, host, severity, title })), until: retestUntil(now).toISOString() });
+    return res.status(200).json({ terms: allowed, retests: retests.data, items: choices.map(({ id, host, severity, title }) => ({ id, host, severity, title, marked_fixed: work?.get(id)?.markedFixed ?? false, returned: work?.get(id)?.returned ?? false })), work_read: work !== null, until: retestUntil(now).toISOString() });
   }
 
   const body = parseBody(bodySchema, req.body, res);
@@ -85,6 +102,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (holdsSecret(body.note)) return res.status(400).json({ error: HOLDS_SECRET });
   if (allowed.problem) return res.status(409).json({ error: allowed.problem });
   const chosen = choices.filter((i) => body.itemIds.includes(i.id));
+  // One that came back can only be told apart from one still fixed by reading the work list.
+  const mayBeBack = (i: Item) => body.itemIds.includes(i.id) && i.retest_status === "fixed" && canRetestItem(i, true) && inScope.has(i.host);
+  if (work === null && ((items.data ?? []) as Item[]).some(mayBeBack)) return res.status(503).json({ error: "We couldn't check which findings can be tested again. Nothing was sent. Try again in a minute." });
   if (chosen.length !== new Set(body.itemIds).size) return res.status(400).json({ error: "One of those findings can't be tested again. Reload and choose from the list." });
 
   const until = retestUntil(now);
