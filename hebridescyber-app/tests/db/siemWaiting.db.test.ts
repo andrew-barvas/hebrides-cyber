@@ -17,7 +17,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("events waiting to be sent (real Postgres)", 
   const count = async () => (await q("select 1 from siem_waiting")).rowCount;
   beforeAll(async () => {
     db = await createTestDb();
-    await q(readMigration("209_siem_waiting.sql")); // again: it must be safe to re-run
+    await q(readMigration("212_siem_waiting.sql")); // again: it must be safe to re-run
     await q("insert into auth.users (id, email) values ($1, 'o@waiting.test')", [OWNER]);
   });
   afterAll(async () => {
