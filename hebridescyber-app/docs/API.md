@@ -1970,6 +1970,9 @@ while the board is paused, and 600 requests an hour per account (`429` with
   sets the date of a waiting retest, or clears it with `null`. It must be in the
   future and inside the customer's permission (`400`), and the retest must still
   be waiting (`409`). The customer is told.
+- `GET /api/admin/engagement-schedule` → `{ entries }`: every test and waiting
+  retest still to be done, in date order, each with its testers and `issues`, what
+  needs sorting out in words. Admins only. Reads only.
 - `GET /api/admin/engagement-threats?engagementId=` → `{ leads }`: what Threat
   Watch has open on the systems in scope. Admins and assigned testers. Reads only.
 - `GET /api/engagements/{id}/report-docx?version=board` → the same report as a
