@@ -62,6 +62,7 @@ beforeEach(() => {
       ],
       engagement_tester_access: [{ id: id(1, "9"), engagement_id: MINE, owner: OWNER, tester_id: TESTER, may_open_secrets: false, ends_at: soon(4), assigned_at: soon(-1), removed_at: null }],
       engagement_screenshots: [],
+      engagement_leftovers: [{ id: id(1, "6"), engagement_id: MINE, owner: OWNER, host: "a.example", kind: "account", what: "test-1", how_to_remove: "", status: "there" }],
       engagement_secrets: [],
       engagement_reports: [],
       finding_library: [{ id: id(1, "7"), title: "Old TLS", severity: "low" }],
@@ -90,11 +91,22 @@ async function call(who: string, method: string, route: string, body?: object, q
 const PROGRESS = "admin/engagement-progress";
 const SHOTS = "admin/engagement-screenshots";
 const HANDLING = "admin/engagement-handling";
+const LEFT = "admin/engagement-leftovers";
 const post = (route: string, body: object, engagementId = MINE) => call(TESTER, "POST", route, { engagementId, ...body });
 const row = (fid: string) => db.tables.engagement_findings.find((f) => f.id === fid)!;
 const live = () => db.tables.engagement_tester_access[0];
 const ADD = { action: "add_finding", finding: { host: "a.example", title: "Weak lock-out", severity: "high" } };
 const reads = (engagementId = MINE) => call(TESTER, "GET", PROGRESS, undefined, { engagementId });
+
+it("lets a tester record what they added and clear it, on their own engagement only", async () => {
+  const added = { action: "add", host: "a.example", kind: "file", what: "test.txt" };
+  expect((await post(LEFT, added)).status).toBe(201);
+  expect((await post(LEFT, { action: "removed", id: id(1, "6") })).status).toBe(200);
+  expect(db.tables.engagement_leftovers.map((l) => l.status)).toContain("removed");
+  expect((await post(LEFT, added, OTHER)).status).toBe(403);
+  live().removed_at = soon(0);
+  expect((await post(LEFT, added)).status).toBe(403);
+});
 
 describe("everything not listed is refused", () => {
   const names = Object.keys(routes).map((f) => f.replace("../../pages/api/", "").replace(/\.ts$/, ""));
@@ -125,6 +137,9 @@ describe("everything not listed is refused", () => {
     [HANDLING, "erase", { secretId: id(1, "8") }],
     [HANDLING, "retention", { days: 30 }],
     [SHOTS, "made_up", {}],
+    [LEFT, "ask_customer", { id: id(1, "6"), howToRemove: "Delete it" }],
+    [LEFT, "still_there", { id: id(1, "6") }],
+    [LEFT, "delete", { id: id(1, "6") }],
   ])("%s %s", async (route, action, body) => {
     expect((await post(route, { action, ...body })).status).toBe(403);
   });

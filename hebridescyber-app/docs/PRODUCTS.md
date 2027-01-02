@@ -356,6 +356,10 @@ flowchart LR
 - **Screenshots.** An analyst can add pictures to a finding as evidence. They
   are encrypted, the customer sees them once the finding is confirmed, and they
   are deleted with the rest of the evidence.
+- **Clearing up.** Testers record anything they add to a customer's system, such
+  as a test account, and mark it when they remove it. The customer sees the list,
+  and is asked to remove what we can't. A report can't be published until each
+  one is dealt with, and it says what became of them.
 - **The report.** An analyst writes it, the customer reads and downloads it.
   It says what was tested and what wasn't.
 - **After the report.** Two retests within 60 days unless the engagement says

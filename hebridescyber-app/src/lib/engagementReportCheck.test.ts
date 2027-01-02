@@ -24,6 +24,7 @@ const input = (over: Partial<CheckInput> = {}): CheckInput => ({
   coverage: fullCoverage([]).map((c) => ({ ...c, status: "done" as const })),
   checklist: [],
   logEntries: 3,
+  leftovers: [],
   scanned: [],
   scope: [{ host: "shop.example", included: true, removed_at: null }],
   ...over,
@@ -40,6 +41,19 @@ it("won't pass an area marked done while its checklist has tests left", () => {
 
 it("has nothing to say about a finished report", () => {
   expect(check()).toEqual({ must_fix: [], worth_a_look: [] });
+});
+
+describe("something we added to their systems", () => {
+  const left = (over: object = {}) => ({ id: "l1", host: "shop.example", kind: "account" as const, what: "test-1", how_to_remove: "", status: "there" as const, status_at: "2026-12-10T00:00:00Z", created_at: "2026-12-10T00:00:00Z", ...over });
+
+  it("stops publishing while it is still there, in every state, and names it", () => {
+    expect(check({ leftovers: [left()] }).must_fix).toEqual([expect.objectContaining({ rule: "left_behind", to: "engagement-left-behind", text: expect.stringContaining('"test-1" on shop.example') })]);
+    for (const state of ["aborted", "closed"] as const) expect(must({ state, leftovers: [left()] })).toContain("left_behind");
+  });
+
+  it("doesn't once it is removed, or the customer has been asked to", () => {
+    for (const status of ["removed", "asked", "customer_removed"] as const) expect(must({ leftovers: [left({ status })] })).toEqual([]);
+  });
 });
 
 describe("what already stopped publishing", () => {

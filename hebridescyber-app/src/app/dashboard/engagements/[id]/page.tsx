@@ -13,6 +13,7 @@ import { useParams } from "next/navigation";
 import { useAppSession } from "@/components/app-shell/AppShell";
 import { AddToCalendar } from "@/components/engagements/AddToCalendar";
 import { FixDates } from "@/components/engagements/FixDates";
+import { Leftovers } from "@/components/engagements/Leftovers";
 import { MessageThread } from "@/components/engagements/MessageThread";
 import { ReadinessList } from "@/components/engagements/ReadinessList";
 import { RiskDecisions } from "@/components/engagements/RiskDecisions";
@@ -22,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { CONTACT_LABEL, STATE_LABEL, STOP_EFFECT, authorisationEndsBeforeWindow, authorisationExpiryFor, canAuthorise, canStop, canTakeOut, formatWhen, testingAllowedNow } from "@/lib/engagementStatus";
+import { CONTACT_LABEL, STATE_LABEL, STOP_EFFECT, authorisationEndsBeforeWindow, authorisationExpiryFor, canAuthorise, canRecordProgress, canStop, canTakeOut, formatWhen, testingAllowedNow } from "@/lib/engagementStatus";
 import { readinessOpen } from "@/lib/engagementReadiness";
 import type { EngagementView } from "@/lib/engagements";
 import EngagementProgressSection from "./EngagementProgressSection";
@@ -248,6 +249,17 @@ export default function EngagementStatusPage() {
             </div>
           </CardHeader>
           <RiskDecisions key={String(reportPublished)} engagementId={engagement.id} accessToken={accessToken} />
+        </Card>
+      )}
+      {accessToken && (canRecordProgress(engagement.state) || engagement.state === "closed") && (
+        <Card className="mt-6">
+          <CardHeader>
+            <div>
+              <CardTitle as="h2">Added to your systems</CardTitle>
+              <CardDescription>Anything our test recorded adding, such as a test account, and whether it has been removed. If we can&apos;t remove something ourselves, we ask you to.</CardDescription>
+            </div>
+          </CardHeader>
+          <Leftovers key={`${engagement.state}-${reportPublished}`} engagementId={engagement.id} accessToken={accessToken} as="customer" />
         </Card>
       )}
       {accessToken && (

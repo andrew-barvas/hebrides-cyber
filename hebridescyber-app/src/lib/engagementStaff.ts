@@ -21,6 +21,7 @@ export const TESTER_MAY = {
   "engagement-threats": ["read"],
   "engagement-screenshots": ["read", "add", "remove"],
   "engagement-handling": ["read", "add", "open"],
+  "engagement-leftovers": ["read", "add", "removed"],
 } as const satisfies Record<string, readonly string[]>;
 export type SharedRoute = keyof typeof TESTER_MAY;
 

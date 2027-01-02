@@ -13,6 +13,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Label } from "@/components/ui/input";
 import { FixDates } from "@/components/engagements/FixDates";
+import { Leftovers } from "@/components/engagements/Leftovers";
 import { MessageThread } from "@/components/engagements/MessageThread";
 import { PauseTesting } from "@/components/engagements/PauseTesting";
 import { isTestable, pausesOn } from "@/lib/engagementPauseRules";
@@ -21,7 +22,8 @@ import { RiskDecisions } from "@/components/engagements/RiskDecisions";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminEngagementSummary, ContactKind, EngagementView, ScopeChanges, WindowProblem } from "@/lib/engagements";
 import { NEXT_STATE, SCOPE_REFUSAL_TEXT, SHA256, WINDOW_PROBLEM_TEXT, describeBlockers, describeRefusal, editedDates, fromLocalInput, parseHosts, passiveRunWarning, toLocalInput } from "@/lib/engagementAdmin";
-import { CONTACT_LABEL, STATE_LABEL, STOP_EFFECT, canStop, canTakeOut, formatWhen } from "@/lib/engagementStatus";
+import { CONTACT_LABEL, STATE_LABEL, STOP_EFFECT, canRecordProgress, canStop, canTakeOut, formatWhen } from "@/lib/engagementStatus";
+import { REPORT_ANCHORS } from "@/lib/engagementReportRules";
 import type { EngagementTotals } from "@/lib/engagementTotals";
 import { cn } from "@/lib/utils";
 import { ApiError, apiFetch } from "../_shared";
@@ -494,6 +496,12 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
       <EngagementTesterAccessPanel engagementId={id} state={e.state} expiresAt={e.expires_at} token={token} />
 
       <EngagementProgressPanel engagementId={id} state={e.state} hosts={view.scope.filter((h) => h.included || h.takenOut).map((h) => h.host)} token={token} />
+
+      <section id={REPORT_ANCHORS.leftovers} tabIndex={-1} className="space-y-3 border-t border-cyberborder pt-4">
+        <CardTitle as="h3">What we added to their systems</CardTitle>
+        <p className="text-sm text-cybermuted">Test accounts, uploaded files, test orders. The report can&apos;t be published until each one is removed or the customer has been asked to remove it. The customer sees this list.</p>
+        <Leftovers key={`l-${e.state}`} engagementId={id} accessToken={token} as="admin" canAdd={canRecordProgress(e.state)} hosts={view.scope.filter((h) => h.included || h.takenOut).map((h) => h.host)} />
+      </section>
 
       <EngagementReportPanel engagementId={id} state={e.state} token={token} />
 

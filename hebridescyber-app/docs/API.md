@@ -1988,6 +1988,15 @@ while the board is paused, and 600 requests an hour per account (`429` with
 - `GET /api/admin/engagement-schedule` → `{ entries }`: every test and waiting
   retest still to be done, in date order, each with its testers and `issues`, what
   needs sorting out in words. Admins only. Reads only.
+- `GET /api/engagements/{id}/leftovers` → `{ leftovers }`: what our test added to
+  the customer's systems (`host`, `kind`, `what`, `how_to_remove`, `status`,
+  `status_at`). `status` is `there`, `asked`, `removed` or `customer_removed`.
+  Owner and admins, session only. `POST { id }` is the owner saying they removed
+  one they were asked to (`409` for any other).
+- `GET` and `POST /api/admin/engagement-leftovers`: the same list for our side.
+  Actions `add` and `removed` are for admins and assigned testers; `ask_customer`
+  (needs `howToRemove`, and tells the customer), `still_there` and `delete` are
+  for admins. Records only: nothing is sent to the customer's systems.
 - `GET /api/admin/engagement-threats?engagementId=` → `{ leads }`: what Threat
   Watch has open on the systems in scope. Admins and assigned testers. Reads only.
 - `GET /api/engagements/{id}/calendar` → the test's dates still to come, as a

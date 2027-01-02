@@ -28,6 +28,7 @@ let screenshots: object[];
 /** One finished, confirmed finding on an agreed system, unless a test says otherwise. */
 let items: Array<Record<string, unknown>>;
 let logged: object[];
+let leftovers: object[];
 /** Tables whose reads fail. */
 let failing: string[];
 
@@ -44,6 +45,7 @@ function respond(c: Call): { data: unknown; error: unknown } {
   if (c.table === "engagement_screenshots") return { data: screenshots, error: null };
   if (c.table === "engagement_checklist") return { data: checklist, error: null };
   if (c.table === "engagement_activity") return { data: logged, error: null };
+  if (c.table === "engagement_leftovers") return { data: leftovers, error: null };
   if (c.table === "engagement_scope_hosts") return { data: [{ host: "a.example", included: true, removed_at: null }], error: null };
   if (c.table === "engagements") return { data: { evidence_deleted_at: null, coverage_lists: ["web"] }, error: null };
   if (c.table === "webhooks") return { data: [{ id: "w1", events: ["engagement.report_published"], disabled_at: null }], error: null };
@@ -98,6 +100,7 @@ beforeEach(() => {
   screenshots = [];
   items = [{ id: ITEM, priority: 1, host: "a.example", check_id: "headers.hsts", severity: "medium", title: "Missing HSTS", included: true, outcome: "confirmed", evidence: "No header", business_impact: "Visitors can be redirected", remediation: "Add it", analyst_note: "", cvss_vector: null, retest_status: "not_retested" }];
   logged = [{ id: "log-1" }];
+  leftovers = [];
   failing = [];
 });
 
@@ -345,6 +348,20 @@ describe("/api/admin/engagement-reports/<id>", () => {
     calls = [];
     expect((await patch({ status: "draft" })).status).toBe(200);
     expect(reportUpdate()).toMatchObject({ status: "draft", scanner_results: null });
+  });
+
+  it("won't publish while something we added is still there, then keeps what became of it", async () => {
+    const left = { id: "l1", host: "a.example", kind: "account", what: "test-1", how_to_remove: "Users", status: "there", status_at: "2027-01-03T10:00:00Z", created_at: "2027-01-02T10:00:00Z" };
+    leftovers = [left];
+    const refused = await patch({ status: "published" });
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.body)).toContain("test-1");
+    leftovers = [{ ...left, status: "asked" }];
+    calls = [];
+    expect((await patch({ status: "published" })).status).toBe(200);
+    expect(calls.find((c) => c.op === "update" && c.table === "engagement_reports")?.payload).toMatchObject({ left_behind: [{ host: "a.example", kind: "account", what: "test-1", status: "asked", status_at: "2027-01-03T10:00:00Z" }] });
+    failing = ["engagement_leftovers"];
+    expect((await patch({ status: "published" })).status).toBe(500);
   });
 
   it("won't publish with a serious scanner result nobody has answered", async () => {

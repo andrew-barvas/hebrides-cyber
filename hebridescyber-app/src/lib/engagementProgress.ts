@@ -16,6 +16,7 @@ import { summariseDefence, type DefenceResponse, type DefenceSummary } from "./e
 import { loadScreenshots, type Screenshot } from "./engagementScreenshots";
 import { MAX_REPORT_ITEMS, draftReportItems, loadEngagementFindings, loadEngagementScans, type DraftEngagementItem } from "./engagementReports";
 import type { EngagementRow } from "./engagements";
+import { canRecordProgress } from "./engagementStatus";
 import { loadFindingThreats, type FindingThreat } from "./engagementThreats";
 import type { FindingSeverity } from "./findingsView";
 import { normaliseScopeHost } from "./exploitability/scope/scopeGuard";
@@ -38,12 +39,7 @@ export async function countEntries(admin: SupabaseClient, table: "engagement_fin
   return error ? { ok: false, error } : { ok: true, data: (data ?? []).length };
 }
 
-const RECORDABLE: ReadonlySet<EngagementState> = new Set(["in_window", "reported", "aborted"]);
-
-/** Findings and the test log can be written once testing could have started, until the engagement is closed. */
-export function canRecordProgress(state: EngagementState): boolean {
-  return RECORDABLE.has(state);
-}
+export { canRecordProgress };
 
 /** Why the record can't change in this state, or null when it can. */
 export function whyNotRecordable(state: EngagementState): string | null {

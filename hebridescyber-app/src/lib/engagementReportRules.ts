@@ -45,7 +45,7 @@ export const BAND_LABEL: Readonly<Record<string, string>> = {
 };
 
 /** Where the check before publishing (engagementReportCheck.ts) sends the analyst: ids on the engagement's admin page. */
-export const REPORT_ANCHORS = { report: "engagement-report", areas: "engagement-test-areas", findings: "engagement-findings", log: "engagement-test-log" } as const;
+export const REPORT_ANCHORS = { report: "engagement-report", areas: "engagement-test-areas", findings: "engagement-findings", log: "engagement-test-log", leftovers: "engagement-left-behind" } as const;
 
 /** Shown beside every list of control references (engagementControls.ts). */
 export const RELATED_CONTROLS_NOTE = "Related controls, not an assessment against them.";

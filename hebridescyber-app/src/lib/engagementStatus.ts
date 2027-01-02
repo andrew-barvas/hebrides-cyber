@@ -71,6 +71,13 @@ export function formatWhen(iso: string | null | undefined, locale?: string, time
   return new Intl.DateTimeFormat(locale ?? "en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone }).format(new Date(t));
 }
 
+const RECORDABLE: ReadonlySet<EngagementState> = new Set(["in_window", "reported", "aborted"]);
+
+/** Findings and the test log can be written once testing could have started, until the engagement is closed. */
+export function canRecordProgress(state: EngagementState): boolean {
+  return RECORDABLE.has(state);
+}
+
 export const CONTACT_LABEL: Readonly<Record<string, string>> = {
   authoriser: "Authorised by",
   technical: "Technical contact",

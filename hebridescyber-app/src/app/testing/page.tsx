@@ -8,13 +8,14 @@ import Link from "next/link";
 import { ApiError, apiFetch } from "@/app/admin/_shared";
 import EngagementProgressPanel from "@/app/admin/_tabs/EngagementProgressPanel";
 import TesterSecretsPanel from "@/components/engagements/TesterSecretsPanel";
+import { Leftovers } from "@/components/engagements/Leftovers";
 import { PauseTesting } from "@/components/engagements/PauseTesting";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Label } from "@/components/ui/input";
-import { CONTACT_LABEL, STATE_LABEL, formatWhen } from "@/lib/engagementStatus";
+import { CONTACT_LABEL, STATE_LABEL, canRecordProgress, formatWhen } from "@/lib/engagementStatus";
 import { isTestable } from "@/lib/engagementPauseRules";
 import { speedText } from "@/lib/speedLimit";
 import type { TesterEngagement, TesterView } from "@/lib/testerView";
@@ -167,6 +168,11 @@ function Work({ id, token, onStopped }: { id: string; token: string; onStopped: 
       <Stop id={id} token={token} onStopped={() => onStopped(e.reference)} />
       <TesterSecretsPanel engagementId={id} hosts={wasTested} token={token} />
       <EngagementProgressPanel engagementId={id} state={e.state} hosts={wasTested} token={token} tester />
+      <section className="space-y-3 border-t border-cyberborder pt-4">
+        <CardTitle as="h3">What you added to their systems</CardTitle>
+        <p className="text-sm text-cybermuted">Record every test account, file or order you leave on a system as you make it, and mark it when you remove it. The customer sees this list.</p>
+        <Leftovers engagementId={id} accessToken={token} as="tester" canAdd={canRecordProgress(e.state)} hosts={wasTested} />
+      </section>
     </Card>
   );
 }

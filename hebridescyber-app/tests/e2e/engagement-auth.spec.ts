@@ -171,10 +171,11 @@ test("the stop button asks once, sends the reason, and the page then shows the e
 });
 
 for (const width of [1280, 375]) {
-  test(`getting ready, and accepting a risk, at ${width}px`, async ({ page }) => {
+  test(`getting ready, clearing up, and accepting a risk, at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     let status = "todo";
     let decision: Record<string, unknown> | null = null;
+    let left = "asked";
     await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
     const api = await mockApi(page, {
       [`GET /api/engagements/${ID}`]: { json: view("in_window") },
@@ -190,12 +191,19 @@ for (const width of [1280, 375]) {
         return { status: 201, json: { ok: true } };
       },
       [`GET /api/engagements/${ID}/testers`]: { json: { testers: [{ name: "Test Person", role: "Tester", qualifications: [] }] } },
+      [`GET /api/engagements/${ID}/leftovers`]: () => ({ json: { leftovers: [{ id: "l1", host: "shop.example.com", kind: "account", what: "the account test-1", how_to_remove: "Customers, then Delete", status: left, status_at: "2027-01-03T10:00:00Z", created_at: "2027-01-02T10:00:00Z" }] } }),
+      [`POST /api/engagements/${ID}/leftovers`]: () => {
+        left = "customer_removed";
+        return { json: { ok: true } };
+      },
     });
     await page.goto(`/dashboard/engagements/${ID}`);
     await expect(page.getByText("0 of 1 sorted")).toBeVisible();
     await page.getByRole("button", { name: "Done: Backups are recent" }).click();
     await expect(page.getByText("1 of 1 sorted")).toBeVisible();
     await expect(page.getByText("Test Person,")).toBeVisible();
+    await page.getByRole("button", { name: "I've removed it: the account test-1 on shop.example.com" }).click();
+    await expect(page.getByText("You told us you removed it on 3 Jan 2027.")).toBeVisible();
 
     await page.getByRole("button", { name: "Accept the risk: Outdated server software on shop.example.com" }).click();
     await page.getByLabel("Why not fix it now?").fill("The shop is being replaced");

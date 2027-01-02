@@ -22,6 +22,7 @@ import { coverageProblem } from "@/lib/engagementCoverage";
 import { alertCustomer } from "@/lib/engagementAlerts";
 import { queueReportPublished } from "@/lib/engagementEvents";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
+import { leftBehind, type LeftBehind } from "@/lib/engagementLeftovers";
 import { addedProblems, checkReport, describeProblems, loadCheckInput } from "@/lib/engagementReportCheck";
 import { keepReportVersion } from "@/lib/engagementReportVersions";
 import { reportReliedOn } from "@/lib/engagementRetests";
@@ -90,6 +91,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     let passed: string[] = [];
     /** What became of everything a scanner reported, as it stands at this moment. The report keeps it. */
     let counted: ScannerResults | null = null;
+    /** What we added to their systems and what became of it, kept the same way. */
+    let added: LeftBehind[] | null = null;
     if (publishing || correcting) {
       const loaded = await loadEngagement(supabaseAdmin, report.engagement_id);
       if (loaded.status !== "ok") return res.status(500).json({ error: loaded.status === "error" ? (loaded.error.message ?? "Could not load the engagement") : "Could not load the engagement" });
@@ -105,10 +108,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (problem) return res.status(409).json({ error: problem, state: next.state });
         if (check.must_fix.length > 0) return res.status(409).json({ error: `The report can't be published yet. ${describeProblems(check.must_fix)}`, check });
         counted = countScannerResults(next);
+        added = leftBehind(next.leftovers);
         passed = [...new Set(check.worth_a_look.map((p) => p.rule))];
       } else {
-        const added = addedProblems(checkReport(stored), check);
-        if (added.length > 0) return res.status(409).json({ error: `The customer can already read this report, and this change would add a problem to it. ${describeProblems(added)}` });
+        const worse = addedProblems(checkReport(stored), check);
+        if (worse.length > 0) return res.status(409).json({ error: `The customer can already read this report, and this change would add a problem to it. ${describeProblems(worse)}` });
       }
     }
 
@@ -123,12 +127,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Held from here to endSave, and only if it is still as read above: a customer
     // acknowledging meanwhile freezes it, and this must not undo that.
     if (isBeingSaved(report)) return res.status(409).json({ error: BEING_SAVED });
-    const held = await startSave(supabaseAdmin, "engagement_reports", id, report, { ...(body.summary !== undefined ? { summary: body.summary } : {}), ...(editing ? { last_edited_by: adminId } : {}), ...(publishing ? { scanner_results: counted } : {}) });
+    const held = await startSave(supabaseAdmin, "engagement_reports", id, report, { ...(body.summary !== undefined ? { summary: body.summary } : {}), ...(editing ? { last_edited_by: adminId } : {}), ...(publishing ? { scanner_results: counted, left_behind: added } : {}) });
     if (!held.ok) return res.status(500).json({ error: held.error.message });
     const token = held.data;
     if (!token) return res.status(409).json({ error: "The report changed while you were editing it (the customer may have acknowledged it). Reload and try again." });
     const stop = async (message: string) => {
-      await endSave(supabaseAdmin, "engagement_reports", id, token, publishing ? { scanner_results: null } : {});
+      await endSave(supabaseAdmin, "engagement_reports", id, token, publishing ? { scanner_results: null, left_behind: null } : {});
       return res.status(500).json({ error: message });
     };
     for (const item of body.items ?? []) {
@@ -150,7 +154,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!copy.ok) return stop(publishing ? `The report wasn't published, because a copy of it couldn't be kept (${copy.error.message}). It is still a draft.` : `Your changes were saved, but no copy of the corrected report was kept (${copy.error.message}). Save again to keep one.`);
       kept = copy.data;
     }
-    const done = await endSave(supabaseAdmin, "engagement_reports", id, token, moving ? { status: body.status, published_at: publishing ? publishedAt : null, ...(publishing ? {} : { scanner_results: null }) } : {});
+    const done = await endSave(supabaseAdmin, "engagement_reports", id, token, moving ? { status: body.status, published_at: publishing ? publishedAt : null, ...(publishing ? {} : { scanner_results: null, left_behind: null }) } : {});
     if (!done.ok) return res.status(500).json({ error: done.error.message });
     const saved = done.data;
     if (editing && report.status === "published") {

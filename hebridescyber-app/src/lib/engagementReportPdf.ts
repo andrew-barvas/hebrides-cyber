@@ -24,6 +24,7 @@ import { loadRetests } from "./engagementRetests";
 import { withControls, type ControlRef } from "./engagementControls";
 import { withCves } from "./engagementThreats";
 import { BAND_LABEL, OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, TEST_METHOD, TEST_METHOD_TITLE, controlsByFramework } from "./engagementReportRules";
+import { leftBehindText, type LeftBehind } from "./engagementLeftovers";
 import { scannerResultsText, type ScannerResults } from "./ruleOut";
 import { SCOPE_CHANGE_LABEL, loadScopeChanges, type ScopeChange } from "./engagementScopeChanges";
 import { openScreenshot, reportScreenshots, type Screenshot } from "./engagementScreenshots";
@@ -72,6 +73,8 @@ export type EngagementPdfInput = {
   report: { status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
   /** What became of everything a scanner reported, as saved on publishing (migration 213). */
   scannerResults?: ScannerResults | null;
+  /** What we added to their systems, as it stood when it was published. Null: nothing was recorded, or nobody was recording yet. */
+  leftBehind?: LeftBehind[] | null;
   items: EngagementPdfItem[];
   inScope: string[];
   outOfScope: string[];
@@ -344,6 +347,7 @@ ${STYLE}</head>
   ${input.scopeChanges?.some((c) => c.change !== "taken_out") ? `<p><b>Changed part-way</b> (each system was tested only while it was in scope)</p>${hostList(input.scopeChanges.map((c) => `${c.host}, ${SCOPE_CHANGE_LABEL[c.change]} ${day(c.at)}`), "")}` : ""}
   <p>${engagement.roe_document_ref ? `Testing followed the signed rules of engagement (${e(engagement.roe_document_ref)}, signed ${e(day(engagement.roe_signed_at))}). ` : ""}Testing was limited to the systems in scope and the agreed testing window.</p>
   ${speedSection(engagement)}
+  ${input.leftBehind?.length ? `<p><b>Added to your systems during testing</b>, and what became of it when this report was published</p>${hostList(leftBehindText(input.leftBehind), "")}` : ""}
 
   ${coverageSection(input.coverage ?? [])}
 
@@ -385,10 +389,10 @@ const ITEM_COLUMNS = "id, host, check_id, severity, title, priority, outcome, ex
 
 /** The report, its engagement, scope and included items; null when there's no such report. Throws on a read error. */
 export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId: string): Promise<EngagementReportForPdf | null> {
-  const { data: report, error } = await admin.from("engagement_reports").select("engagement_id, owner, status, summary, published_at, acknowledged_at, scanner_results").eq("id", reportId).maybeSingle();
+  const { data: report, error } = await admin.from("engagement_reports").select("engagement_id, owner, status, summary, published_at, acknowledged_at, scanner_results, left_behind").eq("id", reportId).maybeSingle();
   if (error) throw new Error(error.message);
   if (!report) return null;
-  const r = report as { engagement_id: string; owner: string; status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null; scanner_results?: ScannerResults | null };
+  const r = report as { engagement_id: string; owner: string; status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null; scanner_results?: ScannerResults | null; left_behind?: LeftBehind[] | null };
   const [engagement, scope, items, coverage, activity, retests, shots, scopeChanges] = await Promise.all([
     admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at, evidence_deleted_at, max_requests_per_second, speed_checks_not_run").eq("id", r.engagement_id).maybeSingle(),
     admin.from("engagement_scope_hosts").select("host, included, taken_out_at").eq("engagement_id", r.engagement_id).is("removed_at", null),
@@ -429,6 +433,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
     engagement: engagement.data as EngagementPdfInput["engagement"],
     report: { status: r.status, summary: r.summary, published_at: r.published_at, acknowledged_at: r.acknowledged_at },
     scannerResults: r.scanner_results ?? null,
+    leftBehind: r.left_behind ?? null,
     items: listed.data.map(({ id, ...i }) => ({ ...i, retest_note: noteFor(id, i.retest_status), screenshots: shots.data(i.host, i.check_id), attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
     inScope: hosts.filter((h) => h.included).map((h) => h.host).sort(),
     outOfScope: hosts.filter((h) => !h.included && !h.taken_out_at).map((h) => h.host).sort(),
