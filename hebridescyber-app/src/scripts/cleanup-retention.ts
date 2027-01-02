@@ -199,7 +199,7 @@ async function main() {
     console.log(`[retention] deleted ${waiting.deleted} siem_waiting row(s) older than ${WAITING_DAYS} days.`);
   }
 
-  // Pages an on-call service never accepted (migration 210).
+  // Pages an on-call service never accepted (migration 214).
   const pages = await deleteExpiredPages(supabaseAdmin);
   if (pages.error) {
     console.error("[retention] oncall_waiting cleanup failed:", pages.error);

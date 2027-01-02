@@ -31,6 +31,7 @@ service-role key. Isolation is tested on real Postgres in
 | `188_notices.sql` | Dec 2026 | New `notices`: one row for each person an alert was sent to, for the Notices page. Service role only |
 | `194_engagement_speed_limit.sql` | Dec 2026 | A speed limit for a test: `engagements.max_requests_per_second` (1 to 50, or none), changed only through `set_engagement_speed_limit()`, and `speed_checks_not_run`, the checks left out to keep to it. |
 | `207_finding_tickets.sql` | Dec 2026 | Tickets that follow a test finding: the customer's choice in `engagements.auto_tickets`, and on `engagement_finding_work` who is making the ticket, when the tracker last refused it, when it was last seen open, when it was closed and which retest result was added. Service role only |
+| `213_rule_out_findings.sql` | Jan 2027 | Ruling out a test finding: the status `ruled_out` on `engagement_findings`, with why, our note, who suggested, decided and agreed, and the worst severity it has ever had (a trigger). `engagement_reports.scanner_results`: what became of every scanner result, saved when the report is published. Service role only |
 
 ## Device agent tables (migration 086, P1-5)
 
@@ -166,6 +167,7 @@ Written by the service role only.
 | Table | What | Access |
 |---|---|---|
 | `engagement_findings` (196, extended) | `cve_ids`: the CVEs a finding is about. The key that joins it to Threat Watch, with the host | Unchanged |
+| `engagement_findings` (213, extended) | `ruled_out`: dismissed with a reason before the customer was shown it, so its evidence isn't recorded as shown | Unchanged |
 | `engagements` (199, extended) | `customer_paused_at`, `team_paused_at` and a reason for each. While either is set, nothing may be tested | Unchanged |
 | `engagement_retests` (200, extended) | `planned_for`: when we plan to test again, never after the customer's permission ends | Unchanged |
 | `engagement_retest_items`, `engagement_report_items` (200, extended) | Two more results: `partly_fixed` and `could_not_retest`. Only `fixed` counts as fixed. `prior_status` and `prior_at` on a retest's item keep what stood before it, for when it couldn't look | Unchanged |
@@ -227,7 +229,7 @@ Design: [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.1. Code in `src/lib/assetRe
 | `asset_list_checks` | The nightly comparison of the register with Threat Watch's list and the estate map's (migration 124): one row per (owner, day, list) with `ok`, counts, and the unexplained differences in `detail`. Kept 120 days | Service role only (RLS on, no policies) |
 | `push_devices` (175) | Browsers and phones with urgent alerts on: the address and keys the browser gave us, and the sign-in that turned them on. Server only. Goes with the account, or when that sign-in ends |
 | `siem_waiting` (212) | Events a customer's monitoring system didn't accept, one row a connection and event, until it does or for 7 days. Goes with the connection or the account | Service role only; the number waiting is shown by `/api/account/siem-integration` |
-| `oncall_waiting` (210) | Pages PagerDuty or Opsgenie didn't accept: one row a connection and problem, with the latest thing to say about it (open or close), until it is accepted or expires (7 days for a scan finding, 1 day for Threat Watch). Goes with the connection or the account | Service role only; why paging fails is on the owner's `ticket_integrations` row |
+| `oncall_waiting` (214) | Pages PagerDuty or Opsgenie didn't accept: one row a connection and problem, with the latest thing to say about it (open or close), until it is accepted or expires (7 days for a scan finding, 1 day for Threat Watch). Goes with the connection or the account | Service role only; why paging fails is on the owner's `ticket_integrations` row |
 | `notices` (188) | The alerts we've sent, one row a person: whose account it is about, which message (its id in `customerMessages.ts`), one line and the page to open. Never a finding's detail or an address to send to. Kept 90 days. Goes with either account | Service role only; read through `/api/notices` |
 | `trials` (158) | Who has had a free trial, of which website, its last day and when we reminded them. One row an account and one a website. `start_trial()` writes it with the plan. Goes with the account | Service role only; read through `/api/account/trial` |
 | `trial_sites` (160) | A SHA-256 of each website that has had a free trial, and when. No link to an account, so it outlives one: a website gets one trial a year. `start_trial()` writes it; the nightly clean-up deletes it after 365 days | Service role only |

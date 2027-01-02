@@ -175,6 +175,17 @@ describe("azure/terraform/scan-workers.tf", () => {
     }
   });
 
+  it.each([
+    ["scan-workers.tf", terraform],
+    ["scheduled-scans.yml", scheduled],
+    ["tool-integration.yml", toolIntegration],
+  ])("starts ZAP with -silent in %s, so it runs the add-ons in the pinned image", (_name, text) => {
+    // Without it the daemon installs every newer add-on, scan rules included, at each start.
+    const starts = text.match(/zap\.sh -daemon[^\n]*/g) ?? [];
+    expect(starts.length).toBeGreaterThan(0);
+    for (const start of starts) expect(start).toMatch(/ -silent /);
+  });
+
   it("runs the same ZAP image digest as the workflow", () => {
     const digest = /zaproxy@sha256:[0-9a-f]{64}/;
     expect(terraform.match(digest)?.[0]).toBe(scheduled.match(digest)?.[0]);

@@ -31,6 +31,7 @@ import { isUuid } from "@/lib/exploitabilityApi";
 import { canTransition, type ReportStatus } from "@/lib/lookoutReports";
 import { BEING_SAVED, endSave, isBeingSaved, startSave } from "@/lib/reportSave";
 import { isSecondPerson, secondReviewerRequired, signOffProblem } from "@/lib/reportSignOff";
+import { countScannerResults, type ScannerResults } from "@/lib/ruleOut";
 import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
 import { parseBody } from "@/lib/validate";
 
@@ -87,6 +88,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const correcting = report.status === "published" && editing && !moving;
     /** "Worth a look" rules the analyst saw and passed. */
     let passed: string[] = [];
+    /** What became of everything a scanner reported, as it stands at this moment. The report keeps it. */
+    let counted: ScannerResults | null = null;
     if (publishing || correcting) {
       const loaded = await loadEngagement(supabaseAdmin, report.engagement_id);
       if (loaded.status !== "ok") return res.status(500).json({ error: loaded.status === "error" ? (loaded.error.message ?? "Could not load the engagement") : "Could not load the engagement" });
@@ -101,6 +104,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const problem = publishProblem(next.state, next.summary) ?? coverageProblem(next.state, next.coverage);
         if (problem) return res.status(409).json({ error: problem, state: next.state });
         if (check.must_fix.length > 0) return res.status(409).json({ error: `The report can't be published yet. ${describeProblems(check.must_fix)}`, check });
+        counted = countScannerResults(next);
         passed = [...new Set(check.worth_a_look.map((p) => p.rule))];
       } else {
         const added = addedProblems(checkReport(stored), check);
@@ -119,12 +123,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Held from here to endSave, and only if it is still as read above: a customer
     // acknowledging meanwhile freezes it, and this must not undo that.
     if (isBeingSaved(report)) return res.status(409).json({ error: BEING_SAVED });
-    const held = await startSave(supabaseAdmin, "engagement_reports", id, report, { ...(body.summary !== undefined ? { summary: body.summary } : {}), ...(editing ? { last_edited_by: adminId } : {}) });
+    const held = await startSave(supabaseAdmin, "engagement_reports", id, report, { ...(body.summary !== undefined ? { summary: body.summary } : {}), ...(editing ? { last_edited_by: adminId } : {}), ...(publishing ? { scanner_results: counted } : {}) });
     if (!held.ok) return res.status(500).json({ error: held.error.message });
     const token = held.data;
     if (!token) return res.status(409).json({ error: "The report changed while you were editing it (the customer may have acknowledged it). Reload and try again." });
     const stop = async (message: string) => {
-      await endSave(supabaseAdmin, "engagement_reports", id, token);
+      await endSave(supabaseAdmin, "engagement_reports", id, token, publishing ? { scanner_results: null } : {});
       return res.status(500).json({ error: message });
     };
     for (const item of body.items ?? []) {
@@ -146,7 +150,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!copy.ok) return stop(publishing ? `The report wasn't published, because a copy of it couldn't be kept (${copy.error.message}). It is still a draft.` : `Your changes were saved, but no copy of the corrected report was kept (${copy.error.message}). Save again to keep one.`);
       kept = copy.data;
     }
-    const done = await endSave(supabaseAdmin, "engagement_reports", id, token, moving ? { status: body.status, published_at: publishing ? publishedAt : null } : {});
+    const done = await endSave(supabaseAdmin, "engagement_reports", id, token, moving ? { status: body.status, published_at: publishing ? publishedAt : null, ...(publishing ? {} : { scanner_results: null }) } : {});
     if (!done.ok) return res.status(500).json({ error: done.error.message });
     const saved = done.data;
     if (editing && report.status === "published") {

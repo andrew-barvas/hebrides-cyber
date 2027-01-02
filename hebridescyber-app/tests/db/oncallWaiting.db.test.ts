@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Migration 210: pages waiting for an on-call service are the server's alone, one
+// Migration 214: pages waiting for an on-call service are the server's alone, one
 // for each problem, and go with the connection or the account they belong to.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, asActor, createTestDb, readMigration, type TestDb } from "./harness";
@@ -15,7 +15,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("pages waiting to be sent (real Postgres)", (
   const actions = async () => (await q("select action from oncall_waiting")).rows.map((r) => r.action);
   beforeAll(async () => {
     db = await createTestDb();
-    await q(readMigration("210_oncall_waiting.sql")); // again: it must be safe to re-run
+    await q(readMigration("214_oncall_waiting.sql")); // again: it must be safe to re-run
     await q("insert into auth.users (id, email) values ($1, 'o@paging.test')", [OWNER]);
   });
   afterAll(async () => {

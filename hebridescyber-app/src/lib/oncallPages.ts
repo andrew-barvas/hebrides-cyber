@@ -1,5 +1,5 @@
 // Opening and closing a page on a customer's on-call service (PagerDuty or
-// Opsgenie). One it doesn't accept is kept in oncall_waiting (migration 210) and
+// Opsgenie). One it doesn't accept is kept in oncall_waiting (migration 214) and
 // sent again by src/lib/oncallWaiting.ts: a page nobody received is the one kind
 // of alert that can't just be logged.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -16,7 +16,7 @@ export type OncallConnection = {
   pagerduty_routing_key: string | null;
   opsgenie_api_key: string | null;
   region: "us" | "eu" | null;
-  // Absent before migration 210.
+  // Absent before migration 214.
   failing_since?: string | null;
 };
 export type OncallPage = { dedupKey: string; summary: string; description: string; severity: string; sourceUrl: string; detailsUrl: string };

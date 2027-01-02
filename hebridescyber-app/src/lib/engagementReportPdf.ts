@@ -24,6 +24,7 @@ import { loadRetests } from "./engagementRetests";
 import { withControls, type ControlRef } from "./engagementControls";
 import { withCves } from "./engagementThreats";
 import { BAND_LABEL, OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, TEST_METHOD, TEST_METHOD_TITLE, controlsByFramework } from "./engagementReportRules";
+import { scannerResultsText, type ScannerResults } from "./ruleOut";
 import { SCOPE_CHANGE_LABEL, loadScopeChanges, type ScopeChange } from "./engagementScopeChanges";
 import { openScreenshot, reportScreenshots, type Screenshot } from "./engagementScreenshots";
 
@@ -69,6 +70,8 @@ export type EngagementPdfInput = {
     speed_checks_not_run?: string[] | null;
   };
   report: { status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
+  /** What became of everything a scanner reported, as saved on publishing (migration 213). */
+  scannerResults?: ScannerResults | null;
   items: EngagementPdfItem[];
   inScope: string[];
   outOfScope: string[];
@@ -331,6 +334,7 @@ ${STYLE}</head>
 
   <h2>At a glance</h2>
   ${glance}
+  ${scannerResultsText(input.scannerResults).map((line) => `<p>${e(line)}</p>`).join("")}
 
   <h2>Scope and rules</h2>
   <p><b>In scope</b></p>
@@ -381,10 +385,10 @@ const ITEM_COLUMNS = "id, host, check_id, severity, title, priority, outcome, ex
 
 /** The report, its engagement, scope and included items; null when there's no such report. Throws on a read error. */
 export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId: string): Promise<EngagementReportForPdf | null> {
-  const { data: report, error } = await admin.from("engagement_reports").select("engagement_id, owner, status, summary, published_at, acknowledged_at").eq("id", reportId).maybeSingle();
+  const { data: report, error } = await admin.from("engagement_reports").select("engagement_id, owner, status, summary, published_at, acknowledged_at, scanner_results").eq("id", reportId).maybeSingle();
   if (error) throw new Error(error.message);
   if (!report) return null;
-  const r = report as { engagement_id: string; owner: string; status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
+  const r = report as { engagement_id: string; owner: string; status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null; scanner_results?: ScannerResults | null };
   const [engagement, scope, items, coverage, activity, retests, shots, scopeChanges] = await Promise.all([
     admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at, evidence_deleted_at, max_requests_per_second, speed_checks_not_run").eq("id", r.engagement_id).maybeSingle(),
     admin.from("engagement_scope_hosts").select("host, included, taken_out_at").eq("engagement_id", r.engagement_id).is("removed_at", null),
@@ -424,6 +428,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
     engagementId: r.engagement_id,
     engagement: engagement.data as EngagementPdfInput["engagement"],
     report: { status: r.status, summary: r.summary, published_at: r.published_at, acknowledged_at: r.acknowledged_at },
+    scannerResults: r.scanner_results ?? null,
     items: listed.data.map(({ id, ...i }) => ({ ...i, retest_note: noteFor(id, i.retest_status), screenshots: shots.data(i.host, i.check_id), attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
     inScope: hosts.filter((h) => h.included).map((h) => h.host).sort(),
     outOfScope: hosts.filter((h) => !h.included && !h.taken_out_at).map((h) => h.host).sort(),
