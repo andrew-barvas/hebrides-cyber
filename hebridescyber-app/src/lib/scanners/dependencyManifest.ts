@@ -41,12 +41,13 @@ import {
   fetchOsvVulnDetails,
   fixedVersionFromVulns,
   osvCvss,
+  isMalware,
   osvSeverity,
   queryOsvBatch,
   cveIdsOf,
   type OsvVulnDetail,
 } from "./osv";
-import { dependencyVulnerableRemediation, type DependencyEcosystemSlug } from "./remediationText";
+import { dependencyVulnerableRemediation, maliciousPackageRemediation, type DependencyEcosystemSlug } from "./remediationText";
 import { lookupLicenses } from "./depsDev";
 import { buildLicenseFindings } from "./dependencyLicense";
 import { LOCKFILES, packageKey, type LockfilePackage, type OsvEcosystem } from "./dependencyLockfiles";
@@ -563,12 +564,14 @@ function buildFinding(
   const known = vulnIds.map((id) => details.get(id)).filter((d): d is OsvVulnDetail => !!d);
   const cveIds = [...new Set([...cveIdsOf(known), ...cveIdsOf(vulnIds.map((id) => ({ id })))])].sort();
   const exact = first.exact;
+  const malware = vulnIds.some((id) => isMalware(details.get(id) ?? { id }));
 
   // Lockfile-exact: the advisories' own ratings. Manifest-range: the version
   // is only a lower bound, so the finding stays at the long-standing medium
   // rather than escalating on an install we haven't evidenced.
-  let severity: Finding["severity"] = "medium";
-  if (exact) {
+  // Malware is still high there: any version of it being asked for needs a look today.
+  let severity: Finding["severity"] = malware ? (exact ? "critical" : "high") : "medium";
+  if (exact && !malware) {
     const rated = known.map(osvSeverity).filter((s): s is NonNullable<typeof s> => !!s);
     if (rated.length) severity = rated.reduce((a, b) => (SEVERITY_ORDER.indexOf(b) > SEVERITY_ORDER.indexOf(a) ? b : a));
   }
@@ -592,6 +595,11 @@ function buildFinding(
     detail = `OSV.dev reports ${count} known vulnerabilit${count === 1 ? "y" : "ies"} (${idList}) affecting ${name} at version ${first.version}, the minimum version resolvable from the range declared in ${first.file} ("${first.declaredRange ?? first.version}"). This is a manifest-range check, not a lockfile-exact match — the actual installed version may differ.${fix}`;
   }
 
+  if (malware) {
+    const where = exact ? `is recorded in ${first.file}` : `is what the range in ${first.file} allows ("${first.declaredRange ?? first.version}"); the installed version may differ`;
+    detail = `OSV.dev lists ${name} ${versions.join(" and ")} as a malicious package (${idList}): it was published to do harm, not just found to have a flaw. It ${where}. ${instances.map((i) => `${i.pkg.version} is ${describeInstance(i.pkg)}.`).join(" ")} Many of these run as soon as they are installed, so treat any computer or build server that installed it as compromised until you've checked.`;
+  }
+
   // Remediation speaks to the instance that matters most: a direct one if
   // any, else the one with the shortest route in.
   const lead = [...instances].sort((a, b) => (a.pkg.direct === true ? -1 : 0) - (b.pkg.direct === true ? -1 : 0) || (a.pkg.introducedVia?.length ?? 99) - (b.pkg.introducedVia?.length ?? 99))[0];
@@ -600,9 +608,9 @@ function buildFinding(
   return {
     checkId: `dependency-manifest.${slug}:${name}`,
     severity,
-    title: `Vulnerable dependency: ${name}@${versions.join(", ")}`,
+    title: `${malware ? "Malicious package" : "Vulnerable dependency"}: ${name}@${versions.join(", ")}`,
     detail,
-    remediation: dependencyVulnerableRemediation(name, slug, {
+    remediation: malware ? maliciousPackageRemediation(name, slug, lead.pkg.direct === false ? (lead.pkg.introducedVia ?? []) : null) : dependencyVulnerableRemediation(name, slug, {
       versionSource: exact ? "lockfile" : "manifest",
       file: first.file,
       fixedVersion: fixedAll,
@@ -617,6 +625,7 @@ function buildFinding(
       versionSource: exact ? "lockfile" : "manifest",
       file: first.file,
       osvIds: vulnIds,
+      ...(malware && { malware: true }),
       versions: instances.map((i) => ({
         version: i.pkg.version,
         direct: i.pkg.direct,
@@ -706,7 +715,7 @@ export async function evaluateDependencyPackages(collected: CollectedPackages): 
 
   inventory.advisories = [...advisoryIds].sort().map((id) => {
     const d = details.get(id);
-    const severity = d ? osvSeverity(d) : null;
+    const severity = osvSeverity(d ?? { id });
     const cvss = d ? osvCvss(d) : null;
     return {
       id,
@@ -724,9 +733,11 @@ export async function evaluateDependencyPackages(collected: CollectedPackages): 
     for (const v of vulnerable.filter((v) => v.pkg.ecosystem === ecosystem)) {
       byName.set(v.pkg.name, [...(byName.get(v.pkg.name) ?? []), v]);
     }
-    // Deterministic order (alphabetical) so the cap and the checkId-keyed
-    // New/Fixed diff behave consistently run to run.
-    const names = [...byName.keys()].sort((a, b) => a.localeCompare(b));
+    // Deterministic order (malware, then alphabetical) so the cap and the
+    // checkId-keyed New/Fixed diff behave consistently run to run, and the cap
+    // never hides a malicious package.
+    const harmful = (name: string) => Number(byName.get(name)!.some((v) => v.vulnIds.some((id) => isMalware(details.get(id) ?? { id }))));
+    const names = [...byName.keys()].sort((a, b) => harmful(b) - harmful(a) || a.localeCompare(b));
     for (const name of names.slice(0, MAX_FINDINGS)) {
       const instances = byName.get(name)!.sort((a, b) => a.pkg.version.localeCompare(b.pkg.version));
       findings.push(buildFinding(slug, instances, details));

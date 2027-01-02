@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { Metrics, statusBadge, reltime, apiFetch, StatCard } from "../_shared";
 import SentryTestCard from "./SentryTestCard";
 import PhoneUse from "./PhoneUse";
+import LaunchEvidencePanel from "./LaunchEvidencePanel";
+import SiteSetupPanel from "./SiteSetupPanel";
 import StripeSetupPanel from "./StripeSetupPanel";
 import WeeklyFunnel from "./WeeklyFunnel";
 
@@ -148,7 +150,11 @@ export default function OverviewTab({ token }: { token: string }) {
         </div>
       </div>
 
+      <SiteSetupPanel token={token} />
+
       <StripeSetupPanel token={token} />
+
+      <LaunchEvidencePanel token={token} />
 
       <SentryTestCard token={token} />
     </div>

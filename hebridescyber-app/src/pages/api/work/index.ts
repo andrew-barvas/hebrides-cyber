@@ -1,7 +1,8 @@
 // GET /api/work — the work list (docs/WORK-LIST.md): open scan findings, threat
-// exposures and penetration-test findings in one order, most urgent first.
+// exposures, penetration-test findings, software parts with known flaws and
+// lookalike domains in one order, most urgent first.
 //   ?view=todo|waiting  (default todo; waiting = fixed, not checked yet)
-//   ?product=scan|threat|test  ?assignee=me|unassigned|<person>  ?page=
+//   ?product=scan|threat|test|software|lookalike  ?assignee=me|unassigned|<person>  ?page=
 // The signed-in owner's own account. Session only: it includes penetration-test
 // findings, which an API key can't read either.
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -14,7 +15,7 @@ import { filterWork, loadWorkList, workCounts } from "@/lib/workList";
 const PAGE_SIZE = 50;
 const query = z.object({
   view: z.enum(["todo", "waiting"]).default("todo"),
-  product: z.enum(["scan", "threat", "test"]).optional(),
+  product: z.enum(["scan", "threat", "test", "software", "lookalike"]).optional(),
   assignee: z.union([z.enum(["me", "unassigned"]), z.string().uuid()]).optional(),
   page: z.coerce.number().int().min(1).max(1000).default(1),
 });

@@ -33,6 +33,32 @@ const open = async () => {
   return { test: within(rows[0]), scan: within(rows[1]), threat: within(rows[2]) };
 };
 
+describe("software parts and lookalike domains", () => {
+  const PART = { ...base, key: "software-p", product: "software", id: "part-1", checkId: null, title: "left-pad 1.0.0", href: "/dashboard/threats/software" };
+  const LOOKALIKE = { ...base, key: "lookalike-l", product: "lookalike", id: "exmple.test", checkId: null, title: "exmple.test looks like yours", href: "/dashboard/assets#lookalikes" };
+  it("can be given out, dated and ticketed, and a lookalike's standing is changed on its own page", async () => {
+    list = body({ items: [PART, LOOKALIKE] });
+    render(<WorkList token="tok" />);
+    await screen.findByRole("link", { name: "left-pad 1.0.0" });
+    const [part, lookalike] = screen.getAllByRole("listitem").map((r) => within(r));
+    expect(part.getByText("Software part")).toBeInTheDocument();
+    expect(lookalike.getByText("Lookalike domain")).toBeInTheDocument();
+    const press = async (act: () => void) => {
+      const n = writes().length;
+      act();
+      await waitFor(() => expect(writes()).toHaveLength(n + 1));
+      await waitFor(() => expect(part.getByLabelText(/Who is fixing it/)).toBeEnabled());
+      return writes()[n];
+    };
+    expect(await press(() => fireEvent.change(part.getByLabelText(/Where it stands/), { target: { value: "fixed" } }))).toMatchObject({ url: "/api/work/other", method: "PATCH", body: { kind: "software", subject: "part-1", status: "fixed" } });
+    expect(await press(() => fireEvent.change(lookalike.getByLabelText(/Who is fixing it/), { target: { value: "sam" } }))).toMatchObject({ url: "/api/work/other", body: { kind: "lookalike", subject: "exmple.test", assignee: "sam" } });
+    expect(await press(() => fireEvent.change(lookalike.getByLabelText(/Due date/), { target: { value: "2027-02-01" } }))).toMatchObject({ body: { kind: "lookalike", subject: "exmple.test", dueOn: "2027-02-01" } });
+    expect(await press(() => fireEvent.click(part.getByRole("button", { name: "Create ticket" })))).toMatchObject({ url: "/api/work/other-ticket", method: "POST", body: { kind: "software", subject: "part-1" } });
+    expect(lookalike.queryByLabelText(/Where it stands/)).toBeNull();
+    expect(lookalike.getByRole("link", { name: /Update it/ })).toHaveAttribute("href", "/dashboard/assets#lookalikes");
+  });
+});
+
 describe("WorkList", () => {
   it("shows all three kinds with where they came from, their date and ticket", async () => {
     const r = await open();
