@@ -15,13 +15,14 @@ import { scoreCvss } from "./cvss";
 import { checklistProblem } from "./engagementChecklist";
 import { loadChecklist, type StoredTest } from "./engagementChecklistStore";
 import { coverageProblem, type CoverageEntry } from "./engagementCoverage";
-import { canRecordProgress, countEntries, loadCoverage, loadLiveFindings, type LiveFinding, type Loaded } from "./engagementProgress";
+import { MAX_IMPORTED, canRecordProgress, countEntries, loadCoverage, loadLiveFindings, type LiveFinding, type Loaded } from "./engagementProgress";
 import { REPORT_ANCHORS, publishProblem } from "./engagementReportRules";
-import { MAX_REPORT_ITEMS } from "./engagementReports";
+import { MAX_REPORT_ITEMS, NO_WINDOW_ERROR, loadEngagementFindings } from "./engagementReports";
 import { reportScreenshots } from "./engagementScreenshots";
 import type { EngagementRow } from "./engagements";
 import type { EngagementState } from "./exploitability/types";
 import { SEVERITIES } from "./findingsView";
+import { isSerious } from "./ruleOut";
 import { holdsSecret } from "./secretText";
 
 export type CheckRule =
@@ -31,7 +32,9 @@ export type CheckRule =
   | "missing_finding"
   | "left_out"
   | "withdrawn"
+  | "ruled_out"
   | "out_of_date"
+  | "unanswered"
   | "drafts"
   | "not_tested"
   | "cvss_band"
@@ -65,7 +68,7 @@ export type CheckItem = {
   /** Screenshots on it that still exist. A deleted one shows nothing. */
   pictures?: number;
 };
-export type CheckFinding = Pick<LiveFinding, "id" | "host" | "check_id" | "severity" | "title" | "status" | "cvss_vector" | "evidence" | "business_impact" | "remediation" | "updated_at">;
+export type CheckFinding = Pick<LiveFinding, "id" | "host" | "check_id" | "severity" | "title" | "status" | "cvss_vector" | "evidence" | "business_impact" | "remediation" | "updated_at"> & Partial<Pick<LiveFinding, "source" | "rule_out_reason" | "rule_out_by">>;
 export type CheckInput = {
   state: EngagementState;
   windowStart: string | null;
@@ -82,6 +85,8 @@ export type CheckInput = {
   /** The tests recorded under those areas (engagementChecklist.ts). */
   checklist: StoredTest[];
   logEntries: number;
+  /** Everything the window's scans reported on the agreed systems, brought in or not. */
+  scanned: Array<{ host: string; check_id: string; severity: string; title: string }>;
   /** Every system the engagement has listed, removed ones included. */
   scope: Array<{ host: string; included: boolean; removed_at: string | null; taken_out_at?: string | null }>;
 };
@@ -240,6 +245,7 @@ export function checkReport(input: CheckInput): ReportCheck {
     }
 
     if (confirmed && finding?.status === "withdrawn") add(true, "withdrawn", `outcome-${i.id}`, `${about} was withdrawn, and the customer was told so, but the report still calls it confirmed.`);
+    if (confirmed && finding?.status === "ruled_out") add(true, "ruled_out", `outcome-${i.id}`, `${about} was ruled out, but the report still calls it confirmed. Leave it out, or reopen the finding.`);
   }
 
   const names = (list: readonly { title: string }[]) => `${list.slice(0, 3).map((f) => `"${f.title}"`).join(", ")}${list.length > 3 ? ` and ${list.length - 3} more` : ""}`;
@@ -250,9 +256,26 @@ export function checkReport(input: CheckInput): ReportCheck {
   const leftOut = confirmedFindings.flatMap((f) => itemByKey.get(keyOf(f)) ?? []).filter((i) => !i.included);
   if (leftOut.length > 0) add(false, "left_out", `included-${leftOut[0].id}`, `${count(leftOut.length, "confirmed finding is", "confirmed findings are")} left out, though the customer has seen ${leftOut.length === 1 ? "it" : "them"}: ${names(leftOut)}.`);
 
-  // Never a must-fix: the only way to clear a draft is to show it to the customer.
+  // A serious result needs an answer the customer or our own record can show: confirmed,
+  // withdrawn, ruled out with a reason, or what the report says about it. Leaving it out says nothing.
+  const answeredInReport = (i: CheckItem | undefined) => i !== undefined && i.included && (i.outcome !== "not_tested" || state === "aborted");
+  const serious = (r: { severity: string; host: string; check_id: string }) => isSerious(r.severity) && !answeredInReport(itemByKey.get(keyOf(r)));
+  const seriousDrafts = input.findings.filter((f) => f.status === "draft" && serious(f));
+  // Only an agreed system's can be brought in.
+  const agreed = (host: string) => input.scope.some((s) => s.host === host.toLowerCase() && (s.included || s.taken_out_at) && !s.removed_at);
+  const notBroughtIn = [...new Map([...input.scanned, ...input.items].filter((r) => !live.has(keyOf(r)) && agreed(r.host) && serious(r)).map((r) => [keyOf(r), r])).values()];
+  const unanswered = (list: readonly { title: string }[]) => `${count(list.length, "high or critical result has", "high or critical results have")} no answer: ${names(list)}.`;
+  if (seriousDrafts.length > 0) {
+    const waiting = seriousDrafts.filter((f) => f.rule_out_by).length;
+    add(open, "unanswered", REPORT_ANCHORS.findings, `${unanswered(seriousDrafts)}${waiting ? ` ${waiting} ${waiting === 1 ? "is" : "are"} waiting for a second admin to agree.` : ""}${open ? " Confirm each one, or rule it out and say why." : ""}`, "drafts");
+  }
+  // A full list can't take any more, and a must-fix has to be fixable.
+  const room = input.findings.length < MAX_IMPORTED;
+  if (notBroughtIn.length > 0) add(open && room, "unanswered", REPORT_ANCHORS.findings, `${unanswered(notBroughtIn)}${open && room ? ' Press "Bring in scan findings", then confirm each one or rule it out.' : ""}`, "scanned");
+
+  // Worth a look only: a lesser draft may be left, and the count the customer reads says so.
   const undecided = (i: CheckItem | undefined) => !i || (i.included && i.outcome === "not_tested");
-  const drafts = input.findings.filter((f) => f.status === "draft" && f.severity !== "info" && undecided(itemByKey.get(keyOf(f))));
+  const drafts = input.findings.filter((f) => f.status === "draft" && f.severity !== "info" && !seriousDrafts.includes(f) && undecided(itemByKey.get(keyOf(f))));
   if (drafts.length > 0) {
     const levels = SEVERITIES.map((s) => [s, drafts.filter((f) => f.severity === s).length] as const).filter(([, n]) => n > 0);
     add(false, "drafts", REPORT_ANCHORS.findings, `${count(drafts.length, "finding is still a draft", "findings are still drafts")}, neither confirmed nor withdrawn (${levels.map(([s, n]) => `${n} ${s}`).join(", ")}).${open ? " Confirm any that are real." : ""}`);
@@ -293,8 +316,8 @@ export function describeProblems(problems: readonly Problem[]): string {
 const ITEM_COLUMNS = "id, host, check_id, severity, title, included, outcome, evidence, business_impact, remediation, analyst_note, cvss_vector, retest_status";
 
 /** Everything the check reads. Any failed read fails the whole. */
-export async function loadCheckInput(admin: SupabaseClient, report: { id: string; summary: string; created_at?: string | null }, engagement: Pick<EngagementRow, "id" | "state" | "window_start">): Promise<Loaded<CheckInput>> {
-  const [items, findings, coverage, checklist, log, scope, handling, shots] = await Promise.all([
+export async function loadCheckInput(admin: SupabaseClient, report: { id: string; summary: string; created_at?: string | null }, engagement: Pick<EngagementRow, "id" | "owner" | "state" | "window_start" | "window_end">): Promise<Loaded<CheckInput>> {
+  const [items, findings, coverage, checklist, log, scope, handling, shots, scanned] = await Promise.all([
     admin.from("engagement_report_items").select(ITEM_COLUMNS).eq("report_id", report.id).order("priority", { ascending: true }),
     loadLiveFindings(admin, engagement.id, "analyst"),
     loadCoverage(admin, engagement.id),
@@ -303,7 +326,9 @@ export async function loadCheckInput(admin: SupabaseClient, report: { id: string
     admin.from("engagement_scope_hosts").select("host, included, removed_at, taken_out_at").eq("engagement_id", engagement.id),
     admin.from("engagements").select("evidence_deleted_at").eq("id", engagement.id).maybeSingle(),
     reportScreenshots(admin, engagement.id),
+    loadEngagementFindings(admin, engagement),
   ]);
+  if (!scanned.ok && scanned.error !== NO_WINDOW_ERROR) return { ok: false, error: { message: scanned.error } };
   for (const read of [findings, coverage, checklist, log, shots]) if (!read.ok) return read;
   for (const read of [items, scope, handling]) if (read.error) return { ok: false, error: read.error };
   if (!findings.ok || !coverage.ok || !checklist.ok || !log.ok || !shots.ok) return { ok: false, error: { message: "a read failed" } };
@@ -323,6 +348,7 @@ export async function loadCheckInput(admin: SupabaseClient, report: { id: string
       coverage: coverage.data,
       checklist: checklist.data,
       logEntries: log.data,
+      scanned: scanned.ok ? scanned.findings.map((f) => ({ host: f.host, check_id: f.checkId, severity: f.severity, title: f.title })) : [],
       scope: (scope.data ?? []) as CheckInput["scope"],
     },
   };

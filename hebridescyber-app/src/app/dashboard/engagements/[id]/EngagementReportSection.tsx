@@ -13,10 +13,11 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { downloadFile } from "@/lib/downloadFile";
 import { OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, controlsByFramework } from "@/lib/engagementReportRules";
 import type { FindingThreat } from "@/lib/engagementThreats";
+import { scannerResultsText, type ScannerResults } from "@/lib/ruleOut";
 import type { Screenshot } from "@/lib/screenshotRules";
 import type { Returned } from "@/lib/testFindingWatch";
 
-type Report = { id: string; status: "published" | "acknowledged"; summary: string; published_at: string | null; acknowledged_at: string | null; updated_at?: string };
+type Report = { id: string; status: "published" | "acknowledged"; summary: string; published_at: string | null; acknowledged_at: string | null; updated_at?: string; scanner_results?: ScannerResults | null };
 type Version = { version: number; sha256: string; published_at: string; content_deleted_at: string | null };
 type Item = { id: string; host: string; severity: string; title: string; priority: number; outcome: string; retest_status: string; business_impact: string; control_refs?: Array<{ framework: string; framework_name: string; control: string }>; screenshots?: Screenshot[]; cve_ids?: string[]; threats?: FindingThreat[] | null };
 /** Fixed findings a regular scan has seen since their retest. Null when that couldn't be read. */
@@ -106,6 +107,7 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
 
   if (!data) return failed ? <p className="mt-6 text-sm text-cybermuted">Your report couldn&apos;t be loaded. Refresh to try again.</p> : null;
   const { report, items } = data;
+  const scanned = scannerResultsText(report.scanner_results);
   const counts = SEVERITIES.map((s) => [s, items.filter((i) => i.severity === s).length] as const).filter(([, n]) => n > 0);
   const paragraphs = report.summary
     .split(/\r?\n\s*\r?\n/)
@@ -130,6 +132,7 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
       </div>
 
       <p className="mt-3 text-sm font-medium">{counts.length ? counts.map(([s, n]) => `${n} ${s}`).join(" · ") : "No findings were recorded."}</p>
+      {scanned.length > 0 && <p className="mt-1 text-sm text-cybermuted">{scanned.join(" ")}</p>}
 
       {data.returned === null && <p className="mt-3 text-sm text-warning">We couldn&apos;t check whether later scans have seen a fixed finding again. Reload the page to try again.</p>}
 

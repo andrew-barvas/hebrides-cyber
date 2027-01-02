@@ -47,6 +47,13 @@ describe("EngagementReportSection", () => {
     expect(screen.getByRole("button", { name: "Download PDF" })).toBeInTheDocument();
   });
 
+  it("says what became of the scanner results, when the report was published with that", async () => {
+    const scanner_results = { total: 3, confirmed: 1, ruled_out: { false_alarm: 2, duplicate: 0, not_a_problem: 0, not_reproduced: 0 }, withdrawn: 0, information: 0, open: 0 };
+    fetchMock.mockImplementation((url: string) => (url.includes("/report-versions") ? reply(200, { versions: [] }) : reply(200, { report: { ...REPORT, scanner_results }, items: ITEMS })));
+    render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    expect(await screen.findByText("We checked 3 scanner results: 1 confirmed, 2 ruled out. Ruled out: 2 false alarms.")).toBeInTheDocument();
+  });
+
   it("lists a finding's related controls, and says what they aren't", async () => {
     const control_refs = [{ framework: "iso-27001", framework_name: "ISO 27001", control: "A.9 – Access Control" }];
     fetchMock.mockImplementation((url: string) => (url.includes("/report-versions") ? reply(200, { versions: [] }) : reply(200, { report: REPORT, items: [{ ...ITEMS[0], control_refs }, ITEMS[1]] })));
