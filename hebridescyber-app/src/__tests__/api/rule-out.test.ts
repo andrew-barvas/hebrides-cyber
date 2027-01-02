@@ -98,6 +98,12 @@ describe("a tester", () => {
     expect(row()).toMatchObject({ status: "draft", rule_out_suggested_by: "tess", rule_out_by: null });
     as("admin-1");
     expect((await shown()).rule_out).toMatchObject({ stage: "suggested", reason: "false_alarm", suggestedBy: "tess@example.test" });
+
+    // Names that can't be read are said to be unknown, and it is on our record why.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    db.failing.users = { message: "users is down" };
+    expect((await shown()).rule_out).toMatchObject({ stage: "suggested", suggestedBy: "an unknown account" });
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining("engagement-progress"), "users is down");
     await ruleOut({ reason: "not_reproduced" });
     expect(row()).toMatchObject({ status: "ruled_out", rule_out_reason: "not_reproduced", rule_out_suggested_by: "tess", rule_out_by: "admin-1" });
   });

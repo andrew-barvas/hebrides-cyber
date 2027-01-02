@@ -180,7 +180,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const deciders = [...new Set(findings.data.flatMap((f) => [f.rule_out_suggested_by, f.rule_out_by, f.rule_out_agreed_by]).filter((u): u is string => Boolean(u)))];
     if (!tester && deciders.length > 0) {
       // A name that can't be read is shown as unknown; the decision itself still shows.
-      const { data } = await db.from("users").select("id, email").in("id", deciders);
+      const { data, error } = await db.from("users").select("id, email").in("id", deciders);
+      if (error) console.error("[engagement-progress] who ruled findings out could not be read:", error.message);
       names = new Map(((data ?? []) as Array<{ id: string; email: string | null }>).map((u) => [u.id, u.email ?? u.id]));
     }
     const twoPeople = secondApproverRequired();
