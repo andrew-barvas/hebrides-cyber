@@ -1,5 +1,5 @@
 // Events a customer's monitoring system (SIEM) didn't accept when they happened
-// (siem_waiting, migration 209): sent again, oldest first, until it does or they
+// (siem_waiting, migration 212): sent again, oldest first, until it does or they
 // are 7 days old. And telling the owner when a connection keeps failing, since a
 // quiet monitoring system reads as good news.
 //

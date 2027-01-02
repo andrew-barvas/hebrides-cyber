@@ -189,7 +189,7 @@ async function main() {
     console.log(`[retention] deleted ${idempotency.deleted} expired api_idempotency_keys row(s).`);
   }
 
-  // Events a customer's monitoring system never accepted (migration 209).
+  // Events a customer's monitoring system never accepted (migration 212).
   const waiting = await deleteOldWaiting(supabaseAdmin);
   if (waiting.error) {
     console.error("[retention] siem_waiting cleanup failed:", waiting.error);
