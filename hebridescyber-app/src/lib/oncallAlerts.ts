@@ -12,7 +12,8 @@
 // enabled stays scoped to ticketAutoClose.ts's jira/linear ticket-closing
 // feature and is never read by this module.
 //
-// No ledger table, unlike ticket_links.ts. PagerDuty's dedup_key and
+// A page that isn't accepted is kept and sent again (oncallPages.ts,
+// oncallWaiting.ts). One that is accepted isn't recorded, unlike ticket_links.ts. PagerDuty's dedup_key and
 // Opsgenie's alias are both caller-supplied idempotent identifiers, so a
 // deterministic key computed from (owner, target host, check id) lets a
 // repeat trigger update the same incident instead of duplicating it, and lets
@@ -33,18 +34,13 @@
 import crypto from "crypto";
 import { readForSure } from "./saveForSure";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createOpsgenieAlert, createPagerDutyIncident, resolveOpsgenieAlert, resolvePagerDutyIncident } from "./oncallIntegrations";
+import { openConnection, sendOrKeep, type OncallConnection } from "./oncallPages";
 import { ticketHostOf } from "./ticketLinks";
-import { revealSecrets } from "./credentialEncryption";
 import type { ScanReport } from "./scanReport";
-import { forPublicLog } from "./publicLog";
 
-type OncallIntegrationRow = {
-  provider: "pagerduty" | "opsgenie";
-  pagerduty_routing_key: string | null;
-  opsgenie_api_key: string | null;
-  region: "us" | "eu" | null;
-};
+/** How long a page that wasn't accepted is worth sending. Threat Watch can't say when one is over, so it waits less. */
+const FINDING_HOURS = 7 * 24;
+const NOTICE_HOURS = 24;
 
 /**
  * Deterministic dedup_key (PagerDuty) / alias (Opsgenie) for one owner's
@@ -58,24 +54,12 @@ export function computeOncallDedupKey(ownerId: string, targetHost: string, check
   return `hc-${hash}`;
 }
 
-async function fetchOncallIntegrations(supabaseAdmin: SupabaseClient, ownerId: string): Promise<OncallIntegrationRow[]> {
+async function fetchOncallIntegrations(supabaseAdmin: SupabaseClient, ownerId: string): Promise<OncallConnection[]> {
+  // Every column: naming one a migration hasn't added yet would stop all paging.
   const data = await readForSure("the on-call connections", () =>
-    supabaseAdmin
-      .from("ticket_integrations")
-      .select("provider, pagerduty_routing_key, opsgenie_api_key, region")
-      .eq("owner", ownerId)
-      .in("provider", ["pagerduty", "opsgenie"])
+    supabaseAdmin.from("ticket_integrations").select("*").eq("owner", ownerId).in("provider", ["pagerduty", "opsgenie"])
   );
-  // Keys are stored encrypted (legacy plaintext passes through). One that can't
-  // be decrypted — key missing or rotated — is skipped, never sent as-is.
-  const rows = (data as OncallIntegrationRow[] | null) ?? [];
-  const usable: OncallIntegrationRow[] = [];
-  for (const row of rows) {
-    const revealed = revealSecrets(row, ["pagerduty_routing_key", "opsgenie_api_key"]);
-    if (revealed) usable.push(revealed);
-    else console.error(`[oncallAlerts] Could not decrypt the ${row.provider} key for owner ${ownerId}; skipping it.`);
-  }
-  return usable;
+  return ((data as OncallConnection[] | null) ?? []).flatMap((row) => openConnection(row) ?? []);
 }
 
 function siteUrl(): string {
@@ -99,38 +83,12 @@ export async function triggerOncallAlerts(supabaseAdmin: SupabaseClient, ownerId
     const targetHost = ticketHostOf(report.target_url);
     const detailsUrl = `${siteUrl()}/dashboard/scans/${report.scan_id}`;
 
-    for (const finding of newCriticalFindings) {
-      if (!finding.check_id) continue; // no stable identity to dedup/resolve against
-      const dedupKey = computeOncallDedupKey(ownerId, targetHost, finding.check_id);
-
-      for (const integration of integrations) {
-        if (integration.provider === "pagerduty") {
-          if (!integration.pagerduty_routing_key) continue;
-          const result = await createPagerDutyIncident(integration.pagerduty_routing_key, {
-            dedupKey,
-            summary: finding.title,
-            severity: finding.severity,
-            sourceUrl: report.target_url,
-            detailsUrl,
-          });
-          if (!result.ok) {
-            console.error(`[oncallAlerts] PagerDuty trigger failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id.split(":")[0]}: ${forPublicLog(result.error)}`);
-          }
-        } else {
-          if (!integration.opsgenie_api_key) continue;
-          const result = await createOpsgenieAlert(integration.opsgenie_api_key, integration.region ?? "us", {
-            alias: dedupKey,
-            message: finding.title,
-            description: finding.detail,
-            priority: finding.severity,
-            sourceUrl: report.target_url,
-          });
-          if (!result.ok) {
-            console.error(`[oncallAlerts] Opsgenie trigger failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id.split(":")[0]}: ${forPublicLog(result.error)}`);
-          }
-        }
-      }
-    }
+    const items = newCriticalFindings.flatMap((finding) => {
+      if (!finding.check_id) return []; // no stable identity to dedup/resolve against
+      const key = computeOncallDedupKey(ownerId, targetHost, finding.check_id);
+      return [{ key, page: { dedupKey: key, summary: finding.title, description: finding.detail, severity: finding.severity, sourceUrl: report.target_url, detailsUrl } }];
+    });
+    await sendOrKeep(supabaseAdmin, ownerId, integrations, items, FINDING_HOURS);
   } catch (err) {
     console.error(`[oncallAlerts] triggerOncallAlerts threw for scan ${report.scan_id}:`, (err as Error).message);
   }
@@ -151,25 +109,8 @@ export async function resolveOncallAlerts(supabaseAdmin: SupabaseClient, ownerId
 
     const targetHost = ticketHostOf(report.target_url);
 
-    for (const finding of fixedFindings) {
-      const dedupKey = computeOncallDedupKey(ownerId, targetHost, finding.check_id);
-
-      for (const integration of integrations) {
-        if (integration.provider === "pagerduty") {
-          if (!integration.pagerduty_routing_key) continue;
-          const ok = await resolvePagerDutyIncident(integration.pagerduty_routing_key, dedupKey);
-          if (!ok) {
-            console.error(`[oncallAlerts] PagerDuty resolve failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id.split(":")[0]}`);
-          }
-        } else {
-          if (!integration.opsgenie_api_key) continue;
-          const ok = await resolveOpsgenieAlert(integration.opsgenie_api_key, integration.region ?? "us", dedupKey);
-          if (!ok) {
-            console.error(`[oncallAlerts] Opsgenie resolve failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id.split(":")[0]}`);
-          }
-        }
-      }
-    }
+    const items = fixedFindings.map((finding) => ({ key: computeOncallDedupKey(ownerId, targetHost, finding.check_id), page: null }));
+    await sendOrKeep(supabaseAdmin, ownerId, integrations, items, FINDING_HOURS);
   } catch (err) {
     console.error(`[oncallAlerts] resolveOncallAlerts threw for scan ${report.scan_id}:`, (err as Error).message);
   }
@@ -181,26 +122,15 @@ export type OncallNotice = { dedupKey: string; summary: string; description: str
 /**
  * Opens one PagerDuty incident / Opsgenie alert per on-call integration the
  * owner has. Never throws: it reports how many were accepted and what failed,
- * so the caller can stamp only what was delivered.
+ * so the caller can stamp only what was delivered. What failed is kept and sent
+ * again for a day.
  */
 export async function triggerOncallNotice(supabaseAdmin: SupabaseClient, ownerId: string, notice: OncallNotice): Promise<{ sent: number; errors: string[] }> {
-  const out = { sent: 0, errors: [] as string[] };
   try {
     const integrations = await fetchOncallIntegrations(supabaseAdmin, ownerId);
-    for (const integration of integrations) {
-      const result = integration.provider === "pagerduty"
-        ? integration.pagerduty_routing_key
-          ? await createPagerDutyIncident(integration.pagerduty_routing_key, { dedupKey: notice.dedupKey, summary: notice.summary, severity: notice.severity, sourceUrl: notice.detailsUrl, detailsUrl: notice.detailsUrl })
-          : null
-        : integration.opsgenie_api_key
-          ? await createOpsgenieAlert(integration.opsgenie_api_key, integration.region ?? "us", { alias: notice.dedupKey, message: notice.summary, description: notice.description, priority: notice.severity, sourceUrl: notice.detailsUrl })
-          : null;
-      if (!result) continue;
-      if (result.ok) out.sent++;
-      else out.errors.push(`${integration.provider}: ${result.error}`);
-    }
+    const page = { ...notice, sourceUrl: notice.detailsUrl };
+    return await sendOrKeep(supabaseAdmin, ownerId, integrations, [{ key: notice.dedupKey, page }], NOTICE_HOURS);
   } catch (err) {
-    out.errors.push(`on-call: ${(err as Error).message}`);
+    return { sent: 0, errors: [`on-call: ${(err as Error).message}`] };
   }
-  return out;
 }
