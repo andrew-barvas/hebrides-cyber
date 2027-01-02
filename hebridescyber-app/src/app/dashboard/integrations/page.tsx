@@ -17,6 +17,7 @@ import WorkspaceConfig from "@/components/WorkspaceConfig";
 import { planIncludes } from "@/lib/planAccess";
 import NotificationPrefsSection from "@/components/NotificationPrefsSection";
 import OncallIntegrationConfig from "@/components/OncallIntegrationConfig";
+import SiemConnections from "@/components/SiemConnections";
 import ScheduledReportsConfig from "@/components/ScheduledReportsConfig";
 import ThreatAlertRoutes from "@/components/ThreatAlertRoutes";
 import TicketIntegration from "@/components/TicketIntegration";
@@ -86,6 +87,15 @@ export default function IntegrationsPage() {
           />
         )}
         <Webhooks token={accessToken} />
+        {planIncludes(plan, "agency") ? (
+          <SiemConnections token={accessToken} />
+        ) : (
+          <LockedFeature
+            title="monitoring system (siem)"
+            description="Send completed scans, Threat Watch alerts and your activity log to the system your security team already watches."
+            availableOn="Agency"
+          />
+        )}
         {paid && <ThreatAlertRoutes token={accessToken} />}
       </Group>
 

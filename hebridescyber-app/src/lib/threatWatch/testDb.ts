@@ -83,8 +83,10 @@ const UNIQUE: Record<string, string[][]> = {
   saved_views: [["owner", "created_by", "scope", "name"]],
   pulse_days: [["owner", "day"]],
   threat_follows: [["email", "query"], ["token"]],
+  engagement_reminders: [["engagement_id", "about"]],
   client_sites: [["owner", "host"]],
   sign_in_checks: [["session_id"]],
+  siem_integrations: [["owner", "name"]],
   api_idempotency_keys: [["owner", "route", "key_hash"]],
 };
 

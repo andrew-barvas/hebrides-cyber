@@ -176,7 +176,7 @@ describe("buildGraphqlFindings", () => {
       target_url: "https://x.test", checked_at: "2026-10-05T00:00:00Z",
       tls: err, headers: err, dns: err, exposure: err, directoryListing: err, cloudMisconfig: err, fingerprint: err, ports: err,
       playwright: err, recon: err, webapp: err, safeBrowsing: err, waybackDiscovery: err, hibp: err, wpVulnDb: err, softwareCveDb: err,
-      businessLogic: err, apiSpec: err, zap: err, backendExposure: err,
+      businessLogic: err, apiSpec: err, backendExposure: err,
       graphql: { status: "checked", endpoints: [{ path: "/graphql", introspection: { open: true, typeCount: 3 }, suggestionsLeak: false }], ides: [] },
     } as unknown as ScanResults;
     expect(summariseResults(results).findings.some((f) => f.checkId === "graphql.introspection:/graphql")).toBe(true);

@@ -217,7 +217,7 @@ export async function renderThreatReportFile(data: ThreatReportData, format: Rep
   return { filename: `threat-watch-report-${stamp}.json`, content: Buffer.from(JSON.stringify(threatReportJson(data), null, 2), "utf8"), contentType: "application/json" };
 }
 
-function emailHtml(data: ThreatReportData, siteUrl: string, frequency: ReportFrequency): string {
+function emailHtml(data: ThreatReportData, siteUrl: string, frequency: ReportFrequency, ownerId: string): string {
   const h = headline(data);
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   return [
@@ -231,7 +231,7 @@ function emailHtml(data: ThreatReportData, siteUrl: string, frequency: ReportFre
     `<li>${h.couldntCheck} we couldn't check</li>`,
     `</ul>`,
     data.truncated ? `<p>The report covers the first ${data.rows.length} matching rows. Narrow the view to cover the rest.</p>` : "",
-    `<p><a href="${siteUrl}/dashboard/threats/exposures">Open Threat Watch</a></p>`,
+    `<p><a href="${siteUrl}/dashboard/threats/exposures?account=${encodeURIComponent(ownerId)}">Open Threat Watch</a></p>`,
     `<p style="color:#888;font-size:12px">You get this because you're on the account. Change or stop it under Threat Watch, Reports.</p>`,
     `</div>`,
   ].join("\n");
@@ -291,7 +291,7 @@ export async function runDueThreatReport(supabase: SupabaseClient, report: Threa
   }
   const file = await renderThreatReportFile(gathered.data, report.format, { accountLabel, renderPdf: deps.renderPdf });
   const subject = `Threat Watch report${gathered.data.view ? `: ${gathered.data.view.name}` : ""}`;
-  const delivery = await deliverReportEmail(to, { subject, html: emailHtml(gathered.data, deps.siteUrl, report.frequency), attachments: [{ filename: file.filename, content: file.content }] }, deps.send);
+  const delivery = await deliverReportEmail(to, { subject, html: emailHtml(gathered.data, deps.siteUrl, report.frequency, report.owner), attachments: [{ filename: file.filename, content: file.content }] }, deps.send);
   if (delivery.delivered.length === 0) return { kind: "undelivered", failed: delivery.failed };
   await markReportSent(supabase, report.id, report.frequency, now, report.next_due);
   await logAuditEvent(supabase, {

@@ -16,7 +16,7 @@ let db: MemoryDb;
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   h.load.mockReset().mockResolvedValue({ ok: true, value: [] });
-  h.db.current = (db = memoryDb({ threat_searches: [{ id: ID, owner: "ann", query: "?q=exchange", seen: ["CVE-2026-1"], emailed_at: null, created_at: "2026-12-01T00:00:00Z" }], audit_logs: [] })).client;
+  h.db.current = (db = memoryDb({ threat_searches: [{ id: ID, owner: "ann", query: "?q=exchange", seen: ["CVE-2026-1"], emailed_at: null, send_to: "email", created_at: "2026-12-01T00:00:00Z" }], audit_logs: [], webhooks: [], users: [], subscriptions: [{ owner: "ann", plan: "pro", status: "active", slack_webhook_url: "https://hooks.slack.com/services/T/B/x", ms_teams_webhook_url: null }] })).client;
 });
 async function call(handler: typeof all, method: RequestMethod, who: string | null, input: { body?: object; query?: Record<string, string> } = {}, via = "session") {
   h.auth.mockResolvedValue(who ? { ownerId: who, via } : null);
@@ -27,8 +27,8 @@ async function call(handler: typeof all, method: RequestMethod, who: string | nu
 
 describe("saved threat searches", () => {
   it("lists only your own, without what each has already sent", async () => {
-    expect((await call(all, "GET", "ann")).json).toEqual({ searches: [{ id: ID, query: "?q=exchange" }] });
-    expect((await call(all, "GET", "bob")).json).toEqual({ searches: [] });
+    expect((await call(all, "GET", "ann")).json).toEqual({ searches: [{ id: ID, query: "?q=exchange", send_to: "email" }], channels: { pro: true, slack: true, teams: false, webhooks: false } });
+    expect((await call(all, "GET", "bob")).json).toEqual({ searches: [], channels: { pro: false, slack: false, teams: false, webhooks: false } });
   });
   it("saves one, and says why when it can't", async () => {
     expect(await call(all, "POST", "ann", { body: { query: "?status=exploited&days=7" } })).toMatchObject({ status: 201, json: { search: { query: "?status=exploited" } } });
@@ -47,8 +47,19 @@ describe("saved threat searches", () => {
     expect((await call(one, "DELETE", "ann", { query: { id: ID } })).status).toBe(200);
     expect(db.rows("threat_searches")).toEqual([]);
   });
+  it("changes where yours is sent, and says why when it can't", async () => {
+    const patch = (who: string, send_to: string) => call(one, "PATCH", who, { query: { id: ID }, body: { send_to } });
+    expect(await patch("ann", "slack")).toMatchObject({ status: 200, json: { search: { id: ID, send_to: "slack" } } });
+    expect(db.rows("threat_searches")[0].send_to).toBe("slack");
+    expect(db.rows("audit_logs")[0]).toMatchObject({ action: "threat_search.sent_to" });
+    expect(await patch("ann", "teams")).toMatchObject({ status: 409, json: { error: expect.stringContaining("Connect Teams") } });
+    expect((await patch("ann", "sms")).status).toBe(400);
+    expect((await patch("bob", "email")).status).toBe(404);
+    db.tables.subscriptions[0].plan = "basic";
+    expect(await patch("ann", "slack")).toMatchObject({ status: 403, json: { code: "plan_required" } });
+  });
   it("needs a signed-in person, not an API key", async () => {
-    for (const [handler, method] of [[all, "GET"], [all, "POST"], [one, "DELETE"]] as const) {
+    for (const [handler, method] of [[all, "GET"], [all, "POST"], [one, "DELETE"], [one, "PATCH"]] as const) {
       expect((await call(handler, method, null, { query: { id: ID } })).status).toBe(401);
       expect((await call(handler, method, "ann", { query: { id: ID } }, "api_key")).status).toBe(403);
     }

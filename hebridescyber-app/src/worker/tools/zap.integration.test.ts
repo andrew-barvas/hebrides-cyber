@@ -10,8 +10,11 @@
 // path against real daemon JSON, which the unit tests can only mock. It also
 // covers passive-only mode (the `exposure` profile): spider -> passive-queue
 // drain -> collect-alerts, and asks the daemon itself that no active scan ran.
+// Last, the AJAX spider crawls the app's scripted page (/spa) in a real browser,
+// and the app says whether anything went to another host.
 import { describe, it, expect } from "vitest";
 import { runZap } from "./zap";
+import { runZapAjaxSpider } from "./zapAjaxSpider";
 
 const base = process.env.TEST_APP_URL ?? "http://127.0.0.1:8099";
 
@@ -52,5 +55,16 @@ describe.skipIf(process.env.RUN_TOOL_INTEGRATION !== "1")("ZAP against the local
       expect(f.checkId).toMatch(/^zap\.alert:/);
       expect(["info", "low", "medium", "high"]).toContain(f.severity);
     }
+  }, 420_000);
+
+  it("crawls a scripted page with the AJAX spider and stays on its host", async () => {
+    const result = await runZapAjaxSpider(`${base}/spa`);
+    if (result.status !== "completed") throw new Error(`expected completed, got ${JSON.stringify(result)}`);
+    const paths = result.urls.map((u) => new URL(u).pathname);
+    // Neither is in the page's HTML: one is fetched and one linked by its script.
+    expect(paths).toEqual(expect.arrayContaining(["/spa-data", "/spa-made-by-script"]));
+    expect(new Set(result.urls.map((u) => new URL(u).hostname))).toEqual(new Set([new URL(base).hostname]));
+    // The page also links, frames and fetches the same server under another name.
+    expect(await (await fetch(`${base}/spa-offsite-hits`)).json()).toEqual([]);
   }, 420_000);
 });

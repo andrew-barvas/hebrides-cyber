@@ -320,6 +320,13 @@ describe("lookupCve", () => {
     expect((nvdCall[1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("retries once after a server error too: NVD answered 500 to three lookups on 2027-01-01", async () => {
+    let calls = 0;
+    nvdRoute = () => (++calls === 1 ? new Response("", { status: 500 }) : json(NVD_APACHE));
+    expect((await lookupCve("CVE-2021-41773", undefined, noSleep)).status).toBe("ok");
+    expect(calls).toBe(2);
+  });
+
   it("follows the CVE's GHSA alias for npm ranges", async () => {
     nvdRoute = () => json({ vulnerabilities: [{ cve: { id: "CVE-2020-11022" } }] });
     osvRoute = (url) =>

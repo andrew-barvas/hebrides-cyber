@@ -20,7 +20,13 @@ export async function accessibilityProblems(page: Page): Promise<string[]> {
     // Measured only once the new colours are painted: before that, half the page still has the old ones.
     await page.evaluate(async () => {
       for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
-      await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
+      // Until none is left: a link that takes its colour from fading text starts its own fade when that one ends.
+      for (;;) {
+        const fading = document.getAnimations().filter((a) => a.playState === "running");
+        if (fading.length === 0) break;
+        await Promise.all(fading.map((a) => a.finished.catch(() => undefined)));
+        await new Promise((done) => requestAnimationFrame(done));
+      }
     });
     const found = await page.evaluate(async () => {
       const { violations } = await axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"], resultTypes: ["violations"] });

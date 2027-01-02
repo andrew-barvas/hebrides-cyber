@@ -49,6 +49,7 @@ function seed() {
       { id: "p2", key_sealed: null, deleted_at: "2026-12-01" },
     ],
     finding_files: [{ id: "f1", key_sealed: encryptSecret("file key") }],
+    siem_integrations: [{ id: "s1", auth_header: encryptSecret("Bearer abc") }],
     cloud_credentials: [
       { id: "c1", credentials_encrypted: encryptCredentials({ clientSecret: "x" }) },
       { id: "c2", credentials_encrypted: { accessKeyId: "AKIA" } },
@@ -83,7 +84,7 @@ describe("resealReport", () => {
 describe("resealSecrets", () => {
   it("moves every saved secret to the main key, so the old one can go", async () => {
     const db = fakeDb(seed());
-    expect(totals(await run(db))).toMatchObject({ moved: 12, onMain: 0, unreadable: 0, failed: 0 });
+    expect(totals(await run(db))).toMatchObject({ moved: 13, onMain: 0, unreadable: 0, failed: 0 });
 
     only(NEW);
     const t = db.tables;
@@ -105,7 +106,7 @@ describe("resealSecrets", () => {
   it("only counts on a dry run", async () => {
     const db = fakeDb(seed());
     const before = JSON.stringify(db.tables);
-    expect(totals(await run(db, true))).toMatchObject({ toMove: 12, moved: 0, onMain: 0 });
+    expect(totals(await run(db, true))).toMatchObject({ toMove: 13, moved: 0, onMain: 0 });
     expect(JSON.stringify(db.tables)).toBe(before);
   });
 
@@ -120,9 +121,9 @@ describe("resealSecrets", () => {
     expect(decryptSecret(done as string)).toBe("ghp_1");
 
     delete db.failing.workspace_connections;
-    expect(totals(await run(db))).toMatchObject({ onMain: 5, moved: 7 });
+    expect(totals(await run(db))).toMatchObject({ onMain: 5, moved: 8 });
     expect(db.tables.ticket_integrations[0].github_token).toBe(done);
-    expect(totals(await run(db))).toMatchObject({ onMain: 12, moved: 0 });
+    expect(totals(await run(db))).toMatchObject({ onMain: 13, moved: 0 });
   });
 
   it("leaves a value neither key opens untouched, and says so", async () => {
@@ -195,13 +196,13 @@ describe("resealSecrets", () => {
   it("takes the code however it was typed, and for a key saved as hex", async () => {
     const db = fakeDb(seed());
     vi.stubEnv("CREDENTIALS_ENC_KEY", Buffer.alloc(32, 8).toString("hex"));
-    expect(totals(await run(db, false, ` ${codeOf(NEW).toUpperCase()} `))).toMatchObject({ moved: 12 });
+    expect(totals(await run(db, false, ` ${codeOf(NEW).toUpperCase()} `))).toMatchObject({ moved: 13 });
   });
 
   it("without the second key, a dry run shows what would stop opening", async () => {
     const db = fakeDb(seed());
     only(NEW);
-    expect(totals(await run(db, true))).toMatchObject({ unreadable: 10, toMove: 2 });
+    expect(totals(await run(db, true))).toMatchObject({ unreadable: 11, toMove: 2 });
   });
 });
 
@@ -221,11 +222,12 @@ describe("what a key change covers", () => {
       "src/pages/api/account/cloud-credentials.ts", // cloud_credentials
       "src/pages/api/account/oncall-integration.ts", // ticket_integrations
       "src/pages/api/account/record-login.ts", // target_auth_credentials
+      "src/pages/api/account/siem-integration.ts", // siem_integrations
       "src/pages/api/account/target-auth.ts", // target_auth_credentials
       "src/pages/api/account/ticket-integration.ts", // ticket_integrations
       "src/pages/api/account/uptime-integration.ts", // uptime_integrations
       "src/pages/api/account/workspace-callback.ts", // workspace_connections
     ]);
-    expect(STRING_SECRET_TARGETS.map((t) => t.table)).toEqual(["ticket_integrations", "target_auth_credentials", "uptime_integrations", "workspace_connections", "engagement_secrets", "engagement_screenshots", "finding_files"]);
+    expect(STRING_SECRET_TARGETS.map((t) => t.table)).toEqual(["ticket_integrations", "target_auth_credentials", "uptime_integrations", "workspace_connections", "engagement_secrets", "engagement_screenshots", "finding_files", "siem_integrations"]);
   });
 });

@@ -45,6 +45,12 @@ export const LOOKOUT_PRICES_GBP: Readonly<Record<"lookout_essentials" | "lookout
   lookout_assured: { monthly: 299, quarterly: 799, annual: 2990 },
 };
 
+/** The published price of a plan for one way of paying, in pounds. Null when there isn't one. */
+export function priceGbp(plan: SubscriptionPlan, period: BillingPeriod): number | null {
+  if (plan === "lookout_essentials" || plan === "lookout_assured") return LOOKOUT_PRICES_GBP[plan][period];
+  return period === "monthly" ? ENTITLEMENTS[plan].priceGbpPerMonth : null;
+}
+
 /** One figure for every plan, keyed by plan. */
 export function perPlan<K extends keyof Entitlement>(key: K): Record<SubscriptionPlan, Entitlement[K]> {
   return Object.fromEntries(Object.entries(ENTITLEMENTS).map(([plan, e]) => [plan, e[key]])) as Record<SubscriptionPlan, Entitlement[K]>;

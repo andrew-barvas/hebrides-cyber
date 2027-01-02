@@ -50,6 +50,19 @@ describe("observeHost", () => {
   });
 });
 
+describe("observeHost: scripts it couldn't read", () => {
+  const unread = (webapp: unknown) => observeHost({ host: "h", scanId: "s", scannedAt: "x", results: { fingerprint: fingerprint([["IIS", "10.0"]]), webapp: webapp as never } }).assets[0].unreadTech;
+  const read = { status: "checked", jsLibraries: [], drupal: null, joomla: null };
+
+  it("names the libraries a scan can't say are gone", () => {
+    expect(unread(undefined)).toBeUndefined();
+    expect(unread(read)).toBeUndefined();
+    expect(unread({ ...read, incompleteChecks: ["webapp.wp-plugin-detected"] })).toBeUndefined();
+    expect(unread({ ...read, incompleteChecks: ["webapp.vulnerable-js-lib:jQuery", "webapp.vulnerable-js-lib:DOMPurify"] })).toEqual(["jQuery", "DOMPurify"]);
+    for (const failed of [{ ...read, incompleteChecks: ["webapp.vulnerable-js-lib"] }, { status: "error", note: "timed out" }]) expect(unread(failed)).toEqual(expect.arrayContaining(["jQuery", "Lodash", "Prototype.js"]));
+  });
+});
+
 describe("observeKitItem", () => {
   it("uses the catalogue name and normalised version, or the customer's own name", () => {
     const listed = observeKitItem({ id: "k1", owner: "o", catalogue_id: "fortinet-fortigate", other_name: null, label: "Office firewall", model: null, version: " 7.2.5 ", updated_at: "2026-12-01T00:00:00.000Z" });

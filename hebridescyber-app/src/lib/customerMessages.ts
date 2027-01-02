@@ -39,7 +39,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
       { id: "monthly-digest", title: "Monthly score digest", when: "Once a month, with the latest score for each site.", goesTo: OWNER, control: { note: `${ALWAYS} on a paid plan` } },
       { id: "scheduled-report", title: "Scheduled reports", when: "On the days you choose.", goesTo: "Email to the people you list", control: { note: "Only the reports you set up", settings: true } },
       { id: "lookout-report", title: "Lookout report ready", when: "We publish a Lookout report for you.", goesTo: `${OWNER}, and to the Lookout contacts you choose`, control: { note: ALWAYS } },
-      { id: "assigned", title: "Finding assigned", when: "Someone gives a finding to a colleague to fix.", goesTo: "Email to that colleague", control: { note: ALWAYS } },
+      { id: "assigned", title: "Finding assigned", when: "Someone gives a finding, a Threat Watch exposure or other work on the work list to a colleague.", goesTo: "Email to that colleague", control: { note: ALWAYS } },
       { id: "plan-item-done", title: "Fix plan item done", when: "Someone you sent a fix plan to marks an item as done.", goesTo: OWNER, control: { note: ALWAYS } },
     ],
   },
@@ -74,7 +74,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
   {
     title: "Penetration tests",
     messages: [
-      { id: "engagement", title: "Test progress", when: "Testing opens or stops, we take a system out of it, want to add one or lower its speed limit, a critical finding is confirmed, a report or retest is ready, somebody closes a finding's ticket in your tracker, or we reply to you.", goesTo: `${OWNER}. Progress alerts also go to Slack and Teams if you turn that on for the test`, control: { note: ALWAYS } },
+      { id: "engagement", title: "Test progress", when: "Testing opens or stops, we take a system out of it, want to add one or lower its speed limit, a critical finding is confirmed, a report or retest is ready, somebody closes a finding's ticket in your tracker, or we reply to you. We also remind you when you can sign for your systems, before testing starts or ends, about retests, and when an agreed fix date or a risk to review is near.", goesTo: `${OWNER}. Progress alerts also go to Slack and Teams if you turn that on for the test`, control: { note: ALWAYS } },
       { id: "test-finding-assigned", title: "Test finding assigned", when: "You give a penetration-test finding to a colleague to fix.", goesTo: "Email to that colleague", control: { note: ALWAYS } },
       { id: "test-finding-back", title: "A fixed problem may be back", when: "A regular scan sees something again that a retest showed was fixed.", goesTo: OWNER, control: { note: ALWAYS } },
     ],
@@ -88,6 +88,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
       { id: "repository", title: "Repository not linked to a site", when: "A repository you connected isn't being scanned because it has no site. Once per repository.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "chat-broken", title: "Slack or Teams stopped working", when: "A message to your channel isn't accepted. Once until it works again.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "webhook-off", title: "Webhook switched off", when: "A webhook didn't accept 20 messages in a row, so we stopped sending to it.", goesTo: OWNER, control: { note: ALWAYS } },
+      { id: "siem-failing", title: "Monitoring system not accepting events", when: "A monitoring system you connected has refused or missed our events for an hour. Once each time it fails.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "api-key-ending", title: "API key about to end", when: "An API key you gave an end date stops working: 14 days before, and once it has.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "new-sign-in", title: "New sign-in", when: "Your account is signed in to from a browser we haven't seen you use before.", goesTo: "Email to the person whose sign-in it is", control: { note: ALWAYS } },
       { id: "two-factor", title: "Two-factor sign-in needed", when: "Your team's owner asks everyone to use it and you haven't set it up.", goesTo: "Email to that team member", control: { note: ALWAYS } },

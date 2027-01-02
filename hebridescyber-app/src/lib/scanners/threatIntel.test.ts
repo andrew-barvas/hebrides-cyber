@@ -7,6 +7,8 @@ import {
   KEV_FEED_URL,
   applyThreatIntel,
   enrichFindingsWithThreatIntel,
+  loadKev,
+  loadKevForJob,
   parseEpss,
   parseExploitDbIndex,
   parseKev,
@@ -104,6 +106,29 @@ describe("applyThreatIntel", () => {
     applyThreatIntel([noCve, withCve], kev, epss);
     expect(noCve.threatIntel).toBeUndefined();
     expect(withCve.severity).toBe("high");
+  });
+});
+
+describe("loadKevForJob", () => {
+  const answering = (...statuses: number[]) => {
+    const mock = vi.fn(async () => (statuses.shift() === 200 ? new Response(JSON.stringify(KEV_BODY)) : new Response("down", { status: 503 })));
+    vi.stubGlobal("fetch", mock);
+    return mock;
+  };
+
+  it("tries the list again after a failure, and keeps it for the rest of the job", async () => {
+    const fetchMock = answering(503, 503, 200);
+    const waits: number[] = [];
+    expect((await loadKevForJob(1_000, async (ms) => void waits.push(ms)))?.size).toBeGreaterThan(0);
+    expect(waits).toEqual([5_000, 10_000]);
+    await loadKev(2_000);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("is null after three failures, never an empty list", async () => {
+    const fetchMock = answering(503, 503, 503, 200);
+    expect(await loadKevForJob(1_000, async () => undefined)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
 
