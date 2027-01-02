@@ -745,7 +745,7 @@ register as a `web_host`. It runs daily after the reconcile
   list, and the names in Route 53's public zones that lead somewhere. An account
   connected before Route 53 was added needs the new policy; until then Route 53
   shows as not read.
-- **Cloudflare** (a token with Zone Read and DNS Read, migration 216): every A,
+- **Cloudflare** (a token with Zone Read and DNS Read, migration 219): every A,
   AAAA and CNAME name in each active zone, with what it points to. Wildcards,
   names with a label that starts with `_`, and names that point to a private
   address without Cloudflare in front are left out. A token that can see no zone
@@ -837,6 +837,15 @@ spreadsheet formula injection. **CSV only: no XLSX, no new npm dependency**
 (THREAT-WATCH.md §11: master's deploy size). Streamed, capped at 20,000 rows,
 rate limited, and audited (`asset.exported`, with the filter and the row
 count, never the rows).
+
+### 8.4b When a website was last penetration tested
+
+Built with batch 52 (`src/lib/assetRegister/lastTests.ts`): a column in the
+list and the CSV, and a card on the asset's page. It is read from published
+engagement reports, not stored: the newest one whose scope still included the
+site, with its latest retest. A draft report, a system left out and one taken
+out part-way don't count. We know only about our own tests, so the register
+says "None with us", never "never tested", and a failed read says so.
 
 ### 8.4a Importing a list
 

@@ -37,7 +37,7 @@ export const DEFAULT_REGISTER_FILTERS: RegisterFilters = {
 };
 
 /** The columns beside the name, in the order they're shown. */
-export const REGISTER_COLUMNS = ["kind", "responsible", "criticality", "environment", "internet", "ownership", "status", "findings", "last_seen", "seen_by"] as const;
+export const REGISTER_COLUMNS = ["kind", "responsible", "criticality", "environment", "internet", "ownership", "status", "findings", "last_seen", "last_test", "seen_by"] as const;
 export type RegisterColumn = (typeof REGISTER_COLUMNS)[number];
 
 export type RegisterViewSpec = { filters: RegisterFilters; columns: RegisterColumn[] };

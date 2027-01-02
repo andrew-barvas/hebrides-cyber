@@ -135,6 +135,17 @@ describe("MFA", () => {
     expect(d.evidence[0]).toMatchObject({ source: "ce_self_assessment", date: "2026-11-10" });
     expect(d.evidence[0].detail).toContain('"Partly"');
   });
+
+  it("leads with the weaker of administrators and everyone", () => {
+    const d = draftFromEvidence(q, facts({ declared: [declared("user-access.mfa-admins"), declared("user-access.mfa", "no")] }));
+    expect(d.answer).toMatch(/^No\. Not yet in place: multi-factor authentication is on for everyone/);
+  });
+
+  it("goes by the list of cloud services over a declared Yes", () => {
+    const d = draftFromEvidence(q, facts({ declared: [declared("user-access.mfa")], cloud: [{ name: "Xero", mfa: "off" }] }));
+    expect(d.answer).toBe("No, not on every service. MFA isn't on for everyone who uses the one cloud service listed.");
+    expect(JSON.stringify(d)).not.toContain("Xero");
+  });
 });
 
 describe("email authentication", () => {

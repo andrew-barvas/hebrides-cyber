@@ -1,4 +1,4 @@
-// The supplier register (migration 217). Client-safe: the screen uses it too.
+// The supplier register (migration 220). Client-safe: the screen uses it too.
 //
 // It is the customer's own record of who they rely on. We never score a supplier
 // or say one is safe: we only count what the customer wrote down.

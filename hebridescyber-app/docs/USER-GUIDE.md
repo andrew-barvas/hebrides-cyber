@@ -157,6 +157,15 @@ answers for you, because other devices may not have the agent. If a device
 contradicts a "Yes", that answer stops counting as met until you fix it or
 change it. A device that has gone quiet counts as not known.
 
+The questions follow the rules in force since April 2026. Four answers would
+fail the whole assessment by themselves: multi-factor authentication (MFA) for
+everyone, MFA for administrators, and updates within 14 days for operating
+systems and for applications. The page names any of them that isn't a "Yes".
+List your **cloud services** too, because none can be left out of the
+assessment: one that offers MFA without it turned on counts against your MFA
+answers. If you already hold a certificate, add the date it runs out and we
+email you 60 days before, 14 days before, and if it runs out.
+
 **Security questionnaires (Pro and above).** Under Dashboard → Questionnaires, upload the spreadsheet (`.xlsx` or `.csv`) or Word file (`.docx`) a customer or insurer sent you. We draft an answer to each question from evidence you already hold with us, say where it came from, and leave the rest for you. You accept, edit or reject each one. A spreadsheet comes back with the answers added as columns. For a Word file, choose the original again and we write your accepted answers into it, leaving the rest as it was. We don't keep the file, and we refuse one whose questions have changed. In a Word file we look for questions in tables, and for lines that end with a question mark or ask you to describe or confirm something, so check that none was missed. Questions inside text boxes aren't read, and older `.doc` files need saving as `.docx` first.
 
 **Suppliers (Pro and above).** Under Dashboard → Suppliers, list the companies you rely on: what each holds or can reach, how much you depend on them, whether the contract covers security, the certificates they've given you and when you last reviewed them. We email you when a review falls due, and 30 days before a certificate runs out, once for each date. Questionnaires use the register to draft answers about your suppliers, with counts and never names. It is your own record: we don't score suppliers or check what you enter. Up to 500.
@@ -227,7 +236,8 @@ change it. A device that has gone quiet counts as not known.
    nothing. Optionally (off by default, per integration), a later scan that
    no longer finds the issue moves its ticket to your workflow's done status
    and comments when it was verified — nothing in your tracker moves unless
-   you turn that on.
+   you turn that on. If your tracker refuses, we try again after each later
+   scan of that site.
 5. **"Check it's fixed"** (on demand, from the report or the Findings list) — just pushed a fix and
    don't want to wait for the next scheduled scan? Most findings are answered
    in a few minutes by a quick scan of the site. A finding from a deep check
@@ -245,8 +255,9 @@ change it. A device that has gone quiet counts as not known.
 Slack and Microsoft Teams webhooks (independent — set either, both, or
 neither), critical-finding email alerts (every active plan, including
 Basic), outbound webhooks when a scan completes, fails or finds something new
-(HMAC-signed, for anyone building their own integration), and the monthly
-digest email.
+(HMAC-signed, for anyone building their own integration, and sent again for
+most of a day if your endpoint doesn't accept one), and the monthly digest
+email.
 
 **Notices.** Dashboard → Notices lists the alerts we've sent you in the last 90 days, newest first, with a count of the unread ones in the menu. Each colleague sees their own list, and someone who leaves a team stops seeing that account's. Regular summaries, such as the weekly and monthly emails, aren't listed. Dashboard → Alerts is where you see which messages are on.
 

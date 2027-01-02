@@ -11,6 +11,8 @@
 import { summariseSuppliers, type SupplierEvidence, type SupplierFacts } from "../suppliers/evidence";
 import { MAX_SUPPLIERS } from "../suppliers/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { MFA_ADMINS, MFA_EVERYONE, type CloudService } from "../ceCloudServices";
+import { loadCeProfile } from "../ceProfile";
 import type { CeAnswerValue } from "../ceSelfAssessment";
 import { summariseCeDevices, type CeDeviceRow, type DeviceCeEvidence } from "../deviceAgent/ceEvidence";
 import { displayStatus } from "../deviceAgent/patchRule";
@@ -55,6 +57,8 @@ export type EvidenceFacts = {
   m365CheckedAt: string | null;
   workspaceCheckedAt: string | null;
   declared: DeclaredAnswer[];
+  /** The cloud services the customer listed. Null when there are none to go by. */
+  cloud: CloudService[] | null;
   devices: DeviceEvidence | null;
   documents: DocumentEvidence[];
   /** Hosts with a published public security profile. */
@@ -69,6 +73,7 @@ export const EMPTY_FACTS: EvidenceFacts = {
   m365CheckedAt: null,
   workspaceCheckedAt: null,
   declared: [],
+  cloud: null,
   devices: null,
   documents: [],
   profileHosts: [],
@@ -104,7 +109,7 @@ const emailUnread = (r: ResultRow) => Array.isArray(r.dnsIncomplete) && r.dnsInc
 
 /** Load the customer's evidence. Never throws; a source that can't be read is left out. */
 export async function loadEvidenceFacts(supabaseAdmin: SupabaseClient, ownerId: string, now: Date = new Date()): Promise<EvidenceFacts> {
-  const [view, allScans, m365, workspace, declared, devices, documents, profiles, suppliers] = await Promise.all([
+  const [view, allScans, m365, workspace, declared, devices, documents, profiles, ce, suppliers] = await Promise.all([
     loadFindingsView(supabaseAdmin, ownerId, now).catch(() => null),
     latestScanOfEachSite(supabaseAdmin, ownerId).catch(() => null),
     supabaseAdmin.from("m365_tenants").select("last_checked_at").eq("owner", ownerId).order("last_checked_at", { ascending: false }).limit(1).maybeSingle(),
@@ -113,6 +118,7 @@ export async function loadEvidenceFacts(supabaseAdmin: SupabaseClient, ownerId: 
     supabaseAdmin.from("agent_devices").select("name, revoked_at, last_seen_at, token_expires_at, patch_status, posture, last_match").eq("owner", ownerId),
     supabaseAdmin.from("trust_documents").select("kind, title, uploaded_at, target_host").eq("owner", ownerId).is("deleted_at", null),
     supabaseAdmin.from("security_profiles").select("target_host").eq("owner", ownerId),
+    loadCeProfile(supabaseAdmin, ownerId),
     supabaseAdmin.from("suppliers").select("contract_terms, certificates, last_reviewed_on, next_review_on").eq("owner", ownerId).limit(MAX_SUPPLIERS),
   ]);
 
@@ -154,7 +160,11 @@ export async function loadEvidenceFacts(supabaseAdmin: SupabaseClient, ownerId: 
     workspaceCheckedAt: findingsRead ? lastChecked(workspace) : null,
     declared: declared.error
       ? []
-      : ((declared.data ?? []) as Array<{ question_key: string; answer: CeAnswerValue; updated_at: string | null }>).map((a) => ({ questionKey: a.question_key, answer: a.answer, updatedAt: a.updated_at })),
+      : ((declared.data ?? []) as Array<{ question_key: string; answer: CeAnswerValue; updated_at: string | null }>)
+          .map((a) => ({ questionKey: a.question_key, answer: a.answer, updatedAt: a.updated_at }))
+          // The list of cloud services could contradict a "Yes" to these, and we couldn't read it.
+          .filter((a) => ce.ok || ![MFA_EVERYONE, MFA_ADMINS].includes(a.questionKey)),
+    cloud: ce.ok && ce.profile.cloudServices.length > 0 ? ce.profile.cloudServices : null,
     devices: devices.error ? null : summariseDevices((devices.data ?? []) as DeviceRow[], now),
     documents: documents.error
       ? []

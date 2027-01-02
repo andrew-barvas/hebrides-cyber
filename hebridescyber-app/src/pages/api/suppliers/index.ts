@@ -1,5 +1,5 @@
 // /api/suppliers: the companies an account relies on (src/lib/suppliers/,
-// migration 217). Pro plan and above, session only.
+// migration 220). Pro plan and above, session only.
 //   GET  → { suppliers, enabled }
 //   POST { name, service?, reaches?, importance?, contract_terms?, certificates?,
 //          notes?, last_reviewed_on?, review_every_months? } → 201 { supplier }

@@ -6,7 +6,7 @@ import { respondInternalError } from "../apiError";
 import { planGate } from "../planAccess";
 import { IMPORTANCES, MAX_CERTIFICATES, REACHES } from "./types";
 
-export const NOT_ENABLED = "The supplier register isn't enabled on this server yet (database migration 217 pending).";
+export const NOT_ENABLED = "The supplier register isn't enabled on this server yet (database migration 220 pending).";
 export const SUPPLIER_COLUMNS = "id, name, service, reaches, importance, contract_terms, certificates, notes, last_reviewed_on, review_every_months, next_review_on";
 
 const text = (max: number) =>

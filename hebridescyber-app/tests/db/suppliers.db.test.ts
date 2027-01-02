@@ -1,5 +1,5 @@
 // @vitest-environment node
-// The supplier register and Word questionnaires (migration 217) against real Postgres.
+// The supplier register and Word questionnaires (migration 220) against real Postgres.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, createTestDb, type TestDb } from "./harness";
 

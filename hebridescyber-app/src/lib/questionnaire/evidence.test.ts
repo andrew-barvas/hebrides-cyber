@@ -103,13 +103,20 @@ describe("loadEvidenceFacts", () => {
     expect(calls.find((c) => c.table === "scan_results")?.filters).toContainEqual(["in", "scan_id", ["s3", "s1", "s9"]]);
   });
 
+  it("doesn't pass on a declared Yes to MFA when the list that could contradict it can't be read", async () => {
+    tables.ce_profiles = { data: null, error: { message: "timeout" } };
+    const f = await loadEvidenceFacts(fakeSupabase(resolve).client, "owner-1", NOW);
+    expect(f.declared).toEqual([]);
+    expect(f.cloud).toBeNull();
+  });
+
   it("leaves out every source that can't be read, never treating a failure as clean", async () => {
     viewMock.mockRejectedValue(new Error("boom"));
     const err = { data: null, error: { message: "relation does not exist", code: "42P01" } };
     for (const t of Object.keys(tables)) tables[t] = err;
     const { client } = fakeSupabase(resolve);
     const f = await loadEvidenceFacts(client, "owner-1", NOW);
-    expect(f).toEqual({ findings: [], sites: [], m365CheckedAt: null, workspaceCheckedAt: null, declared: [], devices: null, documents: [], profileHosts: [], suppliers: null });
+    expect(f).toEqual({ findings: [], sites: [], m365CheckedAt: null, cloud: null, workspaceCheckedAt: null, declared: [], devices: null, documents: [], profileHosts: [], suppliers: null });
   });
 
   it("drops a site whose results can't be read, and a findings view that says not ok", async () => {

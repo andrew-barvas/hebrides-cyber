@@ -1,6 +1,6 @@
 // Tells an account's owner when a supplier's review is due or a certificate they
 // gave is running out: one email for the account, and once for each date
-// (suppliers.reminded_on, migration 217). Run daily by
+// (suppliers.reminded_on, migration 220). Run daily by
 // src/scripts/send-due-reminders.ts.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
@@ -44,7 +44,7 @@ export async function sendSupplierReminders(db: SupabaseClient, { now = new Date
   const today = now.toISOString().slice(0, 10);
   const read = await readAllRows<Row>(() => db.from("suppliers").select("id, owner, name, certificates, next_review_on, reminded_on"));
   if (!read.ok) {
-    if (isMissingSchemaError(read.error)) return out; // before migration 217
+    if (isMissingSchemaError(read.error)) return out; // before migration 220
     throw new Error(`Could not read the supplier registers: ${read.error.message}`);
   }
   const byOwner = new Map<string, Item[]>();

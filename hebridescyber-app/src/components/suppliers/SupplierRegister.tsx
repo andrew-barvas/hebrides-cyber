@@ -1,6 +1,6 @@
 "use client";
 
-// The supplier register (/dashboard/suppliers, migration 217): the customer's own
+// The supplier register (/dashboard/suppliers, migration 220): the customer's own
 // record of who they rely on. Nothing here is scored by us. Pro and above; the
 // page shows it only then, and every route enforces it.
 
