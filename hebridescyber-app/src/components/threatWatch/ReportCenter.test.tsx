@@ -141,10 +141,12 @@ describe("ReportCenter, every control", () => {
 });
 
 describe("TrendsPanel", () => {
-  const month = (m: string, over = {}) => ({ month: m, partial: false, fixed: 2, fixedInTime: 1, percentInTime: 50, medianTimeToFixMs: 3 * 86_400_000, openExposedAtEnd: 4, ...over });
+  const month = (m: string, over = {}) => ({ month: m, partial: false, opened: 5, settledOther: 1, fixed: 2, fixedInTime: 1, percentInTime: 50, medianTimeToFixMs: 3 * 86_400_000, openExposedAtEnd: 4, ...over });
   it("shows each month, and the current one as so far", async () => {
     routes["/api/threats/trends"] = { status: 200, body: { trends: [month("2026-11"), month("2026-12", { partial: true, fixed: 0, percentInTime: null, medianTimeToFixMs: null })] } };
     render(<TrendsPanel token="tok" />);
+    // The last whole month, not the one we're in.
+    expect(await screen.findByText("In Nov 2026: 5 opened and 3 were settled: 2 more to deal with.")).toBeInTheDocument();
     expect(await screen.findByText("50%")).toBeInTheDocument();
     expect(screen.getByText("3 days")).toBeInTheDocument();
     expect(screen.getByText("(so far)")).toBeInTheDocument();

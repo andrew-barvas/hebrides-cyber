@@ -1,7 +1,8 @@
 # The work list
 
 `/dashboard/work` is one list of everything an account has to fix: scan findings,
-assets Exposed to a Threat Watch threat, and penetration-test findings. Fix First
+assets Exposed to a Threat Watch threat, penetration-test findings, software parts
+with known flaws, and lookalike domains. Fix First
 on the Overview is the top five of the same list.
 
 ## What is in it
@@ -11,6 +12,8 @@ on the Overview is the top five of the same list.
 | Scan | the finding is open | `finding_assignments`, `finding_work_status`, `ticket_links` |
 | Threat | the asset is Exposed and it isn't settled | `threat_exposures`, `ticket_links` |
 | Penetration test | we confirmed it and no retest has passed, or a scan has seen it again since | `engagement_finding_work` (migration 118) |
+| Software part | a software parts list has it, with a known flaw nobody has set aside | `other_work` (migration 209) |
+| Lookalike domain | someone has registered it, and it is new or reported | person, date and ticket in `other_work`; its status stays in `lookalike_domains` |
 
 Nothing is copied. Each change goes to the route of the product it came from, so
 it shows on that product's own page too.
@@ -20,6 +23,14 @@ confirmed live findings before that. Drafts, withdrawn findings and items left o
 of the report never appear. Information-only findings are left out: there is
 nothing to fix. If a scan and a tester found the same check on the same host it is
 listed once, as the tester's.
+
+A software part is one entry however many flaws it has, ranked by the worst. Having
+the version doesn't prove the flaw can be used, and the entry never says so. "Fixed"
+waits for the next parts list: the part leaves when that list no longer has it, and
+goes back to "In progress" if it does. Plans without software lists don't see them.
+
+A lookalike domain's status is changed on the Assets page. One marked as taken down
+leaves the list, and comes back if a newer certificate appears.
 
 ## One set of words
 
@@ -62,13 +73,14 @@ and never shows "Nothing to do" for a list with a part missing.
 ## Limits
 
 - Only the account's owner can open it, because it shows penetration-test findings.
-- Only penetration-test findings take a due date here. The other two use the
-  account's fix deadlines.
+- Scan findings and threats take their due date from the account's fix deadlines.
+  The other kinds have one of their own.
 - Someone given a penetration-test finding is emailed its title, host and date, but
   can't open the engagement. The owner has the detail.
 - A ticket for a penetration-test finding is closed for you only when tickets are
   turned on for that test (below), a retest confirmed the fix and the account has
   automatic closing on.
+- A ticket for a software part or a lookalike domain is never closed for you.
 - At most 500 threats are read. Past that the list says it isn't complete.
 - Asking for a retest is done on the engagement page, where permission is given.
 

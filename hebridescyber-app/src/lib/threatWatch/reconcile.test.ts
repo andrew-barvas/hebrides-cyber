@@ -126,6 +126,28 @@ describe("planExposure", () => {
     expect(apply(null, onErrorPage(null), T0).row).toMatchObject({ verdict: "not_seen", status: null });
   });
 
+  it("scripts that couldn't be read can't close a library's exposure, and say nothing about anything else", () => {
+    const JQUERY = rule({ id: "web-jquery", source: "web_tech", product: "jQuery", vulnerable_if: { version_in: [{ endExcluding: "3.5.0" }] } });
+    const look = (r: typeof JQUERY, web: Parameters<typeof webHost>[0], unreadTech?: string[]) => evaluateThreat({ version: 1, rules: [r] }, [{ ...webHost(web), ...(unreadTech ? { unreadTech } : {}) }])[0];
+    const first = apply(null, look(JQUERY, [{ tech: "jQuery", version: "3.4.1" }]), T0).row;
+    const half = apply(first, look(JQUERY, [{ tech: "nginx" }], ["jquery"]), T1);
+    expect(half.row).toMatchObject({ verdict: "exposed", status: "open", check_error: { reason: "source_failed" } });
+    expect(apply(first, look(JQUERY, [{ tech: "jQuery", version: "3.7.1" }], ["jQuery"]), T1).row.status).toBe("verified_fixed");
+    expect(apply(first, look(JQUERY, [{ tech: "nginx" }]), T1).row.status).toBe("no_longer_seen");
+    const apache = apply(null, assess("2.4.58"), T0).row;
+    expect(apply(apache, look(APACHE, [{ tech: "nginx" }], ["jQuery"]), T1).row.status).toBe("no_longer_seen");
+  });
+
+  it("reopens a confirmed fix when an affected version returns that we can't be sure of", () => {
+    const sure = apply(apply(null, assess("2.4.58"), T0).row, assess("2.4.62"), T1).row;
+    expect(sure.status).toBe("verified_fixed");
+    const packaged = evaluateThreat({ version: 1, rules: [APACHE] }, [webHost([{ tech: "Apache", version: "2.4.58", packagedBy: "Ubuntu" }])])[0];
+    expect(packaged.reason).toBe("distro_packaged");
+    expect(apply(sure, packaged, "2026-12-15T00:00:00.000Z")).toMatchObject({ row: { verdict: "possibly_exposed", status: "open" }, events: ["verdict_changed", "reopened"] });
+    // Hiding the version isn't the affected version coming back.
+    expect(apply(sure, assess(null), "2026-12-15T00:00:00.000Z").row.status).toBe("verified_fixed");
+  });
+
   it("newer evidence that still shows it Exposed undoes a claimed patch", () => {
     const seen = (observedAt: string): Assessment => {
       const a = assess("2.4.58");
