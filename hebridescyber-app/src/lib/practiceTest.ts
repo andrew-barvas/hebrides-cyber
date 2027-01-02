@@ -11,7 +11,15 @@ import { activeTestingEnabled } from "./activeTesting";
 import type { LaunchCheck } from "./exploitReadiness";
 import { graceDate } from "./paymentGrace";
 
-type Query = ReturnType<ReturnType<SupabaseClient["from"]>["select"]>;
+/** The parts of a query used here. The client's own type is too deep to check when the table isn't fixed. */
+type Query = {
+  eq(column: string, value: string | boolean): Query;
+  is(column: string, value: null): Query;
+  not(column: string, operator: "is", value: null): Query;
+  in(column: string, values: string[]): Query;
+  order(column: string, options: { ascending: boolean }): Query;
+  limit(count: number): PromiseLike<{ data: Array<Record<string, string>> | null; error: { message: string } | null }>;
+};
 type Step = {
   id: string;
   label: string;
@@ -76,7 +84,7 @@ export async function practiceTest(admin: SupabaseClient): Promise<LaunchCheck[]
       fail(s.id, error.message);
       return unknown(s);
     }
-    const last = (data as unknown as Array<Record<string, string>> | null)?.[0];
+    const last = data?.[0];
     return last ? { id: s.id, label: s.label, status: "done", detail: `Last on ${graceDate(last[s.at])}, in ${named.get(last[key])}.${s.look ? ` ${s.look}` : ""}` } : notYet;
   };
   return [...(await Promise.all(STEPS.map(seen))), tools];
