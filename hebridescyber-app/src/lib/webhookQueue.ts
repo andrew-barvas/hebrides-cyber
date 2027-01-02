@@ -1,6 +1,8 @@
-// Queued, signed webhook delivery (docs/THREAT-WATCH.md §7.3), for the Threat
-// Watch events. scan.completed keeps its inline delivery in webhooks.ts until
-// this queue has proved itself.
+// Queued, signed webhook delivery (docs/THREAT-WATCH.md §7.3), for every event
+// but scan.completed, which webhooks.ts sends as the scan finishes. One that
+// didn't get through there is kept here (keepScanCompleted) and tried again.
+// A whole report can be bigger than a row may be, so that row holds the scan's
+// id, and the report is read when it is sent.
 //
 // - enqueueWebhookEvent() writes one webhook_deliveries row per subscribed,
 //   enabled webhook. (webhook_id, event_id) is unique and the insert ignores
@@ -15,9 +17,11 @@
 // - redeliverWebhook() puts one of the owner's rows back in the queue.
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildSignatureHeader } from "./webhooks";
+import { saveForSure } from "./saveForSure";
+import { loadScanReport } from "./scanReportLoader";
 import { DISABLE_AFTER_FAILURES, recordWebhookFailure, recordWebhookSuccess } from "./webhookHealth";
 import { sendWebhook, type AttemptResult, type FetchLike } from "./webhookSend";
+import { buildSignatureHeader } from "./webhookSignature";
 
 export { DELIVERY_TIMEOUT_MS, type AttemptResult, type FetchLike } from "./webhookSend";
 export { DISABLE_AFTER_FAILURES };
@@ -52,6 +56,49 @@ export async function enqueueWebhookEvent(supabase: SupabaseClient, ownerId: str
   const { error: insertError } = await supabase.from("webhook_deliveries").upsert(rows, { onConflict: "webhook_id,event_id", ignoreDuplicates: true });
   if (insertError) return { queued: 0, error: `could not queue ${event.type}: ${insertError.message}` };
   return { queued: rows.length, error: null };
+}
+
+/** Queues a scan.completed that two attempts couldn't deliver. Never throws: a webhook never fails a scan. */
+export async function keepScanCompleted(
+  supabase: SupabaseClient,
+  kept: { id: string; owner: string; webhookId: string; eventId: string; scanId: string; result: AttemptResult },
+  now: Date = new Date()
+): Promise<void> {
+  try {
+    await saveForSure("a webhook delivery", () =>
+      supabase.from("webhook_deliveries").upsert(
+        {
+          id: kept.id,
+          owner: kept.owner,
+          webhook_id: kept.webhookId,
+          event_id: kept.eventId,
+          event_type: "scan.completed",
+          payload: { event: "scan.completed", data: { scan_id: kept.scanId } },
+          attempt: 1,
+          next_attempt_at: nextAttemptAt(1, now),
+          response_code: kept.result.responseCode,
+          error: kept.result.error,
+          duration_ms: kept.result.durationMs,
+        },
+        { onConflict: "webhook_id,event_id", ignoreDuplicates: true }
+      )
+    );
+  } catch {
+    console.error(`[webhooks] could not keep scan.completed for webhook ${kept.webhookId} to send later`);
+  }
+}
+
+type Payload = { ok: true; payload: Record<string, unknown> } | { ok: false; gone: boolean };
+
+/** What to send. `gone`: the scan was deleted, so there is nothing left to tell. */
+async function payloadOf(supabase: SupabaseClient, row: DeliveryRow): Promise<Payload> {
+  if (row.event_type !== "scan.completed") return { ok: true, payload: row.payload };
+  try {
+    const loaded = await loadScanReport(supabase, row.owner, String((row.payload.data as { scan_id?: unknown } | undefined)?.scan_id));
+    return loaded.ok ? { ok: true, payload: { ...row.payload, data: loaded.report } } : { ok: false, gone: loaded.status !== 500 };
+  } catch {
+    return { ok: false, gone: false };
+  }
 }
 
 export type DeliveryRow = {
@@ -113,12 +160,22 @@ export async function deliverDueWebhooks(supabase: SupabaseClient, opts: Deliver
     const now = nowFn();
     const attemptNo = row.attempt + 1;
     let result: AttemptResult;
+    // The endpoint is only counted as failing when we tried it.
+    let tried = true;
+    let gone = false;
     if (!hook || hook.disabled_at) {
       result = { ok: false, responseCode: null, error: "The webhook is disabled.", durationMs: 0 };
     } else {
-      const sentAt = now.toISOString();
-      const body = deliveryBody(row, sentAt);
-      result = await sendWebhook(hook.url, deliveryHeaders(row, hook.secret, body, Math.floor(now.getTime() / 1000)), body, opts.fetchImpl);
+      const content = await payloadOf(supabase, row);
+      if (content.ok) {
+        const body = deliveryBody(content, now.toISOString());
+        result = await sendWebhook(hook.url, deliveryHeaders(row, hook.secret, body, Math.floor(now.getTime() / 1000)), body, opts.fetchImpl);
+      } else {
+        tried = false;
+        gone = content.gone;
+        result = { ok: false, responseCode: null, error: gone ? "This scan is no longer here." : "We couldn't read the scan's report.", durationMs: 0 };
+        if (!gone) out.errors.push(`delivery ${row.id}: could not read the scan's report`);
+      }
     }
 
     const base = { attempt: attemptNo, response_code: result.responseCode, error: result.error, duration_ms: result.durationMs, claimed_at: null, claimed_by: null };
@@ -128,7 +185,7 @@ export async function deliverDueWebhooks(supabase: SupabaseClient, opts: Deliver
       out.succeeded++;
     } else {
       // A disabled webhook won't come back on its own: no point retrying.
-      const next = !hook || hook.disabled_at ? null : nextAttemptAt(attemptNo, now);
+      const next = !hook || hook.disabled_at || gone ? null : nextAttemptAt(attemptNo, now);
       if (next) {
         patch = { ...base, status: "pending", next_attempt_at: next };
         out.retrying++;
@@ -141,7 +198,7 @@ export async function deliverDueWebhooks(supabase: SupabaseClient, opts: Deliver
     const { error: updateError } = await supabase.from("webhook_deliveries").update(patch).eq("id", row.id);
     if (updateError) out.errors.push(`delivery ${row.id}: could not record the attempt: ${updateError.message}`);
 
-    if (hook && !hook.disabled_at) {
+    if (hook && !hook.disabled_at && tried) {
       if (result.ok) {
         hook.failure_count = 0;
         await recordWebhookSuccess(supabase, hook.id, now);
