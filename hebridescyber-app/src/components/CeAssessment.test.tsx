@@ -141,7 +141,7 @@ describe("CeAssessment", () => {
       fireEvent.click(screen.getByRole("button", { name: "Add service" }));
       fireEvent.click(await screen.findByRole("button", { name: "Remove Xero" }));
       await waitFor(() => expect(screen.queryByLabelText("MFA on Xero")).toBeNull());
-      expect(saved()).toEqual([{ cloudServices: [{ name: "Xero", mfa: "admins" }, { name: "Slack", mfa: "everyone" }] }, { cloudServices: [{ name: "Slack", mfa: "everyone" }] }]);
+      expect(saved()).toEqual([{ cloudServices: [{ name: "Xero", mfa: "admins" }, { name: "Slack", mfa: "unknown" }] }, { cloudServices: [{ name: "Slack", mfa: "unknown" }] }]);
     });
 
     it("saves and clears the renewal date", async () => {

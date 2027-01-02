@@ -96,6 +96,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   threat_searches: { omit: ["seen"] },
   software_lists: {},
   software_flaw_statements: {},
+  other_work: {},
 
   // Compliance paperwork
   ce_self_assessment: {},

@@ -30,7 +30,7 @@ type Props = { profile: CeProfile; save: (change: Partial<CeProfile>) => Promise
 export function CloudServicesCard({ profile, save }: Props) {
   const services = profile.cloudServices;
   const [name, setName] = useState("");
-  const [mfa, setMfa] = useState<CloudMfa>("everyone");
+  const [mfa, setMfa] = useState<CloudMfa>("unknown");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,7 +49,7 @@ export function CloudServicesCard({ profile, save }: Props) {
     if (services.some((s) => s.name.toLowerCase() === wanted.toLowerCase())) return setError(`${wanted} is already on the list.`);
     if (await put([...services, { name: wanted, mfa }])) {
       setName("");
-      setMfa("everyone");
+      setMfa("unknown");
     }
   }
 

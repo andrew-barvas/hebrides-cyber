@@ -1,6 +1,6 @@
 // Tells an account's owner when the Cyber Essentials certificate they told us
 // about is running out: 60 days before, 14 days before, and once it has. The
-// scheme has no grace period, and a contract can depend on it. Migration 209
+// scheme has no grace period, and a contract can depend on it. Migration 210
 // keeps which of the three has gone. Run daily by src/scripts/send-due-reminders.ts.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
@@ -53,7 +53,7 @@ export async function sendCeRenewalReminders(db: SupabaseClient, { now = new Dat
   const at = (days: number) => dayOf(new Date(now.getTime() + days * DAY_MS));
   const read = await readAllRows<Row>(() => db.from("ce_profiles").select("id, owner, certificate_expires_on, renewal_notice").gte("certificate_expires_on", at(-LOOK_BACK_DAYS)).lte("certificate_expires_on", at(EARLY_DAYS)));
   if (!read.ok) {
-    if (isMissingSchemaError(read.error)) return out; // before migration 209
+    if (isMissingSchemaError(read.error)) return out; // before migration 210
     throw new Error(`Could not read the certificate dates: ${read.error.message}`);
   }
   for (const row of read.rows) {

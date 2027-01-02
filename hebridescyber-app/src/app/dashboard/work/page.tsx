@@ -11,7 +11,7 @@ export default function WorkPage() {
       <PageHeader
         eyebrow="$ ./work"
         title="Work list"
-        description="Everything to fix, in one order: scan findings, threats and penetration-test findings. Give each to someone, open a ticket, and say when it's fixed. It leaves the list once we've checked."
+        description="Everything to fix, in one order: scan findings, threats, penetration-test findings, software parts with known flaws and lookalike domains. Give each to someone, open a ticket, and say when it's fixed. It leaves the list once we've checked."
       />
       <WorkList token={accessToken} />
     </div>
