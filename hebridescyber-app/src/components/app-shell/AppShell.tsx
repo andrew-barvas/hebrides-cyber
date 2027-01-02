@@ -18,7 +18,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CloudOff, Lock } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
-import { endOldSignIn, getSession, getMfaAssuranceLevel } from "@/lib/auth";
+import { endIdleSignIn, endOldSignIn, getSession, getMfaAssuranceLevel } from "@/lib/auth";
 import { reportSignIn } from "@/lib/browserMark";
 import { readForSure } from "@/lib/saveForSure";
 import { SIGN_IN_DAYS, signInEnded } from "@/lib/signInAge";
@@ -79,7 +79,7 @@ export function effectivePlan(billingPlan: Plan, planStatus: string | null): Pla
 export default function AppShell({ children, threatWatch = false }: { children: React.ReactNode; threatWatch?: boolean }) {
   const router = useRouter();
   const pathname = usePathname() ?? "/dashboard";
-  const [status, setStatus] = useState<"loading" | "signed-out" | "too-old" | "failed" | "ready">("loading");
+  const [status, setStatus] = useState<"loading" | "signed-out" | "too-old" | "idle" | "failed" | "ready">("loading");
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [sub, setSub] = useState<Subscription | null>(null);
 
@@ -113,6 +113,10 @@ export default function AppShell({ children, threatWatch = false }: { children: 
     (async () => {
       if (await endOldSignIn()) {
         if (!cancelled) setStatus("too-old");
+        return;
+      }
+      if (await endIdleSignIn()) {
+        if (!cancelled) setStatus("idle");
         return;
       }
       const session = await getSession();
@@ -199,11 +203,11 @@ export default function AppShell({ children, threatWatch = false }: { children: 
           <AppMobileNav summary={summary} unread={unread} threatWatch={threatWatch} testing={testing} teamClients={Boolean(clientTeams?.length)} className="mb-6 lg:hidden print:hidden" />
           <EngagementBanner engagements={engagements} pathname={pathname} />
           {status === "loading" && <ShellLoading />}
-          {(status === "signed-out" || status === "too-old") && (
+          {(status === "signed-out" || status === "too-old" || status === "idle") && (
             <EmptyState
               icon={<Lock />}
               title="Your session has ended"
-              description={status === "too-old" ? `It has been ${SIGN_IN_DAYS} days since you signed in. Sign in again to pick up where you left off.` : "Sign in again to pick up where you left off."}
+              description={status === "too-old" ? `It has been ${SIGN_IN_DAYS} days since you signed in. Sign in again to pick up where you left off.` : status === "idle" ? "Nobody had used this browser for the time you chose, so we signed it out. Sign in again to carry on." : "Sign in again to pick up where you left off."}
               action={
                 <Button asChild>
                   <Link href={`/login?redirect=${encodeURIComponent(pathname)}`}>Sign in</Link>

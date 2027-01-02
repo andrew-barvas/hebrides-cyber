@@ -86,6 +86,7 @@ const UNIQUE: Record<string, string[][]> = {
   engagement_reminders: [["engagement_id", "about"]],
   client_sites: [["owner", "host"]],
   sign_in_checks: [["session_id"]],
+  siem_integrations: [["owner", "name"]],
   api_idempotency_keys: [["owner", "route", "key_hash"]],
 };
 

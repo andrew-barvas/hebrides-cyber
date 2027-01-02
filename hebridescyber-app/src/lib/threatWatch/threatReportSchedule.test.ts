@@ -208,6 +208,7 @@ describe("the file and the email", () => {
     expect(await run()).toMatchObject({ kind: "sent" });
     expect(sent[0].html).toContain("Prod &#60;&#38;&#62; &#34;live&#34;");
     expect(sent[0].html).toContain("The report covers the first 1000 matching rows.");
+    expect(sent[0].html).toMatch(/\/dashboard\/threats\/exposures\?account=[^"]+"/);
     expect(sent[0].subject).toBe('Threat Watch report: Prod <&> "live"');
   });
 });

@@ -505,6 +505,22 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("other_work", () => {
+    it("is service-role-only and holds one row an item", async () => {
+      const WORK = "insert into other_work (owner, kind, subject, status) values ($1, $2, $3, $4)";
+      await db.pool.query(WORK, [A, "lookalike", "exmple.test", "open"]);
+      try {
+        await expectServiceRoleOnly(["other_work"]);
+        expect(await asActor(db, service, (c) => attempt(c, WORK, [A, "lookalike", "exmple.test", "open"]))).toMatchObject({ ok: false, code: "23505" });
+        expect(await asActor(db, service, (c) => attempt(c, WORK, [A, "scan", "x", "open"]))).toMatchObject({ ok: false, code: "23514" });
+        expect(await asActor(db, service, (c) => attempt(c, WORK, [A, "software", "x", "confirmed_fixed"]))).toMatchObject({ ok: false, code: "23514" });
+        expect(await asActor(db, asA, (c) => attempt(c, WORK, [A, "software", "x", "open"]))).toMatchObject({ ok: false, code: "42501" });
+      } finally {
+        await db.pool.query("delete from other_work where owner = $1", [A]);
+      }
+    });
+  });
+
   describe("engagement_finding_work", () => {
     it("is service-role-only, holds one row a finding, and can't say a fix is confirmed", async () => {
       const WORK = "insert into engagement_finding_work (engagement_id, owner, host, check_id, assignee, status) values ($1, $2, 'a.example', $3, $2, $4)";

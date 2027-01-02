@@ -1,5 +1,5 @@
 // Dates agreed after a penetration test, told once each (engagement_reminders,
-// migration 208). Run daily by send-due-reminders.ts.
+// migration 210). Run daily by send-due-reminders.ts.
 //
 //   - an agreed fix date is a week away, and then that it has passed
 //   - a risk they accepted is due for another look
@@ -79,7 +79,7 @@ async function remind(db: SupabaseClient, e: Engagement, now: Date): Promise<boo
     for (const d of due) {
       const { error } = await db.from("engagement_reminders").insert({ engagement_id: e.id, owner: e.owner, about: d.key });
       if (!error) claimed.push(d);
-      else if (isMissingSchemaError(error)) return false; // before migration 208
+      else if (isMissingSchemaError(error)) return false; // before migration 210
       else if (error.code !== "23505") throw new Error(error.message);
     }
     if (claimed.length === 0) return false;

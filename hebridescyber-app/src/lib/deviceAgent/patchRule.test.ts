@@ -7,7 +7,7 @@ import { ubuntuInventory, windowsInventory } from "./testFixtures";
 const NOW = new Date("2026-11-20T09:00:00Z");
 
 function match(overrides: Partial<DeviceMatch> = {}): DeviceMatch {
-  return { status: "checked", matchedAt: NOW.toISOString(), cves: [], osEol: null, notes: [], coverage: { softwareTotal: 3, softwareChecked: 2 }, ...overrides };
+  return { status: "checked", matchedAt: NOW.toISOString(), cves: [], osEol: null, notes: [], coverage: { softwareTotal: 3, softwareChecked: 3 }, ...overrides };
 }
 
 function cve(overrides: Partial<DeviceCve> = {}): DeviceCve {
@@ -55,6 +55,12 @@ describe("evaluatePatchRule", () => {
     expect(ev.status).toBe("passes");
     expect(ev.summary).toMatch(/Meets the 14-day rule/);
     expect(ev.gaps).toEqual([]);
+  });
+
+  it("says which part of a pass we couldn't check", () => {
+    const pass = (softwareChecked: number) => evaluatePatchRule({ inventory: windowsInventory({ pending_updates: [] }), previousFirstSeen: {}, match: match({ coverage: { softwareTotal: 3, softwareChecked } }), now: NOW });
+    expect(pass(1)).toMatchObject({ status: "passes", summary: "Nothing is past 14 days in what we could check. 2 of its 3 programs weren't checked.", gaps: ["We can't check 2 of its 3 programs for known flaws. Keep those up to date yourself."] });
+    expect(pass(2).gaps).toEqual(["We can't check 1 of its 3 programs for known flaws. Keep those up to date yourself."]);
   });
 
   it("is at risk while a critical update is inside its 14 days, with the due date", () => {

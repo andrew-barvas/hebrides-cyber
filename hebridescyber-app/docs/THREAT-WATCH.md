@@ -372,7 +372,7 @@ part of `/threats` is automatic: every CVE CISA has added to its KEV list since
   `send-threat-search-emails.ts` after the sync). One email a day at most, each
   entry once. What is about to go out is recorded first and put back if the
   send fails. Near spellings are left out. On Pro and up each search can go to
-  Slack, Teams or webhooks instead (208, `threatSearchChannels.ts`), after each
+  Slack, Teams or webhooks instead (210, `threatSearchChannels.ts`), after each
   update of the list. If the channel or the plan goes, it is emailed again.
 - **Following without an account** (162): "Follow Cisco" on `/threats` takes an
   email address and the filters (`threatFollows.ts`, `/api/threat-follows`).
@@ -498,7 +498,9 @@ per edge:
 - `patched_unverified` goes back to `in_progress` when evidence collected
   after it was set still shows Exposed: the patch didn't work.
 - If a verified or closed record turns Exposed again, it reopens to `open`
-  with a `reopened` event and alerts again.
+  with a `reopened` event and alerts again. A confirmed fix also reopens on
+  Possibly exposed when an affected version is back in view, but not when the
+  version is only hidden.
 - `risk_accepted` needs an approver (§6.3) and an `accepted_until` at most 90
   days ahead. A daily job reopens expired acceptances.
 - Status writes happen only through API routes, which call
@@ -668,6 +670,8 @@ exposed files. What it read goes in `version_reads`, and its scan ends as
 report, and nothing that looks for a site's latest scan can pick it up.
 Threat Watch and the emerging-threat run read it through `scanEvidence.ts`.
 An error page, or a page that loads only once, counts as Couldn't check.
+A scan that couldn't read all of a site's scripts can't close an exposure to a
+script library (`unreadTech`), and says nothing about the rest of the site.
 
 ### 5.6 Per-scan snapshot in the scan report
 
@@ -854,17 +858,31 @@ The ledger `threat_alerts` is unique on
 `(owner, threat_id, asset_id, verdict_rank)`. An alert goes once per asset per
 verdict level. A **Possibly → Exposed upgrade re-alerts**, closing E-68's
 open follow-up. Reopening after a fix re-alerts. Like E-68, `notified_at` is
-stamped only after a delivery succeeds, so a failed send retries on the next
-run and a delivered one never repeats. Several assets on one threat in one
-run send as one message.
+stamped only after a delivery succeeds, so a failed send is tried again and a
+delivered one never repeats. There are nine tries over three days
+(`RETRY_AFTER_HOURS`), the most serious alerts first. Several assets on one
+threat in one run send as one message.
+
+An exposure is saved before its history, and alerts are read from the history.
+So each run also looks for open exposures from the last 7 days that have no
+ledger row, and alerts them as if they had just opened. One that changed less
+than an hour ago is left, as its history may still be on its way.
+
+Links in every message carry `?account=`, so they open the account the alert is
+about for someone who is on its team.
 
 ### 8.4 Escalation
 
 If an Exposed KEV or critical exposure is still `open` and unassigned 24
-hours after the first alert, the job sends an escalation to the team admins
+hours after the first alert (or after it was made, if a channel is still
+failing), the job sends an escalation to the team admins
 and the on-call integration, if there is one. If it is still `open` at 7 days,
 the job escalates again, and the item appears at the top of the weekly fix
 email. Escalation timings are per-account settings with these defaults.
+
+**Assignments.** Giving an exposure to someone else sends them one email and one
+notice, with a count and a link but no threat or asset name
+(`assignedNotice.ts`). A bulk assignment is one message.
 
 ### 8.4a Likelihood history (migration 140)
 
@@ -915,7 +933,7 @@ retry repeats nobody's. Reminders and the change alerts above don't go to them.
 - **Drafts waiting for us.** `draftDue.ts` gives each draft a review target: a
   day when exploited, three for a CVSS of 9 or more, otherwise two weeks. The
   admin tab shows and sorts by it, and `threat-drafts-due.yml` emails us daily
-  while any are due. These are our own targets, not a promise to customers.
+  while any are due or being exploited. These are our own targets, not a promise to customers.
 
 ## 9. Audit log
 
@@ -994,8 +1012,10 @@ workflows can be skipped or delayed without warning. So:
   cron lines alone don't give the cadence. A schedule watchdog (E-83)
   dispatches the workflow when no run has started in the last 3 hours.
 - A **staleness check** in the existing daily `db-size-guard` style emails the
-  admin when `last_success_at` is older than 12 hours, and the admin panel
-  shows it. Customers see it too (TW-12): past the same limit the board and
+  admin when `last_success_at` is older than 12 hours, for the engine, the
+  exploited-flaws list and the vendor advisories alike (not the advisories
+  while they are switched off), and the admin panel shows each with its last
+  error (`loadRunHealth`). Customers see it too (TW-12): past the same limit the board and
   each threat's page carry a "running late" notice, and "not checked yet"
   always says when the last complete check was.
 
@@ -1949,8 +1969,8 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     never makes the job install Chromium. The job runs on GitHub's schedule,
     so the page promises "the first run after it falls due", not a time
     (OT-87).
-  - **Trends** (`trends.ts`, on the board and the reports page): by month, the
-    share of confirmed fixes made within their deadline, the median time to
+  - **Trends** (`trends.ts`, on the board and the reports page): by month,
+    how many opened and how many were settled without a fix, the share of confirmed fixes made within their deadline, the median time to
     fix and how many exposures were open and Exposed at the month's end,
     replayed from `threat_exposure_events`. A report whose view was cut at
     its row limit has no trends rather than partial ones.
@@ -2014,7 +2034,9 @@ All three are machine-readable and need no account or key. Each was read on
 
 The **window** is the last 14 days: the latest revision date for MSRC, and
 the item's publication date for Oracle and NCSC. A gap of several days
-between runs therefore loses nothing. And a Microsoft CVE whose status turns
+between runs therefore loses nothing. Each download that times out or meets a
+busy server is tried three times before the run counts it as failed
+(`withRetries`), and so is CISA's list (`loadKevForJob`). And a Microsoft CVE whose status turns
 to "Exploited: Yes" in a later revision qualifies on that revision.
 
 ### 20.3 What becomes a draft

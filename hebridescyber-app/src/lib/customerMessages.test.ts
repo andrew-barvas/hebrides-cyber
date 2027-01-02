@@ -31,6 +31,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/lib/threatWatch/alerts.ts": ["threat-exposure", "threat-deadline", "threat-change"],
 
   "src/lib/threatWatch/threatSearches.ts": ["threat-search"],
+  "src/lib/threatWatch/assignedNotice.ts": ["assigned"],
   "src/lib/threatWatch/threatFollows.ts": { why: "to whoever asked on the public threats page, who may have no account. Each has its own link to stop it" },
   "src/lib/trial.ts": ["billing"],
   "src/lib/uptimeAlerts.ts": ["site-down"],
@@ -53,6 +54,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/pages/api/stripe/webhook.ts": ["billing"],
   "src/pages/api/team.ts": ["two-factor"],
   "src/pages/api/trust-documents/requests/[id].ts": ["document-request"],
+  "src/pages/api/work/other.ts": ["assigned"],
   "src/pages/api/work/test-finding.ts": ["test-finding-assigned"],
   "src/scripts/reverify-domains.ts": ["ownership"],
   "src/scripts/send-scheduled-reports.ts": ["scheduled-report"],

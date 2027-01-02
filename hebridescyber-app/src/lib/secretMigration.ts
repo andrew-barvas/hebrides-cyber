@@ -23,6 +23,7 @@ export const STRING_SECRET_TARGETS: ReadonlyArray<{ table: string; fields: reado
   { table: "engagement_secrets", fields: ["username_sealed", "secret_sealed"] },
   { table: "engagement_screenshots", fields: ["key_sealed"] },
   { table: "finding_files", fields: ["key_sealed"] },
+  { table: "siem_integrations", fields: ["auth_header"] },
 ];
 
 const PAGE_SIZE = 500;

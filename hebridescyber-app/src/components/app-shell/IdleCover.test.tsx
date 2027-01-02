@@ -1,6 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setIdleSignOut } from "@/lib/idleSignOut";
 import IdleCover, { IDLE_MINUTES, isIdle, LAST_USED_KEY } from "./IdleCover";
+
+const auth = vi.hoisted(() => ({ endIdleSignIn: vi.fn(), signOutHere: vi.fn() }));
+vi.mock("@/lib/auth", () => auth);
 
 const MIN = 60_000;
 const start = Date.parse("2026-12-27T12:00:00Z");
@@ -9,6 +13,8 @@ const cover = () => screen.queryByRole("dialog", { name: "Dashboard hidden" });
 
 beforeEach(() => {
   localStorage.clear();
+  auth.endIdleSignIn.mockReset().mockResolvedValue(false);
+  auth.signOutHere.mockReset().mockResolvedValue(undefined);
   vi.useFakeTimers({ now: start });
 });
 afterEach(() => {
@@ -107,5 +113,74 @@ describe("IdleCover", () => {
     // Only a repeating timer is still there after a minute.
     pass(MIN);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("when the person chose to be signed out as well", () => {
+  const replace = vi.fn();
+  const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+  beforeEach(() => {
+    replace.mockReset();
+    vi.stubGlobal("location", { pathname: "/dashboard/findings", search: "?state=open", replace });
+    setIdleSignOut(30);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const left = "/login?ended=idle&redirect=%2Fdashboard%2Ffindings%3Fstate%3Dopen";
+
+  it("hides the page first, then ends the sign-in and leaves", async () => {
+    render(<IdleCover />);
+    await settle();
+    pass(15 * MIN);
+    expect(screen.getByRole("button", { name: "Show my dashboard" })).toBeInTheDocument();
+    expect(auth.signOutHere).not.toHaveBeenCalled();
+    pass(15 * MIN);
+    expect(auth.signOutHere).toHaveBeenCalledTimes(1);
+    // Nothing to press while it goes.
+    expect(cover()).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    await settle();
+    expect(replace).toHaveBeenCalledExactlyOnceWith(left);
+  });
+
+  it("does it on the touch that wakes a device, and leaves even if signing out hangs", async () => {
+    auth.signOutHere.mockReturnValue(new Promise(() => undefined));
+    render(<IdleCover />);
+    await settle();
+    vi.setSystemTime(start + 60 * MIN);
+    fireEvent.pointerDown(window);
+    expect(auth.signOutHere).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+    expect(replace).toHaveBeenCalledExactlyOnceWith(left);
+  });
+
+  it("stays signed in while it is used, here or in another tab", async () => {
+    render(<IdleCover />);
+    await settle();
+    for (let i = 0; i < 4; i++) {
+      pass(20 * MIN);
+      localStorage.setItem(LAST_USED_KEY, String(Date.now()));
+    }
+    expect(auth.signOutHere).not.toHaveBeenCalled();
+  });
+
+  it("doesn't count opening a page as a use until it has asked", async () => {
+    localStorage.setItem(LAST_USED_KEY, String(start - 60 * MIN));
+    auth.endIdleSignIn.mockResolvedValue(true);
+    render(<IdleCover />);
+    fireEvent.pointerDown(window);
+    expect(localStorage.getItem(LAST_USED_KEY)).toBe(String(start - 60 * MIN));
+    await settle();
+    expect(replace).toHaveBeenCalledExactlyOnceWith(left);
+  });
+
+  it("still covers the page when it couldn't ask", async () => {
+    auth.endIdleSignIn.mockRejectedValue(new Error("offline"));
+    render(<IdleCover />);
+    await settle();
+    pass(15 * MIN);
+    expect(cover()).toBeInTheDocument();
   });
 });

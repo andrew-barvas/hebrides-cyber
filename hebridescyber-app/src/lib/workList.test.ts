@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ view: vi.fn(), gate: vi.fn(), exposures: vi.fn(), people: vi.fn() }));
+const m = vi.hoisted(() => ({ view: vi.fn(), gate: vi.fn(), exposures: vi.fn(), people: vi.fn(), software: vi.fn(), lookalikes: vi.fn() }));
+vi.mock("./otherWork", async (o) => ({ ...(await o<typeof import("./otherWork")>()), loadSoftwareWork: m.software, loadLookalikeWork: m.lookalikes }));
 vi.mock("./findingsView", async (o) => ({ ...(await o<typeof import("./findingsView")>()), loadFindingsView: m.view }));
 vi.mock("./planAccess", async (o) => ({ ...(await o<typeof import("./planAccess")>()), planGate: m.gate }));
 vi.mock("./findingAssignments", async (o) => ({ ...(await o<typeof import("./findingAssignments")>()), loadAssignees: m.people }));
@@ -54,6 +55,8 @@ beforeEach(() => {
   vi.stubEnv("THREAT_WATCH_ENABLED", "true");
   m.view.mockReset().mockResolvedValue(view([finding()]));
   m.gate.mockReset().mockResolvedValue("ok");
+  m.software.mockReset().mockResolvedValue([]);
+  m.lookalikes.mockReset().mockResolvedValue([]);
   m.people.mockReset().mockResolvedValue({ ok: true, assignees: [{ id: ME, email: "me@example.test", role: "owner" }, SAM] });
   m.exposures.mockReset().mockResolvedValue({ ok: true, exposures: [exposure()], nextCursor: null });
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -61,6 +64,28 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+describe("software parts and lookalike domains", () => {
+  const other = (over = {}) => ({ kind: "software", subject: "s1", severity: "critical", knownExploited: true, title: "left-pad 1.0.0", host: "Web shop", advice: "", note: null, href: "/dashboard/threats/software", state: "open", fixFailed: false, returned: false, work: { assignee: SAM.id, due_on: "2026-12-01", issue_key: "SEC-3", issue_url: "https://j.test/SEC-3" }, ...over });
+  it("are ranked with everything else, with their person, date and ticket", async () => {
+    m.software.mockResolvedValue([other()]);
+    m.lookalikes.mockResolvedValue([other({ kind: "lookalike", subject: "exmple.test", severity: "medium", knownExploited: false, work: null })]);
+    const { items, complete } = await load(seed());
+    const part = items.find((i) => i.product === "software");
+    expect(part).toMatchObject({ id: "s1", assignee: { id: SAM.id }, overdue: true, ticket: { key: "SEC-3" }, state: "assigned", reason: expect.stringContaining("KEV listed") });
+    const lookalike = items.find((i) => i.product === "lookalike")!;
+    expect(part!.score).toBeGreaterThan(lookalike.score);
+    expect(lookalike.assignee).toBeNull();
+    expect(complete).toBe(true);
+    expect(workCounts(items)).toMatchObject({ software: 1, lookalike: 1 });
+    expect(filterWork(items, { view: "todo", product: "lookalike" }, ME)).toHaveLength(1);
+  });
+
+  it("are named when they couldn't be read", async () => {
+    m.software.mockRejectedValue(new Error("down"));
+    expect(await load(seed())).toMatchObject({ complete: false, couldNotCheck: ["software"] });
+  });
 });
 
 describe("loadTestFindings", () => {
@@ -112,8 +137,8 @@ describe("loadWorkList", () => {
   it("adds up: every product's count together is the whole list", async () => {
     const { items } = await load(seed());
     const counts = workCounts(items);
-    expect(counts).toEqual({ total: 4, scan: 1, threat: 1, test: 2, todo: 4, waiting: 0 });
-    expect(counts.scan + counts.threat + counts.test).toBe(counts.total);
+    expect(counts).toEqual({ total: 4, scan: 1, threat: 1, test: 2, software: 0, lookalike: 0, todo: 4, waiting: 0 });
+    expect(counts.scan + counts.threat + counts.test + counts.software + counts.lookalike).toBe(counts.total);
   });
 
   it("lists a flaw once when the scanner and the tester both found it, as the tester's", async () => {

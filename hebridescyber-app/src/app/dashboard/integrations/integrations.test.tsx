@@ -18,6 +18,7 @@ for (const name of [
   "NotificationPrefsSection",
   "OncallIntegrationConfig",
   "ScheduledReportsConfig",
+  "SiemConnections",
   "ThreatAlertRoutes",
   "TicketIntegration",
   "UptimeMonitoringConfig",
@@ -53,7 +54,7 @@ describe("Integrations page", { timeout: 20_000 }, () => {
   it("shows the real forms on Agency", async () => {
     session.plan = "agency";
     await renderPage();
-    for (const id of ["channel-slack", "channel-teams", "NotificationPrefsSection", "ScheduledReportsConfig", "CloudCredentialsConfig", "UptimeMonitoringConfig", "M365Config"]) {
+    for (const id of ["channel-slack", "channel-teams", "NotificationPrefsSection", "ScheduledReportsConfig", "CloudCredentialsConfig", "UptimeMonitoringConfig", "M365Config", "SiemConnections"]) {
       expect(screen.getByTestId(id)).toBeInTheDocument();
     }
     expect(screen.queryByRole("link", { name: "Compare plans" })).not.toBeInTheDocument();
@@ -63,11 +64,11 @@ describe("Integrations page", { timeout: 20_000 }, () => {
     await renderPage();
     expect(screen.queryByTestId("channel-slack")).not.toBeInTheDocument();
     expect(screen.queryByTestId("CloudCredentialsConfig")).not.toBeInTheDocument();
-    for (const locked of ["slack & microsoft teams alerts", "email notifications", "uptime monitoring", "scheduled reports", "cloud posture scanning", "microsoft 365 posture"]) {
+    for (const locked of ["slack & microsoft teams alerts", "email notifications", "uptime monitoring", "scheduled reports", "cloud posture scanning", "microsoft 365 posture", "monitoring system (siem)"]) {
       expect(screen.getByRole("heading", { name: locked })).toBeInTheDocument();
     }
     expect(screen.queryByTestId("UptimeMonitoringConfig")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Compare plans" })).toHaveLength(6);
+    expect(screen.getAllByRole("link", { name: "Compare plans" })).toHaveLength(7);
   });
 
   it("unlocks chat alerts on Pro but keeps cloud posture Agency-only", async () => {
@@ -78,7 +79,9 @@ describe("Integrations page", { timeout: 20_000 }, () => {
     expect(screen.getByTestId("UptimeMonitoringConfig")).toBeInTheDocument();
     expect(screen.getByTestId("M365Config")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "cloud posture scanning" })).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Compare plans" })).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "monitoring system (siem)" })).toBeInTheDocument();
+    expect(screen.queryByTestId("SiemConnections")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Compare plans" })).toHaveLength(2);
   });
 
   it("keeps ungated integrations available on every plan", async () => {

@@ -71,6 +71,7 @@ describe("timing helpers", () => {
     expect(staleness(ago(0.5), NOW)).toMatchObject({ stale: false, message: "The Threat Watch engine last completed a run under an hour ago." });
     expect(staleness(ago(1), NOW).message).toBe("The Threat Watch engine last completed a run 1 hour ago.");
     expect(staleness(ago(5), NOW).message).toBe("The Threat Watch engine last completed a run 5 hours ago.");
+    expect(staleness(null, NOW, 12, "The vendor advisories check").message).toBe("The vendor advisories check has never completed a run.");
   });
 });
 

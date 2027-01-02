@@ -18,7 +18,7 @@ beforeEach(() => {
     const path = new URL(url).pathname;
     calls.push(`${path}${init?.body ? ` ${new URLSearchParams(init.body).get("scanId") ?? ""}` : ""}`.trim());
     const kind = path.includes("/ajaxSpider/") ? "ajax" : path.includes("/ascan/") ? "ascan" : "spider";
-    const body = path.includes("/view/status/") ? { status: progress[kind] } : path.includes("/action/scan/") ? { scan: kind === "ascan" ? "7" : "3" } : { Result: "OK", alerts: [], results: [] };
+    const body = path.includes("/view/status/") ? { status: progress[kind] } : path.includes("/action/scan/") ? { scan: kind === "ascan" ? "7" : "3" } : { Result: "OK", alerts: [], fullResults: { inScope: [], outOfScope: [], errors: [] } };
     return { ok: true, json: async () => body };
   });
 });

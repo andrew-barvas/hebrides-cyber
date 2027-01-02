@@ -70,7 +70,7 @@ describe("saving a search", () => {
 
   it("does nothing before its table exists", async () => {
     db.fail({ table: "threat_searches", op: "*", message: "no table", code: "42P01" });
-    expect(await run()).toMatchObject({ skipped: "migrations 142 and 208 are not both applied", errors: [] });
+    expect(await run()).toMatchObject({ skipped: "migrations 142 and 210 are not both applied", errors: [] });
   });
 
   it("saves nothing when the list can't be read, or the first email would hold all of it", async () => {
