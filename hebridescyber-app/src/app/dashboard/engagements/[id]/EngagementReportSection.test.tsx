@@ -84,6 +84,19 @@ describe("EngagementReportSection", () => {
     expect(await screen.findByText(/couldn't check whether later scans/)).toBeInTheDocument();
   });
 
+  it.each([
+    [{ state: "not_seen", at: "2027-01-06T00:00:00Z" }, /last looked for this on 6 January 2027, and didn't see it/],
+    [{ state: "not_looked", at: null }, /can't be sure that any of your scans/],
+    [{ state: "unwatched", at: null }, /regular scans can't look for this one/],
+    [{ state: "still_reported", at: null }, /doesn't mean the fix failed/],
+    [{ state: "set_aside", at: null }, /already decided what to do about it/],
+    [null, /couldn't check which fixed findings/],
+  ])("says where a fixed finding stands: %j", async (state, words) => {
+    fetchMock.mockImplementation((url: string) => (url.endsWith("/watch") ? (state ? reply(200, { watch: { i1: state } }) : reply(500, {})) : url.includes("/report-versions") ? reply(200, { versions: [] }) : reply(200, { report: REPORT, items: ITEMS, returned: {} })));
+    render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
   it("offers the report as data, and says so when it can't be made", async () => {
     fetchMock.mockImplementation((url: string) => (url.endsWith("/report-json") ? reply(500, {}) : published()(url)));
     render(<EngagementReportSection engagementId={EID} accessToken="tok" />);

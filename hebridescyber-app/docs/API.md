@@ -1989,6 +1989,15 @@ while the board is paused, and 600 requests an hour per account (`429` with
   sets the date of a waiting retest, or clears it with `null`. It must be in the
   future and inside the customer's permission (`400`), and the retest must still
   be waiting (`409`). The customer is told.
+- `GET /api/engagements/{id}/watch` → `{ watch: { <report item id>: { state, at } } }`:
+  what the account's own scans have said about each fixed finding since its retest.
+  `state` is `back`, `still_reported`, `set_aside`, `not_seen` (with the date of the
+  scan), `not_looked`, `unwatched` or `unknown`. Same access as the report. Starts no
+  scan.
+- `GET /api/admin/engagement-watch?engagementId=` → `{ findings, checks }`, and
+  `POST { engagementId, findingId, checkId }` chooses the scan check that watches a
+  finding written by hand, or `null` for none. Only a check a scan has reported on
+  that system (`400` otherwise). Admins only.
 - `GET /api/admin/engagement-schedule` → `{ entries }`: every test and waiting
   retest still to be done, in date order, each with its testers and `issues`, what
   needs sorting out in words. Admins only. Reads only.
