@@ -31,6 +31,13 @@ describe("checkSoftwareParts", () => {
     expect(got.result.flaws).not.toHaveProperty("GHSA-withdrawn");
   });
 
+  it("rates a malicious part critical, even when its record couldn't be read", async () => {
+    const got = await checkSoftwareParts([part("minor"), part("evil")], deps({ queryBatch: async () => ({ ok: true, vulnIds: [["GHSA-low"], ["MAL-2026-1"]] }) }));
+    if (!got.ok) throw new Error(got.error);
+    expect(got.result.affected.map((a) => a.n)).toEqual(["evil", "minor"]);
+    expect(got.result.flaws["MAL-2026-1"]).toMatchObject({ severity: "critical" });
+  });
+
   it("fails when the lookup fails, rather than finding nothing", async () => {
     expect(await checkSoftwareParts([part("minor")], deps({ queryBatch: async () => ({ ok: false, error: "HTTP 503" }) }))).toEqual({ ok: false, error: "HTTP 503" });
   });

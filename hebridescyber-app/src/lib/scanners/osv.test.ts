@@ -6,7 +6,7 @@ import {
   lookupCveIds,
   lookupOsvFixInfo,
   npmPackageNameFor,
-  osvSeverity,
+  isMalware, osvSeverity,
   queryOsvBatch,
 } from "./osv";
 
@@ -309,5 +309,12 @@ describe("severity", () => {
     expect(osvSeverity({ id: "a", severity: [{ type: "CVSS_V3", score: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N" }] })).toBe("high");
     expect(osvSeverity({ id: "a", severity: [{ type: "CVSS_V3", score: "CVSS:3.1/AV:N/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N" }] })).toBe("low");
     expect(osvSeverity({ id: "a" })).toBeNull();
+  });
+
+  // Malware records carry no rating of their own.
+  it("rates a package known to be malware critical, whichever id says so", () => {
+    expect(osvSeverity({ id: "MAL-2026-1234" })).toBe("critical");
+    expect(osvSeverity({ id: "GHSA-x", aliases: ["MAL-2026-1234"], database_specific: { severity: "LOW" } })).toBe("critical");
+    expect(isMalware({ id: "MALFORMED-1", aliases: ["CVE-2026-1"] })).toBe(false);
   });
 });

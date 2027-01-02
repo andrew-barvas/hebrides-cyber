@@ -61,6 +61,26 @@ describe("SoftwareLists", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("finds a part in every list, and doesn't promise more than it knows", async () => {
+    const answer = (found: object) => fetchMock.mockResolvedValueOnce(reply(200, { found }));
+    fetchMock.mockResolvedValueOnce(reply(200, { canAct: true, lists: [list] }));
+    render(<SoftwareLists token="t" account="acc" />);
+    const box = await screen.findByLabelText("Find a part in every list");
+    const find = () => fireEvent.submit(box.closest("form")!);
+    fireEvent.change(box, { target: { value: "lodash 4" } });
+    answer({ total: 1, incomplete: 0, lists: [{ id: "l1", name: "Shop", parts: [{ e: "npm", n: "lodash", v: "4.17.20", flawed: true }] }] });
+    find();
+    expect(await screen.findByText("1 match for lodash 4, in 1 list.")).toBeInTheDocument();
+    expect(screen.getByText("has known flaws")).toBeInTheDocument();
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/threats/software?find=lodash+4&account=acc");
+    answer({ total: 0, incomplete: 1, lists: [] });
+    find();
+    expect(await screen.findByText("No list has a part called lodash 4. 1 list had parts we couldn't read, so this can't rule it out.")).toBeInTheDocument();
+    fetchMock.mockResolvedValueOnce(reply(500, {}));
+    find();
+    expect(await screen.findByText("The search didn't work. Try again.")).toBeInTheDocument();
+  });
+
   it("asks before deleting", async () => {
     fetchMock.mockResolvedValueOnce(reply(200, { canAct: true, lists: [list] })).mockResolvedValueOnce(reply(204, null));
     render(<SoftwareLists token="t" />);
@@ -133,7 +153,8 @@ describe("SoftwareLists", () => {
     render(<SoftwareLists token="t" account="o 1" />);
     expect(await screen.findByText(/Only in the test build/)).toBeInTheDocument();
     expect(screen.getByText(/can read these lists but not change them/)).toBeInTheDocument();
-    expect(screen.queryAllByRole("button")).toEqual([]);
+    // Finding a part changes nothing.
+    expect(screen.queryAllByRole("button").map((b) => b.textContent)).toEqual(["Find"]);
     expect(screen.queryByLabelText("Parts list")).toBeNull();
     expect(fetchMock.mock.calls[0][0]).toBe("/api/threats/software?account=o%201");
   });

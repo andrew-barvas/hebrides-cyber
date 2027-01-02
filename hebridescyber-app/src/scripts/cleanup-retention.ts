@@ -26,6 +26,7 @@ import { createScriptSupabase } from "../lib/scriptSupabase";
 import { SCREENSHOT_CONTAINER, SCREENSHOT_RETENTION_DAYS } from "../lib/estateScreenshots";
 import { applyPhishingRetention } from "../lib/phishing/retention";
 import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
+import { WAITING_DAYS, deleteOldWaiting } from "../lib/siemWaiting";
 import { isMissingSchemaError } from "../lib/dbErrors";
 import { applyEngagementRetention } from "../lib/engagementHandling";
 import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetention";
@@ -186,6 +187,15 @@ async function main() {
     hadError = true;
   } else {
     console.log(`[retention] deleted ${idempotency.deleted} expired api_idempotency_keys row(s).`);
+  }
+
+  // Events a customer's monitoring system never accepted (migration 212).
+  const waiting = await deleteOldWaiting(supabaseAdmin);
+  if (waiting.error) {
+    console.error("[retention] siem_waiting cleanup failed:", waiting.error);
+    hadError = true;
+  } else {
+    console.log(`[retention] deleted ${waiting.deleted} siem_waiting row(s) older than ${WAITING_DAYS} days.`);
   }
 
   // The notices list in the app (migration 188).

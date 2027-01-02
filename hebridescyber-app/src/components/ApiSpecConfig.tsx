@@ -26,7 +26,7 @@ export default function ApiSpecConfig() {
   const [importMode, setImportMode] = useState<ImportMode>("url");
   const [targetUrl, setTargetUrl] = useState("");
   const [specUrl, setSpecUrl] = useState("");
-  const [specJson, setSpecJson] = useState("");
+  const [specText, setSpecText] = useState("");
 
   const loadSpecs = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
@@ -47,7 +47,7 @@ export default function ApiSpecConfig() {
   function resetForm() {
     setTargetUrl("");
     setSpecUrl("");
-    setSpecJson("");
+    setSpecText("");
     setImportMode("url");
   }
 
@@ -63,15 +63,7 @@ export default function ApiSpecConfig() {
     if (importMode === "url") {
       body = { target_url: targetUrl, spec_url: specUrl };
     } else {
-      let parsed: Record<string, unknown>;
-      try {
-        parsed = JSON.parse(specJson);
-      } catch {
-        setMessage("Invalid JSON. Paste a valid OpenAPI/Swagger spec as JSON.");
-        setSaving(false);
-        return;
-      }
-      body = { target_url: targetUrl, spec_content: parsed };
+      body = { target_url: targetUrl, spec_text: specText };
     }
 
     const res = await fetch("/api/account/api-spec", {
@@ -189,7 +181,7 @@ export default function ApiSpecConfig() {
                   onChange={() => setImportMode("paste")}
                   className="accent-neon"
                 />
-                Paste JSON
+                Paste it
               </label>
             </div>
           </div>
@@ -206,22 +198,23 @@ export default function ApiSpecConfig() {
                 className="w-full rounded-sm border border-cyberborder bg-cyberpanel px-3 py-1.5 text-sm text-cybertext font-mono"
               />
               <p className="mt-1 text-xs text-cybermuted">
-                Must serve JSON. YAML is not currently supported.
+                JSON or YAML, up to 5MB.
               </p>
             </div>
           ) : (
             <div>
-              <label className="block text-xs text-cybertext/60 mb-1">Spec JSON</label>
+              <label htmlFor="api-spec-text" className="block text-xs text-cybertext/60 mb-1">API description</label>
               <textarea
-                value={specJson}
-                onChange={(e) => setSpecJson(e.target.value)}
-                placeholder='{"openapi": "3.0.0", "info": {...}, "paths": {...}}'
+                id="api-spec-text"
+                value={specText}
+                onChange={(e) => setSpecText(e.target.value)}
+                placeholder={"openapi: 3.0.0\npaths:\n  /users: ..."}
                 required
                 rows={8}
                 className="w-full rounded-sm border border-cyberborder bg-cyberpanel px-3 py-1.5 text-sm text-cybertext font-mono"
               />
               <p className="mt-1 text-xs text-cybermuted">
-                Paste the full OpenAPI/Swagger spec as a JSON object. Max 5MB.
+                Paste the whole OpenAPI or Swagger description, in JSON or YAML, up to 5MB.
               </p>
             </div>
           )}
