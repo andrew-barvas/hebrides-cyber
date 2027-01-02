@@ -72,7 +72,7 @@ describe("the daily job", () => {
       engagement_reports: [{ id: "r1", engagement_id: "e1" }],
       engagement_report_versions: [{ id: "v1", report_id: "r1", engagement_id: "e1", version: 1, content: "{}", sha256: "abc", content_deleted_at: null }],
       engagement_report_items: [{ id: "i1", report_id: "r1", title: "Keep", evidence: "screen", analyst_note: "ours", remediation: "Fix it" }, { id: "i9", report_id: "r9", evidence: "someone else's" }],
-      engagement_findings: [{ id: "f1", engagement_id: "e1", title: "Keep", evidence: "screen", withdrawn_reason: null }, { id: "f2", engagement_id: "e1", evidence: "", withdrawn_reason: "Wrong server" }],
+      engagement_findings: [{ id: "f1", engagement_id: "e1", title: "Keep", evidence: "screen", withdrawn_reason: null, rule_out_note: "" }, { id: "f2", engagement_id: "e1", evidence: "", withdrawn_reason: "Wrong server", rule_out_reason: "false_alarm", rule_out_note: "Checked the banner" }],
       engagement_activity: [{ id: "a1", engagement_id: "e1", source_ip: "192.0.2.1", description: "Keep", response_note: "Our alert" }],
       engagement_retests: [{ id: "t1", engagement_id: "e1", status: "done", authorised_until: "2026-12-01T00:00:00Z", answered_at: "2026-11-20T00:00:00Z", customer_note: "Patched", answer: "Done" }],
       engagement_messages: [{ id: "m1", engagement_id: "e1", body: "private" }, { id: "m9", engagement_id: "e9", body: "someone else's" }],
@@ -109,7 +109,7 @@ describe("the daily job", () => {
   it("erases secrets at once, and evidence only on its date", async () => {
     const db = await seeded({ expires_at: "2026-12-20T00:00:00Z" });
     expect(await applyEngagementRetention(client(db), now)).toEqual({ secretsErased: 1, evidenceDeleted: 0, errors: [] });
-    expect(await applyEngagementRetention(client(db), new Date("2027-01-20T00:00:00Z"))).toEqual({ secretsErased: 0, evidenceDeleted: 11, errors: [] });
+    expect(await applyEngagementRetention(client(db), new Date("2027-01-20T00:00:00Z"))).toEqual({ secretsErased: 0, evidenceDeleted: 12, errors: [] });
     expect(db.tables.engagement_messages.map((m) => m.id)).toEqual(["m9"]);
     expect(db.tables.engagement_report_items).toMatchObject([{ title: "Keep", evidence: "", remediation: "Fix it" }, { evidence: "someone else's" }]);
     // The fingerprints stay, so a copy someone kept can still be checked.
@@ -118,6 +118,8 @@ describe("the daily job", () => {
     expect(db.tables.engagement_retest_items[0]).toMatchObject({ note: "", result: "fixed" });
     expect(db.tables.engagement_activity[0]).toMatchObject({ source_ip: null, description: "Keep", response_note: "" });
     expect(db.tables.engagement_findings[1].withdrawn_reason).toBeNull();
+    // Why it was ruled out stays; how we checked may quote what we saw.
+    expect(db.tables.engagement_findings[1]).toMatchObject({ rule_out_reason: "false_alarm", rule_out_note: "" });
     expect(db.tables.engagement_report_items[0].analyst_note).toBe("");
     expect(db.tables.engagement_retests[0]).toMatchObject({ customer_note: "", answer: "", status: "done" });
     expect(db.tables.engagements[0].evidence_deleted_at).toBe("2027-01-20T00:00:00.000Z");
@@ -130,7 +132,7 @@ describe("the daily job", () => {
   it("deletes the checklist's notes too, keeping each test's result and why it wasn't done", async () => {
     const db = await seeded({ state: "closed", closed_at: "2026-10-01T00:00:00Z" });
     db.tables.engagement_checklist = [{ engagement_id: "e1", test_id: "WSTG-ERRH-01", status: "not_tested", reason: "Offline", note: "private" }, { engagement_id: "e9", test_id: "WSTG-ERRH-01", note: "someone else's" }];
-    expect((await applyEngagementRetention(client(db), now)).evidenceDeleted).toBe(12);
+    expect((await applyEngagementRetention(client(db), now)).evidenceDeleted).toBe(13);
     expect(db.tables.engagement_checklist).toMatchObject([{ status: "not_tested", reason: "Offline", note: "" }, { note: "someone else's" }]);
     db.failing.engagement_checklist = { message: "down" };
     expect(await deleteEvidence(client(db), "e1")).toMatchObject({ ok: false });
@@ -154,7 +156,7 @@ describe("the daily job", () => {
   it("doesn't wait for a retest whose permission has run out", async () => {
     const db = await seeded({ state: "closed", closed_at: "2026-10-01T00:00:00Z" });
     Object.assign(db.tables.engagement_retests[0], { status: "requested", answered_at: null });
-    expect((await applyEngagementRetention(client(db), now)).evidenceDeleted).toBe(11);
+    expect((await applyEngagementRetention(client(db), now)).evidenceDeleted).toBe(12);
   });
 
   it("reports what it couldn't do, and never claims it was done", async () => {

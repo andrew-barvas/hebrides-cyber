@@ -24,6 +24,7 @@ const input = (over: Partial<CheckInput> = {}): CheckInput => ({
   coverage: fullCoverage([]).map((c) => ({ ...c, status: "done" as const })),
   checklist: [],
   logEntries: 3,
+  scanned: [],
   scope: [{ host: "shop.example", included: true, removed_at: null }],
   ...over,
 });
@@ -180,7 +181,7 @@ describe("secrets", () => {
     const [first, ...rest] = input().coverage;
     expect(must({ coverage: [{ ...first, note: secret }, ...rest] })).toEqual(["secret"]);
     expect(must(summary(`The ${secret} worked.`))).toEqual(["secret"]);
-    expect(must({ items: [item(), item({ id: "i2", check_id: "x", included: false, evidence: secret })] })).toEqual([]);
+    expect(must({ items: [item(), item({ id: "i2", check_id: "x", severity: "low", included: false, evidence: secret })] })).toEqual([]);
   });
 });
 
@@ -237,13 +238,56 @@ describe("numbers in the summary", () => {
 
 describe("the rest of the record", () => {
   it("queries drafts, whichever way they were found, without asking for them to be confirmed", () => {
-    const findings = [finding(), finding({ id: "f2", check_id: "manual:2", status: "draft", severity: "critical" }), finding({ id: "f3", check_id: "manual:3", status: "draft", severity: "info" })];
+    const findings = [finding(), finding({ id: "f2", check_id: "manual:2", status: "draft", severity: "medium" }), finding({ id: "f3", check_id: "manual:3", status: "draft", severity: "info" })];
     const got = check({ findings });
     expect(got.must_fix).toEqual([]);
     expect(got.worth_a_look).toEqual([expect.objectContaining({ rule: "drafts", text: expect.stringContaining("1 finding is still a draft"), to: "engagement-findings" })]);
-    expect(got.worth_a_look[0].text).toContain("1 critical");
+    expect(got.worth_a_look[0].text).toContain("1 medium");
     // Ruled out in the report itself: decided.
     expect(look({ findings, items: [item(), item({ id: "i2", check_id: "manual:2", outcome: "false_positive" })] })).toEqual([]);
+  });
+
+  describe("a high or critical result nobody has answered", () => {
+    const draft = (over: Partial<CheckFinding> = {}) => finding({ id: "f2", check_id: "b", status: "draft", ...over });
+    const left = (over: Partial<CheckItem> = {}) => item({ id: "i2", check_id: "b", included: false, outcome: "not_tested", ...over });
+    const scanned = [{ host: "shop.example", check_id: "b", severity: "critical", title: "Old server" }];
+
+    it("stops publishing, even when the report leaves it out", () => {
+      expect(check({ findings: [finding(), draft()] }).must_fix).toEqual([expect.objectContaining({ rule: "unanswered", to: "engagement-findings", text: expect.stringContaining("1 high or critical result has no answer") })]);
+      expect(must({ findings: [finding(), draft()], items: [item(), left()] })).toEqual(["unanswered"]);
+      expect(must({ findings: [finding(), draft({ severity: "critical" })], items: [item(), left({ severity: "critical", included: true })] })).toEqual(["unanswered"]);
+      expect(look({ findings: [finding(), draft()] })).toEqual([]);
+    });
+
+    it("stops publishing when it was never brought in, unless the list is too full to take it", () => {
+      expect(check({ scanned }).must_fix).toEqual([expect.objectContaining({ rule: "unanswered", text: expect.stringContaining("Bring in scan findings") })]);
+      expect(must({ items: [item(), left()] })).toEqual(["unanswered"]);
+      const full = Array.from({ length: 400 }, (_, n) => finding({ id: `x${n}`, check_id: `x${n}`, status: "ruled_out" }));
+      expect(must({ scanned, findings: [finding(), ...full] })).toEqual([]);
+      expect(look({ scanned, findings: [finding(), ...full] })).toEqual(["unanswered"]);
+    });
+
+    it("is answered by confirming, withdrawing or ruling it out, or by what the report tells the customer", () => {
+      for (const status of ["withdrawn", "ruled_out"] as const) expect(must({ scanned, findings: [finding(), draft({ status })] })).toEqual([]);
+      for (const outcome of ["not_confirmed", "false_positive"]) expect(must({ scanned, findings: [finding(), draft()], items: [item(), left({ included: true, outcome })] })).toEqual([]);
+      expect(must({ scanned: [{ ...scanned[0], severity: "medium" }] })).toEqual([]);
+    });
+
+    it("says when one is waiting for a second admin", () => {
+      expect(check({ findings: [finding(), draft({ rule_out_by: "admin-1" })] }).must_fix[0].text).toContain("1 is waiting for a second admin");
+    });
+
+    it("can only be looked at once the findings can't change, and a stopped test may say it wasn't tested", () => {
+      expect(must({ state: "closed", findings: [finding(), draft()] })).toEqual([]);
+      expect(look({ state: "closed", findings: [finding(), draft()] })).toEqual(["unanswered"]);
+      expect(must({ state: "aborted", findings: [finding(), draft()], items: [item(), left({ included: true })] })).toEqual([]);
+      expect(must({ state: "aborted", findings: [finding(), draft()], items: [item(), left()] })).toEqual(["unanswered"]);
+    });
+  });
+
+  it("won't call a finding confirmed once it has been ruled out", () => {
+    expect(check({ findings: [finding({ status: "ruled_out" })] }).must_fix).toEqual([expect.objectContaining({ rule: "ruled_out", to: "outcome-i1" })]);
+    expect(must({ findings: [finding({ status: "ruled_out" })], items: [item({ included: false })] })).toEqual([]);
   });
 
   it("queries what the report calls not tested, once", () => {

@@ -1,7 +1,8 @@
 // /api/admin/engagement-reports — the engagement report (migration 106).
 //   GET  ?engagementId=<id>             → { report, items, sign_off, check } or { report: null, items: [] }
 //        `check` is what a reviewer would send back (engagementReportCheck.ts), or
-//        { error } when that couldn't be read. Null once acknowledged.
+//        { error } when that couldn't be read. Null once acknowledged. `scanner_results`
+//        is what the report would say about them if it were published now.
 //   POST { engagementId, replace? }     → 201 { report, items: <count>, dropped }
 //        a draft from the findings of completed scans of the engagement's
 //        in-scope hosts inside its window (engagementReports.ts), with the
@@ -22,6 +23,7 @@ import { canDraftReport, draftReportItems, draftReportSummary, loadEngagementFin
 import { isUuid } from "@/lib/exploitabilityApi";
 import { BEING_SAVED, endSave, isBeingSaved, startSave } from "@/lib/reportSave";
 import { signOffState } from "@/lib/reportSignOff";
+import { countScannerResults, type ScannerResults } from "@/lib/ruleOut";
 import { parseBody } from "@/lib/validate";
 
 const createSchema = z.object({ engagementId: z.string().uuid(), replace: z.boolean().optional() });
@@ -30,12 +32,13 @@ const EXISTS = "This engagement already has a report. Open it, or rebuild it whi
 
 /** A failed read is said to be one, never "nothing to fix". The report itself still opens. */
 type Stored = { id: string; summary: string; status: string; created_at?: string | null };
-async function checkNow(report: Stored, engagementId: string): Promise<ReportCheck | { error: string } | null> {
-  if (report.status === "acknowledged") return null;
+async function checkNow(report: Stored, engagementId: string): Promise<{ check: ReportCheck | { error: string } | null; scanner_results: ScannerResults | null }> {
+  const failed = (error: string) => ({ check: { error }, scanner_results: null });
+  if (report.status === "acknowledged") return { check: null, scanner_results: null };
   const loaded = await loadEngagement(supabaseAdmin, engagementId);
-  if (loaded.status !== "ok") return { error: loaded.status === "error" ? (loaded.error.message ?? "the engagement could not be read") : "the engagement could not be read" };
+  if (loaded.status !== "ok") return failed(loaded.status === "error" ? (loaded.error.message ?? "the engagement could not be read") : "the engagement could not be read");
   const read = await loadCheckInput(supabaseAdmin, report, loaded.data);
-  return read.ok ? checkReport(read.data) : { error: read.error.message };
+  return read.ok ? { check: checkReport(read.data), scanner_results: countScannerResults(read.data) } : failed(read.error.message);
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -51,7 +54,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: items, error: itemsError } = await supabaseAdmin.from("engagement_report_items").select("*").eq("report_id", (report as { id: string }).id).order("priority", { ascending: true });
     if (itemsError) return res.status(500).json({ error: itemsError.message });
     await auditEvidenceRead(supabaseAdmin, adminId, engagementId, "report");
-    return res.status(200).json({ report, items: items ?? [], sign_off: signOffState(report, adminId), check: await checkNow(report as Stored, engagementId) });
+    return res.status(200).json({ report, items: items ?? [], sign_off: signOffState(report, adminId), ...(await checkNow(report as Stored, engagementId)) });
   }
 
   if (req.method === "POST") {

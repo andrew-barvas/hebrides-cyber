@@ -47,7 +47,8 @@ function view(state: string, hostAuthorised = state !== "scoped") {
   };
 }
 
-const REPORT = { id: "r1", status: "published", summary: "Two issues need attention.", published_at: "2026-12-10T10:00:00Z", acknowledged_at: null as string | null };
+const REPORT = { id: "r1", status: "published", summary: "Two issues need attention.", published_at: "2026-12-10T10:00:00Z", acknowledged_at: null as string | null,
+  scanner_results: { total: 42, confirmed: 9, ruled_out: { false_alarm: 30, duplicate: 1, not_a_problem: 0, not_reproduced: 2 }, withdrawn: 0, information: 0, open: 0 } };
 const REPORT_ITEMS = [
   { id: "i1", host: "shop.example.com", severity: "high", title: "Outdated server software on the checkout", priority: 1, outcome: "confirmed", retest_status: "fixed", business_impact: "Customers could be shown a fake payment page." },
 ];
@@ -327,6 +328,7 @@ test("a published report shows its findings, offers the PDF and records that it 
   await expect(page.getByRole("heading", { name: "Your security testing report" })).toBeVisible();
   await expect(page.getByText("Outdated server software on the checkout")).toBeVisible();
   await expect(page.getByText("Confirmed · Fixed (verified)")).toBeVisible();
+  await expect(page.getByText(/We checked 42 scanner results: 9 confirmed, 33 ruled out/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Download PDF" })).toBeVisible();
   await page.getByRole("button", { name: "I've read this report" }).click();
   await expect(page.getByText("You confirmed you've read this report on 2026-12-11.")).toBeVisible();
