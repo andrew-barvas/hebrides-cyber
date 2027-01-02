@@ -48,6 +48,34 @@ describe("writeFullIndex + objectCveIndexStore", () => {
   });
 });
 
+describe("a rebuild with the makers' versions", () => {
+  const page = (cves: unknown[], startIndex = 0, totalResults = cves.length) => new Response(JSON.stringify({ totalResults, startIndex, vulnerabilities: cves.map((cve) => ({ cve })) }), { status: 200 });
+  const unanalysed = { id: "CVE-2026-161271", vulnStatus: "Received", lastModified: "2026-12-29T16:19:58.433", affected: [{ source: "cve@mitre.org", affectedData: [{ vendor: "OpenBSD", product: "OpenSSH", defaultStatus: "unaffected", versions: [{ version: "0", lessThan: "10.7", status: "affected" }] }] }] };
+  const now = new Date("2026-11-20T00:00:00Z");
+  const lookup = (store: ReturnType<typeof memoryObjectStore>) => createCveIndex(objectCveIndexStore(store), { now }).lookup({ vendor: "openbsd", product: "openssh", version: "10.6p1" });
+
+  it("turns a wrong 'none found' into the flaw, with its source", async () => {
+    const store = memoryObjectStore();
+    // The index as it was: the CVE is known, with no versions.
+    await writeFullIndex(store, { records: [record("CVE-2026-161271")], matches: [], state: completeState });
+    expect(await lookup(store)).toMatchObject({ status: "checked", matches: [], undetermined: [], makerData: false });
+
+    await syncCveIndex(objectCveIndexWriter(store), { rebuild: true, now, fetchImpl: async () => page([unanalysed]), sleep: async () => {} });
+    expect(await lookup(store)).toMatchObject({ status: "checked", makerData: true, matches: [{ cveId: "CVE-2026-161271", range: "< 10.7", matchedCriteria: "OpenBSD OpenSSH", reportedBy: "cve@mitre.org" }] });
+  });
+
+  it("writes nothing when it fails part-way", async () => {
+    const store = memoryObjectStore();
+    await writeFullIndex(store, { records: [record("CVE-2024-0001")], matches: [match("CVE-2024-0001", "openbsd", "openssh", "11.0")], state: completeState });
+    const before = store.puts;
+    let calls = 0;
+    const fetchImpl = async () => (calls++ === 0 ? page([unanalysed], 0, 2) : new Response("", { status: 404 }));
+    await expect(syncCveIndex(objectCveIndexWriter(store), { rebuild: true, now, fetchImpl, sleep: async () => {} })).rejects.toThrow("HTTP 404");
+    expect(store.puts).toBe(before);
+    expect(await lookup(store)).toMatchObject({ matches: [{ cveId: "CVE-2024-0001", reportedBy: null }] });
+  });
+});
+
 describe("objectCveIndexWriter", () => {
   it("replaces a CVE's criteria everywhere on update, removes it on rejection, and keeps the count", async () => {
     const store = memoryObjectStore();

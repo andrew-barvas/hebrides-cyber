@@ -14,6 +14,8 @@
 //     NVD criterion for that CPE, and the finding cites the criterion. A
 //     criterion NVD lists only in combination with something else (an app on
 //     a particular OS or appliance) is not reported.
+//   - Where NVD gives no versions, the software maker's are used (cveMakerData.ts)
+//     and the finding says they aren't NVD's.
 //   - No version (nmap named the product but not its version) is reported as
 //     "version unknown", never as a CVE.
 //   - A distribution-packaged service (Ubuntu's "8.9p1 Ubuntu 3ubuntu0.10")
@@ -253,6 +255,14 @@ export function severityForCvss(score: number | null): Finding["severity"] {
   return "low";
 }
 
+/** Why the flaw counts for this version, and who says so. */
+function versionEvidence(m: CveMatch, version: string): string {
+  if (m.reportedBy === null) return `NVD lists ${m.cveId} for ${m.matchedCriteria} in the version range ${m.range}, which includes ${version}.`;
+  // Some records are signed with an id rather than an address.
+  const who = m.reportedBy.includes("@") ? m.reportedBy : "whoever reported it";
+  return `The flaw's own record lists ${m.matchedCriteria} in the version range ${m.range}, which includes ${version}. That range was supplied with the flaw by ${who}. NVD hasn't checked which versions are affected.`;
+}
+
 function labelOf(s: ServiceCveService): string {
   return s.product ?? s.service;
 }
@@ -291,8 +301,8 @@ export function buildServiceCveFindings(result: ServiceCveResult): Finding[] {
         severity: s.packagedBy ? "info" : severityForCvss(m.cvssScore),
         title: `[network] ${label} ${version} on ${where}: ${m.cveId}`,
         detail:
-          `Service detection identified ${label} ${version} on ${where} (CPE ${s.cpe}). NVD lists ${m.cveId} for ${m.matchedCriteria}` +
-          ` in the version range ${m.range}, which includes ${version}.${cvss}${m.summary ? ` ${m.summary}` : ""}${eolSentence(s.eol)}${distro}`,
+          `Service detection identified ${label} ${version} on ${where} (CPE ${s.cpe}). ` +
+          `${versionEvidence(m, version)}${cvss}${m.summary ? ` ${m.summary}` : ""}${eolSentence(s.eol)}${distro}`,
         remediation: serviceCveRemediation(label, version, s.port, m.cveId, s.packagedBy),
         cveIds: [m.cveId],
         metadata: {
@@ -300,6 +310,8 @@ export function buildServiceCveFindings(result: ServiceCveResult): Finding[] {
           comparedVersion: version,
           matchedCriteria: m.matchedCriteria,
           versionRange: m.range,
+          versionsFrom: m.reportedBy === null ? "nvd" : "maker",
+          reportedBy: m.reportedBy,
           packagedBy: s.packagedBy,
           indexedThrough: result.status === "checked" ? result.indexedThrough : null,
         },

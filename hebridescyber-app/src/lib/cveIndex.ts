@@ -1,25 +1,30 @@
 // Local CPE → CVE index: the lookup half. Built nightly from NVD's CVE API 2.0
-// by cveIndexFeed.ts (src/scripts/sync-cve-index.ts) into Postgres
-// (sql/migrations/069_cve_cpe_index.sql), and read here — never NVD itself, so
-// a scan makes no rate-limited NVD calls however many services it finds
-// (softwareCveDb.ts's per-scan NVD lookups already hit that limit).
+// by cveIndexFeed.ts (src/scripts/sync-cve-index.ts) into object storage
+// (cveIndexObjects.ts), and read here — never NVD itself, so a scan makes no
+// rate-limited NVD calls however many services it finds (softwareCveDb.ts's
+// per-scan NVD lookups already hit that limit).
 //
 // THE API (what P1-5's device patch audit reuses)
 //
-//   const index = createCveIndex(supabaseCveIndexStore(supabaseAdmin));
+//   const index = createCveIndex(objectCveIndexStore(await cveIndexObjectStore(supabaseAdmin)));
 //   await index.lookup({ cpe: "cpe:/a:openbsd:openssh:8.9p1" });
 //   await index.lookup({ vendor: "oracle", product: "mysql", version: "8.0.35" });
 //
 // `lookup` answers one of:
 //   - "checked": the version was compared against every indexed criterion for
 //     that vendor:product. `matches` are the CVEs whose version range contains
-//     it (empty = genuinely none indexed); `undetermined` are CVEs whose range
-//     the version can't be placed against (a partial version, a pre-release
-//     bound) — neither a match nor a clean result.
+//     it; `undetermined` are CVEs whose range the version can't be placed
+//     against (a partial version, a pre-release bound, a maker's versions we
+//     can't read) — neither a match nor a clean result. Only when both are
+//     empty and `makerData` is true has nothing been found.
 //   - "version_unknown": no version to compare. Never a CVE.
 //   - "unordered_version": a version in a scheme we can't order ("r22").
 //   - "error": the index is missing, never finished its first build, is stale,
 //     or the read failed. Never a clean answer (CLAUDE.md rule 7).
+//
+// WHOSE VERSIONS. A CVE's rows are NVD's own criteria, or, when NVD gives no
+// versions, the software maker's (cveMakerData.ts); never both. Each match says
+// which in `reportedBy`.
 //
 // EVIDENCE RULES
 //   - Only version-bounded criteria count: an exact version in the CPE, or at
@@ -35,6 +40,13 @@
 //   - Distribution backports (Ubuntu's 8.9p1-3ubuntu0.10 has fixes 8.9p1
 //     upstream doesn't) are not this module's concern: it answers for the
 //     upstream version it is given, and the caller says so.
+
+/**
+ * Raise this when cveMakerData.ts changes what is stored: a new name in
+ * MAKER_PRODUCTS, or a form newly read. An index built under an older number is
+ * treated as lacking the maker's data until the sync is run with --rebuild.
+ */
+export const MAKER_DATA_VERSION = 1;
 
 /** The index must have synced this recently to be trusted (the job is nightly). */
 export const CVE_INDEX_MAX_AGE_DAYS = 7;
@@ -193,10 +205,11 @@ function withoutPortableSuffix(version: string): string {
 
 // ---- Index rows ---------------------------------------------------------------
 
-/** One row of cve_cpe_matches: a vulnerable, version-bounded CPE criterion. */
+/** One vulnerable, version-bounded criterion: NVD's, or the software maker's. */
 export type CveMatchRow = {
   cve_id: string;
-  part: CpePart;
+  /** Null when the maker's record doesn't say: it then matches any part. */
+  part: CpePart | null;
   vendor: string;
   product: string;
   exact_version: string | null;
@@ -207,8 +220,14 @@ export type CveMatchRow = {
   end_including: string | null;
   end_excluding: string | null;
   conditional: boolean;
-  /** NVD's criterion as written — the evidence a finding cites. */
+  /** NVD's criterion, or the maker's product name, as written — the evidence a finding cites. */
   criteria: string;
+  /** Who gave these versions, when it wasn't NVD: the CVE record's own source. */
+  source?: string;
+  /** The maker limits the flaw to these platforms, as written ("MacOS"). */
+  platforms?: string[];
+  /** A version this covers is "not known", not affected: the maker's data couldn't be read or says so. */
+  uncertain?: true;
 };
 
 export type CveRecordRow = {
@@ -226,6 +245,8 @@ export type CveIndexState = {
   last_success_at: string | null;
   last_modified_through: string | null;
   cve_count: number | null;
+  /** The MAKER_DATA_VERSION every CVE was last read with; absent before the first rebuild. */
+  maker_data_version?: number | null;
 };
 
 /** Whether a row carries a version bound at all; unbounded rows are never evidence. */
@@ -235,9 +256,38 @@ export function isVersionBounded(row: Pick<CveMatchRow, "exact_version" | "start
 
 export type RangeVerdict = "in" | "out" | "unknown";
 
+export type Platform = "windows" | "macos" | "linux";
+
+/**
+ * Whether a maker's platform list covers the one the software runs on. Many
+ * list processors there ("x64-based Systems"), which say nothing about the
+ * platform: 64-bit Intel is what nearly every computer we check has, and a flaw
+ * only in some other build is "unknown".
+ */
+function onPlatform(listed: string[], platform: Platform | undefined): RangeVerdict {
+  const all = listed.map((p) => p.trim().toLowerCase());
+  if (all.some((n) => n === "any" || n === "all" || n === "default")) return "in";
+  const isProcessor = (n: string) => /^(x64|x86|x86_64|amd64|arm|arm64|32[- ]bit|64[- ]bit)(-based)?( systems?)?$/.test(n);
+  const names = all.filter((n) => !isProcessor(n) && n !== "unknown" && n !== "n/a");
+  if (names.length === 0) return all.some((n) => /64/.test(n) && !/arm/.test(n)) || !all.some(isProcessor) ? "in" : "unknown";
+  const known = names.map((n) => (/^(microsoft )?windows$/.test(n) ? "windows" : /^(mac ?os( x)?|os x)$/.test(n) ? "macos" : n === "linux" ? "linux" : /^(ios|ipados|android)$/.test(n) ? "mobile" : null));
+  if (["windows", "macos", "linux"].every((p) => known.includes(p as Platform))) return "in";
+  if (!platform) return "unknown";
+  return known.includes(platform) ? "in" : known.includes(null) ? "unknown" : "out";
+}
+
 /** Where `version` sits against one criterion. */
-export function versionInCriterion(version: string, row: CveMatchRow): RangeVerdict {
-  if (!isVersionBounded(row)) return "out";
+export function versionInCriterion(version: string, row: CveMatchRow, platform?: Platform): RangeVerdict {
+  const verdict = versionInRange(version, row);
+  if (verdict === "out") return "out";
+  const here = row.platforms ? onPlatform(row.platforms, platform) : "in";
+  if (here === "out") return "out";
+  return row.uncertain || here === "unknown" ? "unknown" : verdict;
+}
+
+function versionInRange(version: string, row: CveMatchRow): RangeVerdict {
+  // No bound covers every version: no evidence from NVD, "not known" from a maker.
+  if (!isVersionBounded(row)) return row.uncertain ? "in" : "out";
   if (row.exact_version) {
     const cmp = compareVersions(row.any_update ? withoutPortableSuffix(version) : version, row.exact_version);
     return cmp === "eq" ? "in" : cmp === "unknown" ? "unknown" : "out";
@@ -274,8 +324,10 @@ export type CveMatch = {
   cvssVector: string | null;
   summary: string | null;
   publishedAt: string | null;
-  /** NVD's CPE criterion that matched, as written. */
+  /** NVD's CPE criterion that matched, or the maker's product name, as written. */
   matchedCriteria: string;
+  /** Null when the versions are NVD's. Otherwise who gave them ("psirt@teamviewer.com"; "" when the record doesn't say). */
+  reportedBy: string | null;
   /** The criterion's version range, human-readable. */
   range: string;
   /** NVD lists it as vulnerable only in combination with something else. */
@@ -287,11 +339,11 @@ export type CveMatch = {
  * of its criteria is "in"; it is undetermined when none is "in" but one can't
  * be placed. An unconditional criterion wins over a conditional one.
  */
-export function matchCriteria(version: string, rows: CveMatchRow[]): { matched: Map<string, CveMatchRow>; undetermined: Set<string> } {
+export function matchCriteria(version: string, rows: CveMatchRow[], platform?: Platform): { matched: Map<string, CveMatchRow>; undetermined: Set<string> } {
   const matched = new Map<string, CveMatchRow>();
   const undetermined = new Set<string>();
   for (const row of rows) {
-    const verdict = versionInCriterion(version, row);
+    const verdict = versionInCriterion(version, row, platform);
     if (verdict === "in") {
       const seen = matched.get(row.cve_id);
       if (!seen || (seen.conditional && !row.conditional)) matched.set(row.cve_id, row);
@@ -307,8 +359,8 @@ export function matchCriteria(version: string, rows: CveMatchRow[]): { matched: 
 
 export type CveQuery =
   /** A CPE (2.2 URI or 2.3); `version` overrides the CPE's own when given. */
-  | { cpe: string; version?: string | null }
-  | { vendor: string; product: string; version: string | null; part?: CpePart };
+  | { cpe: string; version?: string | null; platform?: Platform }
+  | { vendor: string; product: string; version: string | null; part?: CpePart; platform?: Platform };
 
 export type CveLookupResult =
   | {
@@ -318,6 +370,8 @@ export type CveLookupResult =
       version: string;
       matches: CveMatch[];
       undetermined: string[];
+      /** False when CVEs that NVD hasn't analysed may be missing: the index hasn't been rebuilt with the makers' data. */
+      makerData: boolean;
       /** NVD's last-modified time the index is current to. */
       indexedThrough: string | null;
     }
@@ -410,8 +464,8 @@ export function createCveIndex(store: CveIndexStore, options: { now?: Date; maxA
           })
         );
         const part = name.part;
-        const rows = rowSets.flat().filter((r) => r.part === part && CVE_RE.test(r.cve_id));
-        const { matched, undetermined } = matchCriteria(name.version, rows);
+        const rows = rowSets.flat().filter((r) => (r.part === null || r.part === part) && CVE_RE.test(r.cve_id));
+        const { matched, undetermined } = matchCriteria(name.version, rows, query.platform);
 
         const missing = [...matched.keys()].filter((id) => !recordCache.has(id));
         if (missing.length > 0) for (const rec of await store.readRecords(missing)) recordCache.set(rec.cve_id, rec);
@@ -426,6 +480,7 @@ export function createCveIndex(store: CveIndexStore, options: { now?: Date; maxA
             summary: rec?.summary ?? null,
             publishedAt: rec?.published_at ?? null,
             matchedCriteria: row.criteria,
+            reportedBy: row.source ?? null,
             range: describeCriterion(row),
             conditional: row.conditional,
           };
@@ -437,6 +492,7 @@ export function createCveIndex(store: CveIndexStore, options: { now?: Date; maxA
           version: name.version,
           matches,
           undetermined: [...undetermined].sort(),
+          makerData: (state?.maker_data_version ?? 0) >= MAKER_DATA_VERSION,
           indexedThrough: state?.last_modified_through ?? null,
         };
       } catch (err) {

@@ -229,12 +229,18 @@ and `CveIndexWriter` interfaces the Postgres store did, so matching and findings
 did not change. Migration 081 dropped `cve_cpe_matches`, `cve_records`,
 `cve_index_state` and `replace_cve_batch`.
 
+Each CVE is matched on NVD's affected versions, or on the software maker's
+(`cveMakerData.ts`, the `affected` block of the same NVD record) where NVD gives
+none. A maker's range we can't read is "not known", never "no match". See "CVE
+index storage" in [`ARCHITECTURE-NOTES.md`](ARCHITECTURE-NOTES.md) for the rules
+and for the one-off rebuild.
+
 ```mermaid
 flowchart LR
     classDef job fill:#6a040f,stroke:#370617,color:#fff
     classDef store fill:#2d6a4f,stroke:#1b4332,color:#fff
     classDef ext fill:#999,stroke:#6b6b6b,color:#fff
-    NVD[NVD CVE API 2.0<br/>NVD_API_KEY optional]:::ext
+    NVD[NVD CVE API 2.0<br/>NVD's versions, else the maker's<br/>NVD_API_KEY optional]:::ext
     SYNC[cve-index-sync.yml<br/>nightly 02:50 UTC<br/>sync-cve-index.ts]:::job
     W[cveIndexObjects.ts writer<br/>buffers, one flush per run]:::job
     STORE{objectStore.ts<br/>CVE_INDEX_STORE}:::job

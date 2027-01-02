@@ -15,8 +15,8 @@ import {
   type CveIndexEntry,
   type FetchLike,
   chunkForWrite,
-  MAX_ROWS_PER_WRITE,
-} from "./cveIndexFeed";
+  MAX_ROWS_PER_WRITE, parseSyncArgs } from "./cveIndexFeed";
+import { MAKER_DATA_VERSION } from "./cveIndex";
 
 // Trimmed from NVD's CVE API 2.0 record for CVE-2024-6387: its OpenSSH
 // criteria, one AND configuration pairing a vulnerable firmware with a
@@ -104,6 +104,44 @@ describe("toIndexEntry", () => {
     expect(v40 && !v40.rejected && v40.record.cvss_version).toBe("4.0");
     const none = toIndexEntry({ id: "CVE-2025-0002", lastModified: "2025-01-01T00:00:00.000+00:00", descriptions: [{ lang: "en", value: "Short." }] });
     expect(none && !none.rejected && none.record).toMatchObject({ cvss_score: null, summary: "Short." });
+  });
+});
+
+// CVE-2026-161271 as NVD served it on 2027-01-02: the maker's versions, and no
+// configurations, because NVD hadn't analysed it.
+const UNANALYSED: NvdCve = {
+  id: "CVE-2026-161271",
+  vulnStatus: "Received",
+  published: "2026-12-28T22:19:30.823",
+  lastModified: "2026-12-29T16:19:58.433",
+  descriptions: [{ lang: "en", value: "sshd in OpenSSH before 10.7 does not properly set a rate limit for potentially unwanted log data." }],
+  affected: [
+    {
+      source: "cve@mitre.org",
+      affectedData: [{ vendor: "OpenBSD", product: "OpenSSH", defaultStatus: "unaffected", versions: [{ version: "0", lessThan: "10.7", versionType: "custom", status: "affected" }] }],
+    },
+  ],
+};
+
+describe("the maker's versions", () => {
+  const matchesOf = (c: NvdCve) => {
+    const e = toIndexEntry(c);
+    return e && !e.rejected ? e.matches : [];
+  };
+
+  it("are read when NVD has no versions of its own", () => {
+    expect(matchesOf(UNANALYSED)).toEqual([expect.objectContaining({ vendor: "openbsd", product: "openssh", end_excluding: "10.7", source: "cve@mitre.org" })]);
+  });
+
+  it("are left out once NVD gives versions, and NVD's rows carry no source", () => {
+    const rows = matchesOf({ ...UNANALYSED, configurations: [{ nodes: [{ cpeMatch: [{ vulnerable: true, criteria: "cpe:2.3:a:openbsd:openssh:*:*:*:*:*:*:*:*", versionEndExcluding: "10.6" }] }] }] });
+    expect(rows).toEqual([expect.objectContaining({ end_excluding: "10.6" })]);
+    expect(rows[0]).not.toHaveProperty("source");
+  });
+
+  it("are read when NVD names the product but no versions", () => {
+    const rows = matchesOf({ ...UNANALYSED, configurations: [{ nodes: [{ cpeMatch: [{ vulnerable: true, criteria: "cpe:2.3:a:openbsd:openssh:*:*:*:*:*:*:*:*" }] }] }] });
+    expect(rows).toEqual([expect.objectContaining({ end_excluding: "10.7", source: "cve@mitre.org" })]);
   });
 });
 
@@ -228,7 +266,7 @@ describe("syncCveIndex", () => {
       .mockResolvedValueOnce(pageResponse(3, 4, [{ id: "CVE-2024-00003", vulnStatus: "Rejected" }]));
     const sleep = vi.fn(async () => {});
     const summary = await syncCveIndex(writer, { now: NOW, fetchImpl, sleep });
-    expect(summary).toEqual({ mode: "backfill", pages: 2, cves: 3, rejected: 1, criteria: 12, completed: true });
+    expect(summary).toEqual({ mode: "backfill", pages: 2, cves: 3, rejected: 1, criteria: 12, maker: 0, completed: true });
     expect(written[0].map((e) => e.cve_id)).toEqual(["CVE-2024-00001", "CVE-2024-00002"]); // deduplicated
     expect(sleep).toHaveBeenCalledWith(6500); // no key: NVD's anonymous pace
     expect(getState()).toMatchObject({
@@ -312,6 +350,58 @@ describe("syncCveIndex", () => {
   });
 });
 
+describe("syncCveIndex rebuild", () => {
+  const complete: CveSyncState = {
+    backfill_started_at: "2026-10-01T00:00:00Z",
+    backfill_next_index: null,
+    backfill_completed_at: "2026-10-01T01:00:00Z",
+    last_success_at: "2026-10-31T02:50:00Z",
+    last_modified_through: "2026-10-31T02:50:00Z",
+    cve_count: 1,
+  };
+
+  it("re-reads every CVE in one go, marks the maker data complete, and only then touches the state", async () => {
+    const { writer, patches, getState } = memoryWriter(complete);
+    const fetchImpl = vi
+      .fn<FetchLike>()
+      .mockResolvedValueOnce(pageResponse(0, 3, [cve(1), cve(2)]))
+      .mockResolvedValueOnce(pageResponse(2, 3, [UNANALYSED]));
+    const summary = await syncCveIndex(writer, { now: NOW, fetchImpl, sleep: async () => {}, rebuild: true });
+    expect(summary).toMatchObject({ mode: "rebuild", pages: 2, cves: 3, maker: 1, completed: true });
+    expect(new URL(fetchImpl.mock.calls[0][0]).searchParams.has("lastModStartDate")).toBe(false);
+    expect(patches).toHaveLength(1);
+    // Changes NVD made while it ran are the next nightly run's.
+    expect(getState()).toMatchObject({ backfill_completed_at: complete.backfill_completed_at, last_modified_through: NOW.toISOString(), last_success_at: NOW.toISOString(), maker_data_version: MAKER_DATA_VERSION });
+  });
+
+  it("leaves the index as it was when a page fails, even one already part-read", async () => {
+    const { writer, getState } = memoryWriter(complete);
+    const fetchImpl = vi.fn<FetchLike>().mockResolvedValueOnce(pageResponse(0, 3, [cve(1)])).mockResolvedValue(new Response("", { status: 404 }));
+    await expect(syncCveIndex(writer, { now: NOW, fetchImpl, sleep: async () => {}, rebuild: true })).rejects.toThrow("HTTP 404");
+    expect(getState()).toEqual(complete);
+  });
+
+  it("stops if NVD returns an empty page before the end, instead of calling it complete", async () => {
+    const { writer, getState } = memoryWriter(complete);
+    const fetchImpl = vi.fn<FetchLike>().mockResolvedValueOnce(pageResponse(0, 3, [cve(1)])).mockResolvedValue(pageResponse(1, 3, []));
+    await expect(syncCveIndex(writer, { now: NOW, fetchImpl, sleep: async () => {}, rebuild: true })).rejects.toThrow(/stopped at 1 of 3/);
+    expect(getState()).toEqual(complete);
+  });
+
+  it("is an ordinary first build when there is no finished index, and that build has the maker data", async () => {
+    const { writer, getState } = memoryWriter(null);
+    const fetchImpl = vi.fn<FetchLike>().mockResolvedValueOnce(pageResponse(0, 1, [UNANALYSED]));
+    expect(await syncCveIndex(writer, { now: NOW, fetchImpl, sleep: async () => {}, rebuild: true })).toMatchObject({ mode: "backfill", completed: true });
+    expect(getState()).toMatchObject({ maker_data_version: MAKER_DATA_VERSION });
+  });
+
+  it("doesn't claim the maker data is complete after a nightly run", async () => {
+    const { writer, getState } = memoryWriter(complete);
+    await syncCveIndex(writer, { now: NOW, fetchImpl: vi.fn<FetchLike>().mockResolvedValue(pageResponse(0, 1, [UNANALYSED])), sleep: async () => {} });
+    expect(getState()).not.toHaveProperty("maker_data_version");
+  });
+});
+
 describe("chunkForWrite", () => {
   const entry = (n: number, criteria: number): CveIndexEntry => ({
     cve_id: `CVE-2024-${String(n).padStart(5, "0")}`,
@@ -350,5 +440,16 @@ describe("chunkForWrite", () => {
     expect(written.length).toBeGreaterThan(1);
     expect(written.flat()).toHaveLength(400);
     for (const chunk of written) expect(chunk.reduce((n, e) => n + 1 + (e.rejected ? 0 : e.matches.length), 0)).toBeLessThanOrEqual(MAX_ROWS_PER_WRITE);
+  });
+});
+
+describe("parseSyncArgs", () => {
+  it("reads the page limit and the rebuild switch", () => {
+    expect(parseSyncArgs([])).toEqual({});
+    expect(parseSyncArgs(["--max-pages", "200"])).toEqual({ maxPages: 200 });
+    expect(parseSyncArgs(["--rebuild"])).toEqual({ rebuild: true });
+  });
+  it("refuses a bad limit, an unknown option, and a limit on a rebuild, which can't be resumed", () => {
+    for (const argv of [["--max-pages"], ["--max-pages", "0"], ["--max-pages", "x"], ["--rebuld"], ["--rebuild", "--max-pages", "5"]]) expect(() => parseSyncArgs(argv)).toThrow();
   });
 });

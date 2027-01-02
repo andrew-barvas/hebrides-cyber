@@ -1,6 +1,8 @@
 // Local CPE → CVE index: the build half. Pages through NVD's CVE API 2.0 and
-// writes each CVE's version-bounded, vulnerable CPE criteria into Postgres
-// (migration 069) for cveIndex.ts to read. Run nightly by
+// writes each CVE's version-bounded, vulnerable CPE criteria into object
+// storage (cveIndexObjects.ts) for cveIndex.ts to read. A CVE that NVD gives no
+// versions for uses the software maker's instead, which NVD republishes in the
+// same record (cveMakerData.ts). Run nightly by
 // .github/workflows/cve-index-sync.yml via src/scripts/sync-cve-index.ts.
 //
 // MODES
@@ -11,6 +13,10 @@
 //   - Incremental: afterwards, each run asks for CVEs modified since the last
 //     successful run (minus an hour of overlap), in windows of at most 120
 //     days (NVD's limit on a lastMod date range). A rejected CVE is deleted.
+//   - Rebuild (--rebuild, by hand): re-reads every CVE over a finished index, so
+//     that CVEs NVD hasn't touched lately pick up a change in what we store. It
+//     writes nothing until every page is read, so lookups use the old index
+//     meanwhile and a failed rebuild changes nothing. Not resumable.
 //
 // RATE LIMITS. NVD allows 5 requests per 30 seconds without a key and 50 with
 // one (NVD_API_KEY, free from nvd.nist.gov). We sleep 6.5s or 0.7s between
@@ -22,7 +28,8 @@
 // version-bounded ones (an exact version, or a start/end bound). A criterion
 // naming every version is not evidence of anything and is dropped here.
 import { bestNvdCvss, type NvdCvssMetrics } from "./cvss";
-import { parseCpe, splitCpe23, type CveMatchRow, type CveRecordRow, type CveIndexState } from "./cveIndex";
+import { MAKER_DATA_VERSION, parseCpe, splitCpe23, type CveMatchRow, type CveRecordRow, type CveIndexState } from "./cveIndex";
+import { makerCriteria, type NvdAffected } from "./cveMakerData";
 
 export const NVD_CVE_API = "https://services.nvd.nist.gov/rest/json/cves/2.0";
 export const NVD_PAGE_SIZE = 2000;
@@ -56,6 +63,8 @@ export type NvdCve = {
   descriptions?: Array<{ lang?: string; value?: string }>;
   metrics?: NvdCvssMetrics;
   configurations?: NvdConfiguration[];
+  /** What the CVE was published with: the maker's own versions. */
+  affected?: NvdAffected[];
 };
 
 export type NvdPage = { totalResults: number; startIndex: number; resultsPerPage: number; cves: NvdCve[] };
@@ -122,6 +131,7 @@ export function toIndexEntry(cve: NvdCve): CveIndexEntry | null {
   const lastModified = nvdTimestamp(cve.lastModified);
   if (!lastModified) return null;
   const cvss = bestNvdCvss(cve.metrics);
+  const nvdCriteria = criteriaFromConfigurations(cve.configurations);
   const summary = (cve.descriptions ?? []).find((d) => d.lang === "en")?.value?.trim() ?? null;
   return {
     cve_id: id,
@@ -136,7 +146,7 @@ export function toIndexEntry(cve: NvdCve): CveIndexEntry | null {
       last_modified_at: lastModified,
       vuln_status: cve.vulnStatus ?? null,
     },
-    matches: criteriaFromConfigurations(cve.configurations),
+    matches: nvdCriteria.length > 0 ? nvdCriteria : makerCriteria(cve.affected),
   };
 }
 
@@ -224,11 +234,13 @@ export interface CveIndexWriter {
 }
 
 export type CveSyncSummary = {
-  mode: "backfill" | "incremental";
+  mode: "backfill" | "incremental" | "rebuild";
   pages: number;
   cves: number;
   rejected: number;
   criteria: number;
+  /** CVEs matched on the maker's versions, because NVD gives none. */
+  maker: number;
   completed: boolean;
 };
 
@@ -236,8 +248,25 @@ export type CveSyncOptions = NvdClientOptions & {
   now?: Date;
   /** Stop (resumably) after this many pages — keeps one run inside its time limit. */
   maxPages?: number;
+  /** Re-read every CVE over a finished index (see MODES). Ignores maxPages. */
+  rebuild?: boolean;
   log?: (line: string) => void;
 };
+
+/** sync-cve-index.ts's options. Throws on anything it doesn't know: a mistyped --rebuild must not run as a nightly. */
+export function parseSyncArgs(argv: string[]): Pick<CveSyncOptions, "maxPages" | "rebuild"> {
+  const out: Pick<CveSyncOptions, "maxPages" | "rebuild"> = {};
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--rebuild") out.rebuild = true;
+    else if (argv[i] === "--max-pages") {
+      const n = Number(argv[++i]);
+      if (!Number.isInteger(n) || n <= 0) throw new Error("--max-pages needs a positive integer.");
+      out.maxPages = n;
+    } else throw new Error(`Unknown option ${argv[i]}. Use --max-pages N or --rebuild.`);
+  }
+  if (out.rebuild && out.maxPages !== undefined) throw new Error("--rebuild reads every page, so it can't take --max-pages.");
+  return out;
+}
 
 /**
  * One replace_cve_batch call per NVD page timed out once the backfill reached
@@ -291,6 +320,14 @@ export function incrementalWindows(since: Date, now: Date): Array<{ start: Date;
   return windows;
 }
 
+/** Where the next page starts; null after the last. An empty page before the end is a failed read. */
+function nextPageIndex(page: NvdPage): number | null {
+  const next = page.startIndex + page.cves.length;
+  if (next >= page.totalResults) return null;
+  if (page.cves.length === 0) throw new Error(`NVD stopped at ${next} of ${page.totalResults} CVEs`);
+  return next;
+}
+
 /**
  * Brings the index up to date. Throws on any failed NVD read or write, after
  * recording the error in cve_index_state; a failed run never moves
@@ -306,7 +343,8 @@ export async function syncCveIndex(writer: CveIndexWriter, options: CveSyncOptio
 
   const state = await writer.readState();
   const backfilling = !state?.backfill_completed_at;
-  const summary: CveSyncSummary = { mode: backfilling ? "backfill" : "incremental", pages: 0, cves: 0, rejected: 0, criteria: 0, completed: false };
+  const rebuilding = !backfilling && options.rebuild === true;
+  const summary: CveSyncSummary = { mode: backfilling ? "backfill" : rebuilding ? "rebuild" : "incremental", pages: 0, cves: 0, rejected: 0, criteria: 0, maker: 0, completed: false };
 
   const writePage = async (page: NvdPage) => {
     const entries = dedupe(page.cves.map(toIndexEntry).filter((e): e is CveIndexEntry => e !== null));
@@ -315,7 +353,10 @@ export async function syncCveIndex(writer: CveIndexWriter, options: CveSyncOptio
     summary.cves += entries.length;
     for (const e of entries) {
       if (e.rejected) summary.rejected++;
-      else summary.criteria += e.matches.length;
+      else {
+        summary.criteria += e.matches.length;
+        if (e.matches.some((m) => m.source !== undefined)) summary.maker++;
+      }
     }
   };
 
@@ -346,6 +387,7 @@ export async function syncCveIndex(writer: CveIndexWriter, options: CveSyncOptio
         last_modified_through: startedAt,
         last_success_at: runAt,
         cve_count: await writer.countRecords(),
+        maker_data_version: MAKER_DATA_VERSION,
         last_run_at: runAt,
         last_error: null,
       });
@@ -353,6 +395,28 @@ export async function syncCveIndex(writer: CveIndexWriter, options: CveSyncOptio
       return summary;
     }
 
+    if (rebuilding) {
+      for (let index: number | null = 0; index !== null; ) {
+        if (summary.pages > 0) await sleep(pause);
+        const page: NvdPage = await fetchNvdPage(nvdPageUrl(index), options);
+        await writePage(page);
+        index = nextPageIndex(page);
+        log(`Rebuild: ${page.startIndex + page.cves.length}/${page.totalResults}`);
+      }
+      // Changes made while it ran are picked up by the next incremental run.
+      await writer.writeState({
+        last_modified_through: runAt,
+        last_success_at: runAt,
+        cve_count: await writer.countRecords(),
+        maker_data_version: MAKER_DATA_VERSION,
+        last_run_at: runAt,
+        last_error: null,
+      });
+      summary.completed = true;
+      return summary;
+    }
+
+    if ((state?.maker_data_version ?? 0) < MAKER_DATA_VERSION) log("The index doesn't have the makers' versions for every CVE yet: run this once with --rebuild.");
     const since = new Date(state?.last_modified_through ?? state?.backfill_started_at ?? runAt);
     for (const window of incrementalWindows(since, now)) {
       let index = 0;
@@ -375,6 +439,9 @@ export async function syncCveIndex(writer: CveIndexWriter, options: CveSyncOptio
     return summary;
   } catch (err) {
     const message = (err as Error).message;
+    // A buffering writer saves everything it holds with the state, so recording
+    // the error would publish a half-finished rebuild.
+    if (rebuilding) throw err;
     try {
       await writer.writeState({ last_run_at: runAt, last_error: message.slice(0, 500) });
     } catch {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { createCveIndex, memoryCveIndexStore, type CveMatchRow, type CveRecordRow } from "@/lib/cveIndex";
+import { createCveIndex, MAKER_DATA_VERSION, memoryCveIndexStore, type CveMatchRow, type CveRecordRow } from "@/lib/cveIndex";
 import type { OsvBatchQuery, OsvVulnDetail } from "@/lib/scanners/osv";
 import type { EolEntry } from "@/lib/scanners/endOfLife";
 import {
@@ -24,7 +24,7 @@ import { ubuntuInventory, windowsInventory } from "./testFixtures";
 
 const NOW = new Date("2026-11-20T09:00:00Z");
 
-const state = { backfill_completed_at: "2026-11-01T00:00:00Z", last_success_at: "2026-11-19T00:00:00Z", last_modified_through: "2026-11-19T00:00:00Z", cve_count: 2 };
+const state = { backfill_completed_at: "2026-11-01T00:00:00Z", last_success_at: "2026-11-19T00:00:00Z", last_modified_through: "2026-11-19T00:00:00Z", cve_count: 2, maker_data_version: MAKER_DATA_VERSION };
 function cpeRow(overrides: Partial<CveMatchRow>): CveMatchRow {
   return {
     cve_id: "CVE-2026-1000",
@@ -446,6 +446,39 @@ describe("matchInventory", () => {
     expect(m.cves[0]).toMatchObject({ source: "nvd", cvssScore: 8.8, severity: "high", publishedAt: "2026-10-01T10:00:00Z" });
     expect(m.coverage).toEqual({ softwareTotal: 3, softwareChecked: 2 });
     expect(m.osEol).toMatchObject({ cycle: "11-23h2-w", state: "unsupported", eolDate: "2025-11-11" });
+  });
+
+  describe("flaws NVD hasn't analysed", () => {
+    const sevenZip = (over: Partial<CveMatchRow>) => cpeRow({ cve_id: "CVE-2026-3000", part: null, vendor: "7-zip", product: "7-zip", criteria: "7-Zip 7-Zip", source: "cve@example.com", end_excluding: "26.07", ...over });
+    const match = (rows: CveMatchRow[], over: Record<string, unknown> = {}) =>
+      matchInventory(windowsInventory(), deps({ cveIndex: createCveIndex(memoryCveIndexStore({ state: { ...state, ...over }, matches: rows, records }), { now: NOW }) }));
+
+    it("are matched on the maker's versions, and the screen says so", async () => {
+      const m = await match([sevenZip({})]);
+      expect(m.cves).toEqual([expect.objectContaining({ id: "CVE-2026-3000", source: "maker", software: "7-Zip 23.01 (x64)", fixedVersion: "26.07" })]);
+      expect(m.coverage.softwareChecked).toBe(2);
+      const shown = evaluatePatchRule({ inventory: windowsInventory(), previousFirstSeen: {}, match: m, now: NOW });
+      expect([...shown.overdue, ...shown.dueSoon].find((i) => i.key.startsWith("CVE-2026-3000"))?.detail).toBe("Fixed in 26.07, according to the flaw's own record. NVD hasn't checked which versions are affected.");
+    });
+
+    it("count only on the platform the maker names", async () => {
+      expect((await match([sevenZip({ platforms: ["Windows"] })])).cves).toHaveLength(1);
+      expect((await match([sevenZip({ platforms: ["MacOS"] })])).cves).toHaveLength(0);
+    });
+
+    it("leave a program unchecked, by name, when their versions can't be read", async () => {
+      const m = await match([sevenZip({ end_excluding: null, uncertain: true })]);
+      expect(m).toMatchObject({ status: "checked", cves: [], coverage: { softwareTotal: 3, softwareChecked: 1 }, unsure: [{ software: "7-Zip 23.01 (x64)", version: "23.01" }] });
+      const shown = evaluatePatchRule({ inventory: windowsInventory(), previousFirstSeen: {}, match: m, now: NOW });
+      expect(shown.gaps).toContain("Some known flaws don't say clearly which versions they affect, so we can't tell whether these have them: 7-Zip 23.01 (x64).");
+      const upgraded = windowsInventory({ software: [] });
+      expect(carryMatchForward(m, upgraded)?.unsure).toEqual([]);
+    });
+
+    it("leave every program unchecked until the index has been rebuilt with them", async () => {
+      expect((await match([], { maker_data_version: undefined })).coverage.softwareChecked).toBe(0);
+      expect((await match([])).coverage.softwareChecked).toBe(2);
+    });
   });
 
   it("reports a missing or stale CVE index as partial", async () => {

@@ -198,6 +198,38 @@ describe("matchServiceCves + buildServiceCveFindings", () => {
   });
 });
 
+describe("flaws NVD hasn't analysed", () => {
+  const ssh = () => PORTS.filter((p) => p.productVersion === "7.4");
+  const maker = (over: Partial<CveMatchRow>) => row("CVE-2026-161271", "openbsd", "openssh", { part: null, criteria: "OpenBSD OpenSSH", source: "cve@mitre.org", ...over });
+
+  it("are reported on the maker's versions, and say whose they are", async () => {
+    const [finding] = buildServiceCveFindings(await run(ssh(), index([maker({ end_excluding: "10.7" })])));
+    expect(finding.cveIds).toEqual(["CVE-2026-161271"]);
+    expect(finding.detail).toContain("The flaw's own record lists OpenBSD OpenSSH in the version range < 10.7, which includes 7.4.");
+    expect(finding.detail).toContain("That range was supplied with the flaw by cve@mitre.org. NVD hasn't checked which versions are affected.");
+    expect(finding.detail).not.toContain("NVD lists");
+    expect(finding.metadata).toMatchObject({ versionsFrom: "maker", reportedBy: "cve@mitre.org", versionRange: "< 10.7" });
+  });
+
+  it("don't show an id that means nothing to a reader", async () => {
+    const [finding] = buildServiceCveFindings(await run(ssh(), index([maker({ end_excluding: "10.7", source: "3938794e-25f5-4123-a1ba-5cbd7f104512" })])));
+    expect(finding.detail).toContain("That range was supplied with the flaw by whoever reported it.");
+  });
+
+  it("leave NVD's own findings worded as NVD's", async () => {
+    const [finding] = buildServiceCveFindings(await run(ssh(), index([row("CVE-2018-15473", "openbsd", "openssh", { end_including: "7.7" })])));
+    expect(finding.detail).toContain("NVD lists CVE-2018-15473 for cpe:2.3:a:openbsd:openssh");
+    expect(finding.metadata).toMatchObject({ versionsFrom: "nvd", reportedBy: null });
+  });
+
+  it("are never read as fixed when the maker's versions can't be read", async () => {
+    const result = await run(ssh(), index([maker({ uncertain: true })]));
+    const port = ssh()[0].port;
+    expect(buildServiceCveFindings(result).filter((f) => f.cveIds)).toEqual([]);
+    expect(incompleteServiceChecks(result)).toEqual([`network-exposure.service-cve:${port}:CVE-2026-161271`]);
+  });
+});
+
 describe("incompleteServiceChecks (evidence discipline)", () => {
   it("is empty when every service was evaluated", async () => {
     const result = await run(PORTS.filter((p) => p.productVersion === "7.4" || p.product === "vsftpd"));
