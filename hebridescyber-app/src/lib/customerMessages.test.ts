@@ -62,6 +62,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/pages/api/work/test-finding.ts": ["test-finding-assigned"],
   "src/scripts/reverify-domains.ts": ["ownership"],
   "src/scripts/send-scheduled-reports.ts": ["scheduled-report"],
+  "src/lib/emailWaiting.ts": { why: "helper: its callers are listed" },
   "src/lib/engagementNotify.ts": { why: "helper: its callers are listed" },
   "src/lib/plainEmail.ts": { why: "helper: its callers are listed" },
   "src/lib/phishing/events.ts": { why: "to the customer's staff, in a phishing exercise the customer runs" },
@@ -92,7 +93,7 @@ const messages = MESSAGE_GROUPS.flatMap((g) => g.messages);
 
 describe("the list of everything we send", () => {
   it("accounts for every file that sends email, and no others", () => {
-    const found = execFileSync("git", ["grep", "-lE", "import .*\\b(sendEmail|sendPlainEmail|notifyOwner|notifyCustomer|notifyTeam)\\b.* from", "--", "src"], { encoding: "utf8" })
+    const found = execFileSync("git", ["grep", "-lE", "import .*\\b(sendEmail|sendEmailOrKeep|sendPlainEmail|notifyOwner|notifyCustomer|notifyTeam)\\b.* from", "--", "src"], { encoding: "utf8" })
       .split("\n")
       .filter((f) => f && !f.includes(".test."));
     expect(found.sort()).toEqual(Object.keys(SENDERS).sort());

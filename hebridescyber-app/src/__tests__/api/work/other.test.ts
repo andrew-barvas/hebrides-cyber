@@ -9,6 +9,10 @@ vi.mock("@/lib/otherWork", async (o) => ({ ...(await o<typeof import("@/lib/othe
 vi.mock("@/lib/findingAssignments", () => ({ loadAssignees: m.people }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: m.audit }));
 vi.mock("@/lib/email", async (o) => ({ ...(await o<typeof import("@/lib/email")>()), sendEmail: m.email }));
+const { keepMock } = vi.hoisted(() => ({ keepMock: vi.fn() }));
+vi.mock("@/lib/emailWaiting", () => ({
+  sendEmailOrKeep: (_db: unknown, to: { email: string }, mail: object) => (keepMock(to), m.email({ to: to.email, ...mail })),
+}));
 vi.mock("@/lib/notices", () => ({ recordNotice: m.notice }));
 vi.mock("@/lib/ticketLinks", () => ({ findTicketIntegration: m.integration, buildProviderClient: () => ({ provider: "jira", createIssue: m.create }) }));
 
@@ -28,6 +32,7 @@ async function call(handler: NextApiHandler, method: RequestMethod, body?: unkno
 
 beforeEach(() => {
   for (const f of Object.values(m)) f.mockReset();
+  keepMock.mockReset();
   m.auth.mockResolvedValue({ ownerId: ME, via: "session" });
   m.rate.mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
   m.people.mockResolvedValue({ ok: true, assignees: [{ id: ME, email: "me@example.test" }, { id: SAM, email: "sam@example.test" }] });
@@ -54,6 +59,7 @@ describe("PATCH /api/work/other", () => {
     expect((await call(other, "PATCH", { ...at, assignee: SAM, dueOn: "2027-02-01" })).status).toBe(200);
     expect(m.save).toHaveBeenCalledWith({}, { owner: ME, ...at, by: ME, change: { assignee: SAM, due_on: "2027-02-01" } });
     expect(m.email.mock.calls[0][0]).toMatchObject({ to: "sam@example.test", html: expect.stringContaining("left-pad &lt;1.0.0&gt;") });
+    expect(keepMock).toHaveBeenCalledExactlyOnceWith({ owner: ME, person: SAM, email: "sam@example.test" });
     expect(m.notice).toHaveBeenCalledWith({}, expect.objectContaining({ people: [SAM], kind: "assigned" }));
     expect(m.audit).toHaveBeenCalledWith({}, expect.objectContaining({ action: "work_item.updated", ownerId: ME }));
     m.find.mockResolvedValue({ ...item, work: { assignee: SAM } });

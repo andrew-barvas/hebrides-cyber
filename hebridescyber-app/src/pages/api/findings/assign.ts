@@ -17,7 +17,8 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { respondInternalError } from "@/lib/apiError";
 import { isMissingSchemaError } from "@/lib/dbErrors";
-import { escapeHtml, sendEmail } from "@/lib/email";
+import { escapeHtml } from "@/lib/email";
+import { sendEmailOrKeep } from "@/lib/emailWaiting";
 import { normaliseTriageHost } from "@/lib/findingTriage";
 import { ASSIGN_BULK_MAX, loadAssignees } from "@/lib/findingAssignments";
 import { parseBody } from "@/lib/validate";
@@ -113,11 +114,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (assignee.id !== ownerId && assignee.email) {
     const lines = unique.slice(0, 20).map((i) => `<li>${escapeHtml(i.title ?? i.checkId)} <span style="color:#64748b">(${escapeHtml(i.host)})</span></li>`);
     const more = unique.length > 20 ? `<p>…and ${unique.length - 20} more.</p>` : "";
-    await sendEmail({
-      to: assignee.email,
+    await sendEmailOrKeep(supabaseAdmin, { owner: ownerId, person: assignee.id, email: assignee.email }, {
       subject: `${unique.length} security finding${unique.length === 1 ? "" : "s"} assigned to you`,
       html: `<p>You've been asked to look at ${unique.length === 1 ? "this finding" : "these findings"} on Hebrides Cyber:</p><ul>${lines.join("")}</ul>${more}<p><a href="${SITE_URL}/dashboard/findings?account=${ownerId}&amp;assignee=me">See what's assigned to you</a></p>`,
-    }).catch(() => undefined);
+    });
   }
 
   return res.status(200).json({ count: unique.length, assignee });

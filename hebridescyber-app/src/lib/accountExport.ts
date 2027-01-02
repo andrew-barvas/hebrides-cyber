@@ -151,6 +151,8 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   webhook_deliveries: WORKING,
   siem_waiting: WORKING,
   oncall_waiting: WORKING,
+  chat_waiting: WORKING,
+  email_waiting: WORKING,
   threat_alerts: WORKING,
   threat_follows: NO_ACCOUNT,
   threat_change_alerts: WORKING,

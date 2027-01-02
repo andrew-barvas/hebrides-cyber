@@ -8,7 +8,8 @@ import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
-import { escapeHtml, sendEmail } from "@/lib/email";
+import { escapeHtml } from "@/lib/email";
+import { sendEmailOrKeep } from "@/lib/emailWaiting";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { parseBody } from "@/lib/validate";
 import { isPlanToken, loadPlanByToken, planUnavailable } from "@/lib/fixPlans";
@@ -68,8 +69,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (to) {
         const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
         const e = escapeHtml;
-        await sendEmail({
-          to,
+        await sendEmailOrKeep(supabaseAdmin, { owner: loaded.plan.owner, person: loaded.plan.owner, email: to }, {
           subject: `Marked done on ${loaded.plan.target_host}: ${item.title}`.slice(0, 150),
           html: `<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;color:#111827;">
             <h2 style="margin:0 0 8px;font-size:18px;">An item in your fix plan was marked done</h2>

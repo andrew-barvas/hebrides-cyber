@@ -106,6 +106,16 @@ describe("ChannelWebhookIntegration", () => {
     expect(sentBody()).toEqual({ provider: "teams" });
   });
 
+  it.each([
+    [{ slack: 1 }, /1 alert is waiting/],
+    [{ slack: 3 }, /3 alerts are waiting/],
+  ])("says how many alerts are waiting (%o)", async (waiting, text) => {
+    sessionState.slackWebhookUrl = "https://hooks.slack.com/services/T/B/x";
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ failures: [{ channel: "slack", last_failed_at: "2027-01-02T10:00:00Z" }], waiting }) });
+    render(<ChannelWebhookIntegration provider="slack" />);
+    expect(await screen.findByText(text)).toHaveTextContent("for up to 3 days");
+  });
+
   it("shows why a test failed", async () => {
     sessionState.slackWebhookUrl = "https://hooks.slack.com/services/T/B/x";
     fetchMock.mockResolvedValue({ ok: false, status: 502, json: async () => ({ error: "Slack didn't accept the test message." }) });

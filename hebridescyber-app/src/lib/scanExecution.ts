@@ -8,15 +8,16 @@
 // Callers are responsible for everything BEFORE this: creating the `scans`
 // row, verifying ownership, and the SSRF check (validateNoSsrf). This
 // function assumes all of that already happened.
-import { sendTracked } from "./chatAlertHealth";
+import { sendTracked, type ChatChannel } from "./chatAlertHealth";
+import { keepChatAlert } from "./chatWaiting";
 import { pickRepoForTarget, type RepoConnectionRow } from "./repoTargets";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { runAllChecks, summariseResults, scoreFromFindings, generateAiSummary, enrichFindingsWithCvss, enrichFindingsWithThreatIntel, type Finding } from "./scanners";
 import { buildScanReport, findPreviousFindings, type ScanReport, type ScanResultRow } from "./scanReport";
 import { queueNewFindings } from "./scanEvents";
 import { dispatchScanCompletedWebhooks } from "./webhooks";
-import { sendSlackAlert } from "./slack";
-import { sendTeamsAlert } from "./msTeams";
+import { sendSlackAlert, slackAlertMessage } from "./slack";
+import { sendTeamsAlert, teamsAlertMessage } from "./msTeams";
 import { planIncludes } from "./planAccess";
 import { runNuclei } from "../worker/tools/nuclei";
 import { pausedCustomChecks, runCustomChecksForOwner, type CustomChecksOutcome } from "./customChecks";
@@ -1663,14 +1664,12 @@ async function sendChangeAlertIfDue(
     dashboardUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk",
   };
 
-  if (sub.slack_webhook_url) {
-    await sendTracked(supabaseAdmin, ownerId, "slack", () => sendSlackAlert(sub.slack_webhook_url, alertPayload)).catch((err) =>
-      console.error("[scanExecution] slack change alert failed:", (err as Error).message)
-    );
-  }
-  if (sub.ms_teams_webhook_url) {
-    await sendTracked(supabaseAdmin, ownerId, "teams", () => sendTeamsAlert(sub.ms_teams_webhook_url, alertPayload)).catch((err) =>
-      console.error("[scanExecution] teams change alert failed:", (err as Error).message)
-    );
-  }
+  // Nothing else sends this one again, so what isn't accepted is always kept.
+  const post = (channel: ChatChannel, send: () => Promise<void>, message: () => object) =>
+    sendTracked(supabaseAdmin, ownerId, channel, send, { triedAgain: true }).catch(async (err) => {
+      console.error(`[scanExecution] ${channel} change alert failed:`, (err as Error).message);
+      await keepChatAlert(supabaseAdmin, ownerId, channel, message());
+    });
+  if (sub.slack_webhook_url) await post("slack", () => sendSlackAlert(sub.slack_webhook_url, alertPayload), () => slackAlertMessage(alertPayload));
+  if (sub.ms_teams_webhook_url) await post("teams", () => sendTeamsAlert(sub.ms_teams_webhook_url, alertPayload), () => teamsAlertMessage(alertPayload));
 }

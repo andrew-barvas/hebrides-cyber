@@ -3,7 +3,8 @@
 // so a dead address doesn't slow every scan, and the owner gets one email.
 // Without that a channel just goes quiet, which reads as good news.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { escapeHtml, sendEmail } from "./email";
+import { escapeHtml } from "./email";
+import { sendEmailOrKeep } from "./emailWaiting";
 import { shownUrl } from "./webhookChat";
 import { recordNotice } from "./notices";
 
@@ -39,7 +40,7 @@ async function tellOwner(db: SupabaseClient, hook: WebhookHealthRow, reason: str
     const { data, error } = await db.from("users").select("email").eq("id", hook.owner).maybeSingle();
     const email = (data as { email: string | null } | null)?.email;
     if (error || !email) throw new Error("no address");
-    const sent = await sendEmail({ to: email, ...buildWebhookOffEmail(hook, reason) });
+    const sent = await sendEmailOrKeep(db, { owner: hook.owner, person: hook.owner, email }, buildWebhookOffEmail(hook, reason));
     if (!sent.ok) throw new Error("not sent");
   } catch {
     console.error(`[webhooks] could not email the owner that webhook ${hook.id} is off`);

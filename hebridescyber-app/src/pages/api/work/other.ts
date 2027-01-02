@@ -9,7 +9,8 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { isMissingSchemaError } from "@/lib/dbErrors";
-import { escapeHtml, sendEmail } from "@/lib/email";
+import { escapeHtml } from "@/lib/email";
+import { sendEmailOrKeep } from "@/lib/emailWaiting";
 import { loadAssignees } from "@/lib/findingAssignments";
 import { TEST_WORK_STATUSES } from "@/lib/fixState";
 import { recordNotice } from "@/lib/notices";
@@ -61,11 +62,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // No link: a team member may not be able to open the page it is on.
     await recordNotice(supabaseAdmin, { owner: me, people: [body.assignee], kind: "assigned", title: `Assigned to you: ${item.title}`, path: null });
     const due = body.dueOn === undefined ? item.work?.due_on : body.dueOn;
-    await sendEmail({
-      to: email,
+    await sendEmailOrKeep(supabaseAdmin, { owner: me, person: body.assignee, email }, {
       subject: "Security work was assigned to you",
       html: `<p>You've been asked to deal with this on Hebrides Cyber:</p><ul><li>${escapeHtml(item.title)} <span style="color:#64748b">(${escapeHtml(item.host)})</span></li></ul><p>${escapeHtml(item.advice)}</p>${due ? `<p>Due ${escapeHtml(due)}.</p>` : ""}`,
-    }).catch(() => undefined);
+    });
   }
   return res.status(200).json({ ok: true });
 }

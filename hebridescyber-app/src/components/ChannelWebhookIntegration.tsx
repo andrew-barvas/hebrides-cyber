@@ -52,6 +52,7 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
   const [confirming, setConfirming] = useState(false);
   const [testing, setTesting] = useState(false);
   const [failedAt, setFailedAt] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(0);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const inputId = `${provider}-webhook-url`;
   const retired = provider === "teams" && isRetiredTeamsWebhookUrl(savedUrl);
@@ -83,6 +84,7 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
       });
       setUrl(trimmed);
       setFailedAt(null);
+      if (!trimmed) setWaiting(0);
       await refreshSubscription();
     } catch (err) {
       setResult({ ok: false, text: (err as Error).message });
@@ -99,8 +101,10 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
       if (!session) return;
       const res = await fetch("/api/account/notification-webhooks", { headers: { Authorization: `Bearer ${session.access_token}` } });
       if (!res.ok) throw new Error(`status ${res.status}`);
-      const { failures } = (await res.json()) as { failures?: Array<{ channel: Provider; last_failed_at: string }> };
-      if (!cancelled) setFailedAt(failures?.find((f) => f.channel === provider)?.last_failed_at ?? null);
+      const body = (await res.json()) as { failures?: Array<{ channel: Provider; last_failed_at: string }>; waiting?: Partial<Record<Provider, number>> };
+      if (cancelled) return;
+      setFailedAt(body.failures?.find((f) => f.channel === provider)?.last_failed_at ?? null);
+      setWaiting(body.waiting?.[provider] ?? 0);
     })().catch((err: Error) => console.error("[integrations] could not check for failed alerts:", err.message));
     return () => {
       cancelled = true;
@@ -149,6 +153,11 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
         <Alert variant="warning" className="mb-3">
           An alert on {new Date(failedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} wasn&apos;t accepted. Send a test. If it fails, create a new link and save it here.
         </Alert>
+      )}
+      {waiting > 0 && (
+        <p className="mb-3 text-sm text-cybermuted">
+          {waiting === 1 ? "1 alert is" : `${waiting} alerts are`} waiting. We keep trying for up to 3 days, and a new link gets {waiting === 1 ? "it" : "them"} too.
+        </p>
       )}
       <form onSubmit={save} className="flex flex-col gap-2 sm:flex-row sm:items-end">
         <div className="flex-1 space-y-1.5">

@@ -58,6 +58,10 @@ vi.mock("@/lib/apiAuth", () => ({
 }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: logAuditEventMock }));
 vi.mock("@/lib/email", async (orig) => ({ ...(await orig<typeof import("@/lib/email")>()), sendEmail: sendEmailMock }));
+const { keepMock } = vi.hoisted(() => ({ keepMock: vi.fn() }));
+vi.mock("@/lib/emailWaiting", () => ({
+  sendEmailOrKeep: (_db: unknown, to: { email: string }, mail: object) => (keepMock(to), sendEmailMock({ to: to.email, ...mail })),
+}));
 
 import handler from "@/pages/api/findings/assign";
 
@@ -80,6 +84,7 @@ describe("/api/findings/assign", () => {
     authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: OWNER, via: "session" });
     logAuditEventMock.mockReset();
     sendEmailMock.mockReset().mockResolvedValue({ ok: true });
+    keepMock.mockReset();
   });
 
   it("needs a caller", async () => {
@@ -112,6 +117,7 @@ describe("/api/findings/assign", () => {
       metadata: expect.objectContaining({ items: [{ owner: OWNER, host: "www.example.com", check_id: "headers.hsts" }, { owner: OWNER, host: "shop.example.com", check_id: "dns.spf" }] }),
     }));
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(keepMock).toHaveBeenCalledExactlyOnceWith({ owner: OWNER, person: MEMBER, email: "dev@example.com" });
     const email = sendEmailMock.mock.calls[0][0] as { to: string; subject: string; html: string };
     expect(email.to).toBe("dev@example.com");
     expect(email.subject).toBe("2 security findings assigned to you");

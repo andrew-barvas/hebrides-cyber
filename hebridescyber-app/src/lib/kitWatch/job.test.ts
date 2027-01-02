@@ -8,6 +8,8 @@ const { sendEmailMock, slackThreatMock, slackNoticeMock, teamsThreatMock, teamsN
   teamsNoticeMock: vi.fn(),
 }));
 vi.mock("@/lib/email", async (orig) => ({ ...(await orig<typeof import("@/lib/email")>()), sendEmail: sendEmailMock }));
+const { keepMock } = vi.hoisted(() => ({ keepMock: vi.fn() }));
+vi.mock("../chatWaiting", async (orig) => ({ ...(await orig<typeof import("../chatWaiting")>()), keepChatAlert: keepMock }));
 vi.mock("@/lib/slack", async (orig) => ({ ...(await orig<typeof import("@/lib/slack")>()), sendSlackThreatAlert: slackThreatMock, sendSlackNotice: slackNoticeMock }));
 vi.mock("@/lib/msTeams", async (orig) => ({ ...(await orig<typeof import("@/lib/msTeams")>()), sendTeamsThreatAlert: teamsThreatMock, sendTeamsNotice: teamsNoticeMock }));
 
@@ -90,6 +92,7 @@ function db(items: KitItemRow[], extra: Responder = () => undefined) {
 beforeEach(() => {
   sendEmailMock.mockReset().mockResolvedValue({ ok: true });
   slackThreatMock.mockReset().mockResolvedValue(undefined);
+  keepMock.mockReset().mockResolvedValue(undefined);
   slackNoticeMock.mockReset().mockResolvedValue(undefined);
   teamsThreatMock.mockReset().mockResolvedValue(undefined);
   teamsNoticeMock.mockReset().mockResolvedValue(undefined);
@@ -187,6 +190,12 @@ describe("runKitWatchCheck", () => {
 
     const missing = db([row()], (c) => (c.table === "emerging_threat_alerts" && c.op === "upsert" ? { error: { code: "42703", message: "column kit_item_id does not exist" } } : undefined));
     expect((await runKitWatchCheck(missing.client, deps())).migrationPending).toBe(true);
+  });
+
+  it("keeps an end-of-life notice a channel refuses, to send again, when another got it", async () => {
+    slackNoticeMock.mockRejectedValue(new Error("slack down"));
+    expect((await runKitWatchCheck(db([row()]).client, deps())).eolNotified).toBe(1);
+    expect(keepMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), OWNER, "slack", expect.objectContaining({ text: expect.stringContaining("no longer gets security updates") }));
   });
 
   it("doesn't call an address it couldn't read a missing one", async () => {

@@ -15,6 +15,8 @@ import {
 import { KEV_FEED_URL, resetThreatIntelCache } from "./scanners/threatIntel";
 
 const NOW = new Date("2026-10-01T12:00:00Z");
+const { keepMock } = vi.hoisted(() => ({ keepMock: vi.fn() }));
+vi.mock("./chatWaiting", () => ({ keepChatAlert: keepMock }));
 const SLACK = "https://hooks.slack.com/services/T00/B00/xyz";
 const noSleep = () => Promise.resolve();
 
@@ -125,6 +127,7 @@ beforeEach(() => {
   nvdRoute = () => json(NVD_APACHE);
   osvRoute = () => new Response("not found", { status: 404 });
   slackStatus = 200;
+  keepMock.mockReset().mockResolvedValue(undefined);
   fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === KEV_FEED_URL) return json(KEV_BODY);
@@ -204,6 +207,14 @@ describe("runEmergingThreatCheck", () => {
       "email to owner o1 failed: Resend responded 500",
       "Slack alert for owner o1 failed: Slack responded 500",
     ]);
+    expect(keepMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the Slack alert to send again when only the email got through", async () => {
+    slackStatus = 500;
+    await run();
+    expect(stamps).toHaveLength(1);
+    expect(keepMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), "o1", "slack", expect.objectContaining({ blocks: expect.any(Array) }));
   });
 
   it("doesn't call an address it couldn't read a missing one", async () => {

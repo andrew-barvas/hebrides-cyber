@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ email: vi.fn(), slack: vi.fn(), teams: vi.fn() }));
+const m = vi.hoisted(() => ({ email: vi.fn(), slack: vi.fn(), teams: vi.fn(), keep: vi.fn() }));
+vi.mock("./chatWaiting", async (orig) => ({ ...(await orig<typeof import("./chatWaiting")>()), keepChatAlert: m.keep }));
 vi.mock("./email", async (orig) => ({ ...(await orig<typeof import("./email")>()), sendEmail: m.email }));
 vi.mock("./slack", async (orig) => ({ ...(await orig<typeof import("./slack")>()), sendSlackNotice: m.slack }));
 vi.mock("./msTeams", async (orig) => ({ ...(await orig<typeof import("./msTeams")>()), sendTeamsNotice: m.teams }));
@@ -9,6 +10,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fakeDb, type FakeDb } from "@/__tests__/helpers/fakeDb";
 import { deliverNotice } from "./attackSurfaceMonitor";
 import { loadSiteAlertHistory } from "./siteAlertHistory";
+import { slackNoticeMessage } from "./slack";
 
 const client = (db: FakeDb) => db as unknown as SupabaseClient;
 const NOW = new Date("2026-12-25T12:00:00Z");
@@ -20,6 +22,29 @@ const row = (o: Record<string, unknown>) => ({ owner: "me", action: "site_alert.
 beforeEach(() => {
   m.email.mockReset().mockResolvedValue({ ok: true });
   m.slack.mockReset().mockResolvedValue(undefined);
+  m.keep.mockReset().mockResolvedValue(undefined);
+});
+
+describe("a channel that doesn't take it", () => {
+  const db = () => client(fakeDb({ audit_logs: [], subscriptions: [{ owner: "me" }] }));
+  beforeEach(() => {
+    m.slack.mockRejectedValue(new Error("Slack responded 503"));
+  });
+
+  it("keeps the alert to send again once another channel has it", async () => {
+    await deliverNotice(db(), owner, "a@shop.test", notice);
+    expect(m.keep).toHaveBeenCalledExactlyOnceWith(expect.anything(), "me", "slack", slackNoticeMessage(notice.title, notice.lines, notice.dashboardUrl));
+  });
+
+  it("doesn't keep one nobody got, as the next run sends it again", async () => {
+    await deliverNotice(db(), owner, null, notice);
+    expect(m.keep).not.toHaveBeenCalled();
+  });
+
+  it("keeps one nobody got when there is no next run", async () => {
+    await deliverNotice(db(), owner, null, { ...notice, retried: false });
+    expect(m.keep).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("recording what was sent", () => {

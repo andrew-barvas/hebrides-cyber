@@ -6,7 +6,8 @@
 // Same never-throw contract as sendCriticalAlertEmail / sendSlackAlert —
 // a failure here must never break the scan pipeline.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { sendEmail, escapeHtml } from "./email";
+import { escapeHtml } from "./email";
+import { sendEmailOrKeep } from "./emailWaiting";
 import type { ScanReport } from "./scanReport";
 import { shouldNotify, type NotificationPrefs } from "./notificationRules";
 import { forPublicLog } from "./publicLog";
@@ -54,7 +55,8 @@ export async function sendScanCompletionEmail(
       dashboardLink,
     });
 
-    const result = await sendEmail({ to: toEmail, subject, html });
+    // Only the site's latest waits: an older scan's score is no use by then.
+    const result = await sendEmailOrKeep(supabaseAdmin, { owner: ownerId, person: ownerId, email: toEmail }, { subject, html }, `scan:${host}`);
     if (!result.ok) {
       console.error(`[scanCompletionEmail] failed for scan ${report.scan_id}:`, forPublicLog(result.error));
     }
