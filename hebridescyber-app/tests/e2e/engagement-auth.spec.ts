@@ -115,6 +115,17 @@ async function open(page: Page, initial: string, published = false) {
       return { json: { report } };
     },
     "GET /api/exploitability/chains": { json: { engagementId: ID, latest: null } },
+    [`GET /api/engagements/${ID}/system-map`]: {
+      json: {
+        map: {
+          groups: [{ addresses: ["192.0.2.10"], certificate: true, unsure: false, systems: [{ host: "a-very-long-name-for-the-old-payments-site.shop.example.com", place: "left_out" }, { host: "shop.example.com", place: "in" }] }],
+          alone: [],
+          behind: [],
+          unknown: [],
+          truncated: false,
+        },
+      },
+    },
     "POST /api/exploitability/chains": { status: 201, json: { id: "c1", chainSet: CHAIN_SET, refused: [] } },
     [`GET /api/engagements/${ID}/handling`]: () => ({ json: { secrets, canAdd: true, hosts: ["shop.example.com"], evidence: { days: 365, deleteOn: null, deletedAt: null }, approval: null } }),
     [`POST /api/engagements/${ID}/handling`]: () => {
@@ -364,6 +375,8 @@ for (const width of [1280, 375]) {
   test(`the attack path map is worked out on request and fits a ${width}px screen`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const api = await open(page, "in_window");
+    await expect(page.getByRole("list", { name: "Probably the same server, and the same certificate" }).getByRole("listitem")).toHaveCount(2);
+    if (process.env.SHOT_DIR) await page.getByRole("heading", { name: "How your systems connect" }).locator("xpath=ancestor::section").screenshot({ path: `${process.env.SHOT_DIR}/map-${width}.png` });
     await page.getByRole("button", { name: "Map the attack paths" }).click();
     await expect(page.getByRole("list", { name: "Path 1: account takeover" }).getByRole("listitem")).toHaveCount(4);
     await expect(page.getByText("Fixing this closes the only open path to account takeover.")).toBeVisible();

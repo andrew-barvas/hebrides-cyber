@@ -35,6 +35,7 @@ import { TakeSystemOut } from "@/components/engagements/TakeSystemOut";
 import EngagementFollowUpSection from "./EngagementFollowUpSection";
 import EngagementHandlingSection from "./EngagementHandlingSection";
 import EngagementReportSection from "./EngagementReportSection";
+import { SystemMap } from "@/components/engagements/SystemMap";
 import ChainMapSection from "./ChainMapSection";
 
 export default function EngagementStatusPage() {
@@ -401,6 +402,7 @@ export default function EngagementStatusPage() {
             }}
           />
         )}
+        {accessToken && <SystemMap key={engagement.state + scope.map((s) => `${s.host}${s.included}`).join()} engagementId={engagement.id} accessToken={accessToken} />}
       </section>
 
       {accessToken && <ChainMapSection engagementId={engagement.id} accessToken={accessToken} state={engagement.state} />}
