@@ -14,7 +14,9 @@
 //
 // ATT&CK IDs and names change between releases. Re-check this table against
 // the current Enterprise version each quarter (DEFENSIVE-ASSESSMENT-PLAN.md).
-// Checked against ATT&CK v17. Use of ATT&CK is under MITRE's terms of use,
+// Checked against ATT&CK v20.1 on 2026-12-12: every id current, none revoked
+// or deprecated (sub-technique names keep ATT&CK's "Parent: Sub" display
+// form). Use of ATT&CK is under MITRE's terms of use,
 // which require the attribution the report prints (ATTACK_ATTRIBUTION).
 
 export type AttackRef = {

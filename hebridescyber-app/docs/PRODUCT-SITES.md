@@ -7,8 +7,8 @@ carries a "Not yet available" banner until OT-13 (insurance and engagement
 contract) is signed off. The subdomains answer only once the owner has done the
 DNS and Azure steps below.
 
-Product design lives elsewhere: [`DEFENSIVE-ASSESSMENT-PLAN.md`](DEFENSIVE-ASSESSMENT-PLAN.md)
-(Lookout, P-06) and [`EXPLOIT-PRODUCT-PLAN.md`](EXPLOIT-PRODUCT-PLAN.md)
+Product design lives elsewhere: [`DEFENSIVE-ASSESSMENT-PLAN.md`](PRIVATE-DOCS.md)
+(Lookout, P-06) and [`EXPLOIT-PRODUCT-PLAN.md`](PRIVATE-DOCS.md)
 (Exploit, P-07). Lookout's copy source is `marketing/17-lookout-managed-exposure-review.md`.
 
 ## How the subdomains work
