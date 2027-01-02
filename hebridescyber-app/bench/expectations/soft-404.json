@@ -11,7 +11,8 @@
     "headers.*",
     "webapp.*",
     "business-logic.*",
-    "graphql.*"
+    "graphql.*",
+    "ai-tools.*"
   ],
   "optional": [
     "fingerprint.tech-detected"

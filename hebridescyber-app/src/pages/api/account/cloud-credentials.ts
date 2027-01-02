@@ -43,7 +43,14 @@ const gcpSchema = z.object({
   }),
 });
 
-const postBodySchema = z.discriminatedUnion("provider", [awsSchema, azureSchema, gcpSchema]);
+const cloudflareSchema = z.object({
+  provider: z.literal("cloudflare"),
+  label: z.string().min(1).max(100),
+  // Sent as a header, so it must be one plain word.
+  credentials: z.object({ apiToken: z.string().trim().regex(/^[\w-]{20,200}$/, "That doesn't look like a Cloudflare API token.") }),
+});
+
+const postBodySchema = z.discriminatedUnion("provider", [awsSchema, azureSchema, gcpSchema, cloudflareSchema]);
 
 const deleteBodySchema = z.object({
   id: z.string().uuid(),

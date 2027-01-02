@@ -17,6 +17,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "./audit";
 import { isMissingSchemaError } from "./dbErrors";
+import { leftOutOf } from "./checkGaps";
+import { matchesLeftOut } from "./leftOutPaths";
 import { readAllRows } from "./pagedRead";
 import type { Finding } from "./scanners";
 import { findingCheckIds } from "./findingConsolidation";
@@ -59,6 +61,10 @@ export type ScanCoverage = {
   /** Paths the crawl asked for and couldn't read: a `crawl.*` or `malware.*`
    *  finding about one of them stays open. */
   unreadPaths?: Set<string>;
+  /** Pages the customer told us never to visit (leftOut.ts): a finding about one stays as it was. */
+  leftOutPaths?: string[];
+  /** When that list last grew. */
+  leftOutSince?: string | null;
   /** Templates of the customer's own that ran, in custom checks that finished
    *  (customChecks.ts). Only these can vouch for a custom-nuclei:* finding: a
    *  deleted, disabled or refused template looked at nothing. Absent means none. */
@@ -112,6 +118,7 @@ export function scanCoverage(
   const failedBaseChecks = new Set<string>();
   const incompleteBaseChecks = new Set<string>();
   const unreadPaths = new Set<string>();
+  const leftOut = leftOutOf(base);
   for (const [key, value] of Object.entries(base ?? {})) {
     if (key === "extended" || !value || typeof value !== "object") continue;
     const status = (value as { status?: unknown }).status;
@@ -121,7 +128,7 @@ export function scanCoverage(
     const unread = key === "crawl" ? (value as { unreadPaths?: unknown }).unreadPaths : null;
     if (Array.isArray(unread)) for (const path of unread) if (typeof path === "string") unreadPaths.add(path);
   }
-  return { extendedRan: completedTools.size > 0, completedTools, heldBackTools, failedBaseChecks, incompleteChecks, incompleteBaseChecks, customTemplatesRun, ...(unreadPaths.size ? { unreadPaths } : {}) };
+  return { extendedRan: completedTools.size > 0, completedTools, heldBackTools, failedBaseChecks, incompleteChecks, incompleteBaseChecks, customTemplatesRun, ...(unreadPaths.size ? { unreadPaths } : {}), ...(leftOut?.paths.length ? { leftOutPaths: leftOut.paths, leftOutSince: leftOut.since ?? null } : {}) };
 }
 
 /** Whether `checkId` is, or extends with ":…", one of the ids a check reported it could not evaluate. */
@@ -168,18 +175,35 @@ function seenPassively(finding: { metadata?: Record<string, unknown>; lastSeenAt
   return finding.metadata?.foundWithoutActiveTesting === true || (finding.lastSeenAt ? Date.parse(finding.lastSeenAt) >= Date.parse(ACTIVE_TESTING_OFF_SINCE) : false);
 }
 
+/** The checks that read many pages. A finding of theirs can be about any page, and its id often doesn't say which. */
+const READS_MANY_PAGES = new Set(["zap", "katana", "crawl", "malware", "auth-check", "business-logic", "badsecrets", "jwt-analysis", "script-inventory", "webapp", "playwright"]);
+
+/**
+ * Might this finding be about a page the customer has told us never to visit?
+ * When its id doesn't name the page, only a sighting since the list last grew
+ * shows that it is also somewhere we still look.
+ */
+function mayBeOnLeftOutPage(checkId: string, paths: string[], since: string | null | undefined, lastSeenAt: string | null | undefined): boolean {
+  const page = checkId.indexOf(":/");
+  if (page >= 0) return matchesLeftOut(paths, checkId.slice(page + 1));
+  if (!READS_MANY_PAGES.has(checkId.split(/[.:]/)[0])) return false;
+  return !since || !lastSeenAt || Date.parse(lastSeenAt) < Date.parse(since);
+}
+
 /**
  * Could a scan with this coverage have detected `checkId`, a finding from
  * `source`? A tool held to its passive mode (activeTesting.ts) only counts for a
- * finding a passive run is known to see (`passive`).
+ * finding a passive run is known to see (`passive`). `lastSeenAt` is when a scan
+ * last saw it, for a site with a list of pages never to visit.
  */
-export function isCovered(source: string, coverage: ScanCoverage, checkId?: string, passive = false): boolean {
+export function isCovered(source: string, coverage: ScanCoverage, checkId?: string, passive = false, lastSeenAt?: string | null): boolean {
   // Whatever the source says: rows from before this was tracked say "extended".
   const customTemplate = customTemplateOf(checkId);
   if (customTemplate !== null) return coverage.customTemplatesRun?.has(customTemplate) ?? false;
   if (isIncomplete(checkId, coverage.incompleteChecks)) return false;
+  if (checkId && coverage.leftOutPaths && mayBeOnLeftOutPage(checkId, coverage.leftOutPaths, coverage.leftOutSince, lastSeenAt)) return false;
   // A check that moved out of the base suite: rows from before still say "base".
-  if (source === "base" && isExtendedToolFinding(checkId)) return isCovered(findingSource(checkId!, true, [...EXTENDED_TOOL_NAMES]), coverage, checkId, passive);
+  if (source === "base" && isExtendedToolFinding(checkId)) return isCovered(findingSource(checkId!, true, [...EXTENDED_TOOL_NAMES]), coverage, checkId, passive, lastSeenAt);
   // An error page we could read is where an error disclosure would be, so its silence counts (crawler.ts names the ones it couldn't).
   if (source === "base" && checkId && coverage.unreadPaths?.size && baseCheckKey(checkId) === "crawl" && !checkId.startsWith("crawl.error-disclosure:") && coverage.unreadPaths.has(checkId.slice(checkId.indexOf(":") + 1))) return false;
   if (source === "base") return !checkId || (!coverage.failedBaseChecks.has(baseCheckKey(checkId)) && !isIncomplete(checkId, coverage.incompleteBaseChecks));
@@ -199,7 +223,7 @@ export function canDetectFromResults(results: Record<string, unknown> | null | u
   const extended = (results?.extended ?? null) as Record<string, unknown> | null;
   const coverage = scanCoverage(extended, results);
   const toolKeys = Object.keys(extended ?? {});
-  return (finding) => !finding.checkId || isCovered(findingSource(finding.checkId, isExtendedToolFinding(finding.checkId), toolKeys), coverage, finding.checkId, seenPassively(finding));
+  return (finding) => !finding.checkId || isCovered(findingSource(finding.checkId, isExtendedToolFinding(finding.checkId), toolKeys), coverage, finding.checkId, seenPassively(finding), finding.lastSeenAt);
 }
 
 export type LifecycleDbRow = {
@@ -339,7 +363,7 @@ export function planLifecycleSync(input: {
       out.push({ ...prior, resolved_at: scanAt });
       continue;
     }
-    if (isCovered(prior.source, coverage, prior.check_id, seenPassively({ lastSeenAt: prior.last_seen_at }))) out.push({ ...prior, resolved_at: scanAt });
+    if (isCovered(prior.source, coverage, prior.check_id, seenPassively({ lastSeenAt: prior.last_seen_at }), prior.last_seen_at)) out.push({ ...prior, resolved_at: scanAt });
   }
 
   return out;

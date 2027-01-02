@@ -6,6 +6,7 @@
 //   - a finding one deep tool can answer alone (recheckTools): only that tool,
 //     run by findingRecheck.ts;
 //   - any other deep finding: the site's own full scan.
+import type { LeftOutResult } from "./checkGaps";
 import { canDetectFromResults, extendedToolOf } from "./findingLifecycle";
 import { findingCheckIds } from "./findingConsolidation";
 import { customTemplateOf } from "./extendedToolCheckIds";
@@ -122,9 +123,10 @@ export function toolsForRecheck(checkIds: readonly string[], profile: ScanProfil
 /**
  * What a recheck's own results say. Fixed only when every tool that reported it
  * finished and none saw it. `lastSeenAt`: when a scan last saw it, which decides
- * whether a passive run could have (ACTIVE_TESTING_OFF_SINCE).
+ * whether a passive run could have (ACTIVE_TESTING_OFF_SINCE), and one that keeps
+ * away from some pages (leftOut.ts).
  */
-export function recheckOutcome(checkIds: readonly string[], results: { findings?: Finding[]; extended: Record<string, unknown> }, lastSeenAt?: string | null): RetestOutcome {
+export function recheckOutcome(checkIds: readonly string[], results: { findings?: Finding[]; extended: Record<string, unknown>; leftOut?: LeftOutResult }, lastSeenAt?: string | null): RetestOutcome {
   const seen = new Set((results.findings ?? []).flatMap(findingCheckIds));
   if (checkIds.some((id) => seen.has(id))) return "still_present";
   const canDetect = canDetectFromResults(results);

@@ -132,6 +132,19 @@ const categories: CheckCategory[] = [
     ],
   },
   {
+    id: "ai-tools",
+    icon: "🤖",
+    name: "AI Tools Open to the Internet",
+    badge: "Runs on every scan",
+    desc: "Finds self-hosted AI tools that anyone can reach, on your site's own address and on the ports they use by default. We read only what each tool tells every visitor before sign-in: no sign-in attempts, and nothing stored in them is read.",
+    checks: [
+      "Ollama, Open WebUI and Flowise that can be used without signing in",
+      "n8n and Open WebUI still waiting for someone to claim the first account",
+      "Langflow versions with a flaw that is being used in attacks",
+      "Open WebUI that lets anyone make an account",
+    ],
+  },
+  {
     id: "playwright",
     icon: "🖥️",
     name: "Headless Browser & Page Health",

@@ -33,6 +33,7 @@ import { checkCrawl, type CrawlResult } from "./crawler";
 import { checkBackendExposure, type BackendExposureResult } from "./backendExposure";
 import { checkJsSecrets, buildJsSecretsFindings, type JsSecretsResult } from "./jsSecrets";
 import { checkGraphql, buildGraphqlFindings, type GraphqlResult } from "./graphql";
+import { checkAiTools, buildAiToolFindings, type AiToolsResult } from "./aiTools";
 import { buildCrawlFindings, buildMalwareFindings } from "./crawlFindings";
 import { checkScriptInventory, foundByPhrase, integrityPhrase, type ScriptInventoryResult } from "./scriptInventory";
 import { runCookieConsent, type CookieConsentResult } from "./cookieConsent";
@@ -87,6 +88,7 @@ export type ScanResults = {
   backendExposure?: BackendExposureResult;
   jsSecrets?: JsSecretsResult;
   graphql?: GraphqlResult;
+  aiTools?: AiToolsResult;
 };
 
 /** Another tool's report of the same underlying issue, folded into the canonical finding
@@ -276,6 +278,7 @@ export async function runAllChecks(
     checkBackendExposure(targetUrl),
     checkGraphql(targetUrl),
     checkJsSecrets(targetUrl),
+    checkAiTools(targetUrl),
   ]);
 
   function unwrap<T extends { status: string }>(r: PromiseSettledResult<T>, fallback: T): T {
@@ -298,6 +301,7 @@ export async function runAllChecks(
   const backendExposure = unwrap(settled1[13], { status: "error", note: "check crashed" } as BackendExposureResult);
   const graphql = unwrap(settled1[14], { status: "error", note: "check crashed" } as GraphqlResult);
   const jsSecrets = unwrap(settled1[15], { status: "error", note: "check crashed" } as JsSecretsResult);
+  const aiTools = unwrap(settled1[16], { status: "error", note: "check crashed" } as AiToolsResult);
 
   // The site was down or sent an error page, so its software is unknown rather
   // than absent, and last scan's findings about it must stay open.
@@ -448,6 +452,7 @@ export async function runAllChecks(
     backendExposure,
     jsSecrets,
     graphql,
+    aiTools,
   };
 }
 
@@ -1365,6 +1370,7 @@ export function summariseResults(results: ScanResults): { summary: string; findi
   findings.push(...buildJsSecretsFindings(results.jsSecrets));
 
   findings.push(...buildGraphqlFindings(results.graphql));
+  findings.push(...buildAiToolFindings(results.aiTools));
 
   // --- Supabase / Firebase backend exposure -------------------------------------
   // Only reported with evidence: a service_role key in client code, a table

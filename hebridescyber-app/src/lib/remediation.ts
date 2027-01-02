@@ -70,6 +70,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   crawl: "Crawl",
   "script-inventory": "Third-party scripts",
   graphql: "GraphQL",
+  "ai-tools": "AI tools",
   nuclei: "Known-vulnerability templates",
 };
 
