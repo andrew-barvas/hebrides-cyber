@@ -174,6 +174,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   engagement_fix_dates: ON_REQUEST,
   engagement_letters: ON_REQUEST,
   engagement_messages: ON_REQUEST,
+  engagement_quotes: ON_REQUEST,
   engagement_readiness: ON_REQUEST,
   engagement_report_items: ON_REQUEST,
   engagement_report_versions: ON_REQUEST,

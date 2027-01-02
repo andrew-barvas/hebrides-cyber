@@ -86,7 +86,7 @@ const NOT_OURS: Record<string, string> = {
 const TAKES_AN_ID = /\.uuid\(|\b(?!check|catalogue|course_)\w*(?:\bid|_id|Id|Ids|account)\b\??: z\.|req\.query\.(?!check)\w*(?:\bid|_id|Id|account|client)\b|query\(req, "(?:id|account)"\)|threatAccount(?:Access)?\(|resolveFindingAccount\(|awarenessCaller\(|\bMAX_SUBJECT\b/;
 
 type Ids = Record<string, string>;
-type Case = { route: string; method: string; query: (i: Ids) => Record<string, string>; body?: (i: Ids) => unknown; /** No single record to refuse: the answer only has to leave Ann's data out. */ listing?: true; /** Answers the same whether or not there was anything to change, so only the database can tell. */ silent?: true; /** Other answers that also refuse. */ refusals?: number[]; /** What the owner's call stops at, past the ownership check. */ owner?: number; /** For our own staff: refused to every customer, the owner included. */ staff?: true };
+type Case = { route: string; method: string; query: (i: Ids) => Record<string, string>; body?: (i: Ids) => unknown; /** No single record to refuse: the answer only has to leave Ann's data out. */ listing?: true; /** Answers the same whether or not there was anything to change, so only the database can tell. */ silent?: true; /** Other answers that also refuse. */ refusals?: number[]; /** What the owner's call stops at, past the ownership check. */ owner?: number; /** For our own staff: refused to every customer, the owner included. */ staff?: true; /** SQL that puts back what an earlier call of the owner's used up. */ reset?: string };
 const by = (key: string) => (i: Ids) => ({ id: i[key] });
 const c = (route: string, method: string, key: string, body?: (i: Ids) => unknown): Case => ({ route, method, query: by(key), body });
 const send = (route: string, method: string, body: (i: Ids) => unknown, more: Partial<Case> = {}): Case => ({ route, method, query: () => ({}), body, ...more });
@@ -96,6 +96,8 @@ const account = (route: string, more: Record<string, string> = {}): Case => ask(
 const FINDING = { checkId: "tls.expired" };
 const TEMPLATE = { name: "New", subject: "Hello", senderName: "IT", senderLocalPart: "it", bodyHtml: "<p>{{link}}</p>", lessonClues: ["One"] };
 const DAY = 86_400_000;
+/** Answering a quote closes it, and accepting one closes the request too. */
+const QUOTE_AGAIN = "with q as (update engagement_quotes set status = 'sent', answered_at = null, answered_by = null, accepted_name = null) update engagement_requests set status = 'open', answered_at = null, engagement_id = null";
 /** The part of every list here with a flaw nobody has set aside, as /api/work/other names it. */
 const partOf = (list: string) => JSON.stringify([list, "npm", "right-pad", "1.0.0"]);
 const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
@@ -294,7 +296,10 @@ const ID_ELSEWHERE: Case[] = [
   { route: "asset-register/bulk", method: "POST", query: () => ({ account: ANN }), body: (i) => ({ ids: [i.asset], edit: { environment: "test" } }) },
   { route: "asset-register/import", method: "POST", query: () => ({ account: ANN }), body: () => ({ rows: [{ line: 2, name: HOST, kind: "", your_name: "Renamed", owner: "", criticality: "", environment: "", notes: "", model: "", version: "", quantity: "" }] }) },
   send("asset-register/site", "PUT", (i) => ({ monitoredTargetId: i.target, criticality: "high", environment: null })),
-  send("engagement-requests", "POST", (i) => ({ action: "cancel", requestId: i.request }), { refusals: [409] }),
+  { route: "engagement-requests", method: "GET", query: (i) => ({ pdf: i.quote }) },
+  send("engagement-requests", "POST", (i) => ({ action: "accept_quote", quoteId: i.quote, name: "Ann" }), { refusals: [409] }),
+  send("engagement-requests", "POST", (i) => ({ action: "decline_quote", quoteId: i.quote }), { refusals: [409], reset: QUOTE_AGAIN }),
+  send("engagement-requests", "POST", (i) => ({ action: "cancel", requestId: i.request }), { refusals: [409], reset: QUOTE_AGAIN }),
   send("estate/review", "POST", (i) => ({ ids: [i.discovered], decision: "accepted" })),
   send("exploitability/chains/index", "POST", (i) => ({ engagementId: i.engagement })),
   send("findings/status", "PUT", () => ({ targetHost: HOST, ...FINDING, status: "in_progress", account: ANN })),
@@ -556,6 +561,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     await seed("team_members", { team_id: ids.team, user_id: CARL, role: "developer" });
     ids.invite = await seed("team_invites", { team_id: ids.team, email: `invited@${HOST}`, token_hash: "d".repeat(64) });
     ids.request = await seed("engagement_requests", { owner, organisation: HOST, systems: [HOST], goal: "A test", status: "open" });
+    ids.quote = await seed("engagement_quotes", { request_id: ids.request, owner, reference: "HC-QUOTE", scan_profile: "safe", systems: [HOST], includes: "A report", days: 1, price_pence: 100, vat: "none", valid_until: at(10).slice(0, 10), sent_by: ANN });
 
     ids.booked = await seed("engagements", { owner, reference: "HC-1", created_by: ANN, state: "booked" });
     ids.engagement = await seed("engagements", { owner, reference: `HC-${HOST}`, created_by: ANN, state: "reported" });
@@ -720,6 +726,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
   // Proves the refusals above came from the ownership check.
   describe("the owner gets past the check", () => {
     it.each(ALL.filter((k) => !k.staff).map((k) => [name(k), k] as const))("%s", async (_n, k) => {
+      if (k.reset) await db.pool.query(k.reset);
       const before = k.silent && (await snapshot());
       const { status, text } = await call(k, ANN);
       if (!k.listing && !k.silent) expect(`${status} ${text}`).not.toBe(bobs.get(k));
