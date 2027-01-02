@@ -96,6 +96,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   threat_searches: { omit: ["seen"] },
   software_lists: {},
   software_flaw_statements: {},
+  other_work: {},
 
   // Compliance paperwork
   ce_self_assessment: {},
@@ -147,6 +148,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   lookalike_domain_sweeps: WORKING,
   kev_alerts: WORKING,
   webhook_deliveries: WORKING,
+  siem_waiting: WORKING,
   threat_alerts: WORKING,
   threat_follows: NO_ACCOUNT,
   threat_change_alerts: WORKING,
@@ -165,6 +167,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   engagement_coverage: ON_REQUEST,
   engagement_finding_work: ON_REQUEST,
   engagement_finding_returns: WORKING,
+  engagement_reminders: WORKING,
   engagement_findings: ON_REQUEST,
   engagement_fix_dates: ON_REQUEST,
   engagement_letters: ON_REQUEST,

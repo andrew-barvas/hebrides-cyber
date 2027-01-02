@@ -1,13 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const { getSessionMock, getMfaMock, replaceMock, subscriptionRow, subscriptionError, endOldMock, authListener } = vi.hoisted(() => ({
+const { getSessionMock, getMfaMock, replaceMock, subscriptionRow, subscriptionError, endOldMock, endIdleMock, authListener } = vi.hoisted(() => ({
   getSessionMock: vi.fn(),
   getMfaMock: vi.fn(),
   replaceMock: vi.fn(),
   subscriptionRow: { current: null as Record<string, unknown> | null },
   subscriptionError: { current: [] as boolean[] },
   endOldMock: vi.fn(async () => false),
+  endIdleMock: vi.fn(async () => false),
   authListener: { current: null as ((event: string, session: unknown) => void) | null },
 }));
 
@@ -20,6 +21,8 @@ vi.mock("@/lib/auth", () => ({
   getSession: getSessionMock,
   getMfaAssuranceLevel: getMfaMock,
   endOldSignIn: endOldMock,
+  endIdleSignIn: endIdleMock,
+  signOutHere: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/lib/supabaseClient", () => ({
@@ -57,6 +60,7 @@ const session = { user: { id: "user-1", email: "owner@example.com" }, access_tok
 beforeEach(() => {
   getSessionMock.mockReset().mockResolvedValue(session);
   endOldMock.mockReset().mockResolvedValue(false);
+  endIdleMock.mockReset().mockResolvedValue(false);
   getMfaMock.mockReset().mockResolvedValue({ currentLevel: "aal1", nextLevel: "aal1" });
   replaceMock.mockReset();
   subscriptionError.current = [];
@@ -192,6 +196,18 @@ describe("AppShell", () => {
     expect(() => render(<SessionProbe />)).toThrow("useAppSession() must be called inside <AppShell>");
     spy.mockRestore();
   });
+});
+
+it("opens signed out when the browser was left longer than they chose, without loading the account", async () => {
+  endIdleMock.mockResolvedValue(true);
+  render(
+    <AppShell>
+      <SessionProbe />
+    </AppShell>
+  );
+  expect(await screen.findByText(/Nobody had used this browser for the time you chose/)).toBeInTheDocument();
+  expect(screen.queryByTestId("probe")).toBeNull();
+  expect(getSessionMock).not.toHaveBeenCalled();
 });
 
 it("ends a sign-in that is 30 days old, and says why instead of showing the dashboard", async () => {

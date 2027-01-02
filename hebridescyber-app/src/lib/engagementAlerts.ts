@@ -8,15 +8,18 @@
 import { sendTracked, type ChatChannel } from "./chatAlertHealth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { channelsFor, type OwnerContext } from "./emergingThreatAlerts";
-import { engagementUrl, notifyCustomer } from "./engagementNotify";
+import { engagementUrl, notifyCustomer, notifyOwner } from "./engagementNotify";
 import { PAUSE_EFFECT } from "./engagementPauseRules";
 import { STOP_EFFECT } from "./engagementStatus";
 import type { Loaded } from "./engagementProgress";
 import { sendTeamsNotice } from "./msTeams";
+import { recordNotice } from "./notices";
 import { sendSlackNotice } from "./slack";
 
 export type EngagementEvent = "testing_started" | "stopped" | "critical_finding" | "report_published" | "paused" | "restarted";
-export type AlertRecord = { event: EngagementEvent; sent_to: string[]; created_at: string };
+/** Sent by the daily job (engagementReminders.ts), which words the detail. */
+export type ReminderEvent = "authorise_systems" | "starting_soon" | "testing_ending" | "retest_planned" | "retest_ending" | "retest_available";
+export type AlertRecord = { event: EngagementEvent | ReminderEvent; sent_to: string[]; created_at: string };
 
 export const EVENT_TEXT: Record<EngagementEvent, { what: string; detail: string }> = {
   testing_started: { what: "testing has started", detail: "The testing window is open, so testing may now be running. You can follow it, or stop it at any time, on your engagement page." },
@@ -25,6 +28,15 @@ export const EVENT_TEXT: Record<EngagementEvent, { what: string; detail: string 
   restarted: { what: "testing has restarted", detail: "The pause has been lifted, so testing may run again during the agreed times. You can pause it, or stop it for good, at any time on your engagement page." },
   critical_finding: { what: "a critical finding needs you now", detail: "We've confirmed a critical finding, and we're telling you now rather than waiting for the report. What it is, and what to do about it, is on your engagement page." },
   report_published: { what: "your report is ready", detail: "Your security testing report is ready to read and download on your engagement page." },
+};
+
+export const REMINDER_WHAT: Record<ReminderEvent, string> = {
+  authorise_systems: "we need your permission to test",
+  starting_soon: "testing starts soon",
+  testing_ending: "the testing window closes soon",
+  retest_planned: "your retest is coming up",
+  retest_ending: "permission for your retest ends soon",
+  retest_available: "you can ask for a retest",
 };
 
 type Target = { id: string; owner: string; reference: string };
@@ -84,6 +96,39 @@ export async function alertCustomer(admin: SupabaseClient, engagement: Target, e
     }
   } catch (e) {
     console.error(`[engagement-alerts] ${event} alert failed:`, (e as Error).message);
+  }
+}
+
+/**
+ * Sends one reminder, once per `subject`. Unlike an alert, nothing is sent that
+ * couldn't be recorded, or it would go out every day; and one that reached nobody
+ * is taken back, so the next run tries again. Never throws.
+ */
+export async function remindCustomer(admin: SupabaseClient, engagement: Target, event: ReminderEvent, subject: string, detail: string): Promise<"sent" | "already" | "failed"> {
+  try {
+    const claimed = await admin.from("engagement_alerts").insert({ engagement_id: engagement.id, owner: engagement.owner, event, subject, sent_to: [] }).select("id").single();
+    if (claimed.error?.code === "23505") return "already";
+    if (claimed.error) throw new Error(`could not record the reminder: ${claimed.error.message}`);
+    const title = `Engagement ${engagement.reference}: ${REMINDER_WHAT[event]}`;
+    const path = `/dashboard/engagements/${engagement.id}` as const;
+    const [email, chat] = await Promise.all([
+      notifyOwner(admin, engagement.owner, title, detail, path).catch(() => false),
+      sendToChat(admin, engagement, title, detail).catch((e: Error) => {
+        console.error("[engagement-alerts] chat reminder could not be sent:", e.message);
+        return [] as string[];
+      }),
+    ]);
+    const sentTo = [...(email ? ["email"] : []), ...chat];
+    const record = admin.from("engagement_alerts");
+    const id = (claimed.data as { id: string }).id;
+    const { error } = await (sentTo.length > 0 ? record.update({ sent_to: sentTo }).eq("id", id) : record.delete().eq("id", id));
+    if (error) console.error("[engagement-alerts] could not record where the reminder went:", error.message);
+    if (sentTo.length === 0) return "failed";
+    await recordNotice(admin, { owner: engagement.owner, kind: "engagement", title, path });
+    return "sent";
+  } catch (e) {
+    console.error(`[engagement-alerts] ${event} reminder failed:`, (e as Error).message);
+    return "failed";
   }
 }
 

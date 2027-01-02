@@ -66,6 +66,20 @@ describe("/api/threats/software", () => {
     expect(lists[0].id).not.toBe(THEIRS);
   });
 
+  it("finds a part across the caller's own lists", async () => {
+    await call(listHandler, "POST", { body });
+    holder.db!.rows("software_lists").find((l) => l.id === THEIRS)!.components = [{ e: "npm", n: "abc", v: "1" }];
+    const find = async (text: string) => {
+      const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: "GET", query: { find: text } });
+      await listHandler(req, res);
+      return { status: res._getStatusCode(), body: res._getJSONData() as { found: { lists: unknown[] } } };
+    };
+    expect(await find("a")).toMatchObject({ status: 400 });
+    expect(await find("ab")).toEqual({ status: 200, body: { found: { lists: [], total: 0, incomplete: 1 } } });
+    mine()[0].components = [{ e: "npm", n: "abc", v: "2" }];
+    expect((await find("abc")).body.found.lists).toEqual([{ id: mine()[0].id, name: "Till", parts: [{ e: "npm", n: "abc", v: "2", flawed: false }] }]);
+  });
+
   it("replaces the list of the same name, without keeping the old result", async () => {
     await call(listHandler, "POST", { body });
     vi.spyOn(console, "warn").mockImplementation(() => undefined);

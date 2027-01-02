@@ -6,6 +6,9 @@
 // browser; loadTrendEvents() is the read.
 //
 //   - A fix is a "verified" event: a check confirmed it. Nothing else counts.
+//   - Opened: an "opened" or "reopened" event, so one that comes back counts
+//     again. Settled another way: no longer seen, or an approved "not
+//     affected" statement. An accepted risk is neither: it is still open.
 //   - Within the deadline: no "deadline_missed" between the episode opening
 //     and its fix.
 //   - Time to fix: from the episode opening ("opened" or "reopened") to the fix.
@@ -21,7 +24,10 @@ export type TrendMonth = {
   month: string;
   /** True for the month we're in: its figures are so far. */
   partial: boolean;
+  opened: number;
   fixed: number;
+  /** Settled without a confirmed fix: no longer seen, or not affected. */
+  settledOther: number;
   fixedInTime: number;
   /** Null with no fixes that month. */
   percentInTime: number | null;
@@ -64,7 +70,8 @@ function median(values: number[]): number | null {
 export function monthlyTrends(events: readonly TrendEvent[], now: Date, months = TREND_MONTHS): TrendMonth[] {
   const starts = monthStarts(now, months);
   const ends = starts.map((s, i) => (i + 1 < starts.length ? starts[i + 1] : Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)));
-  const rows = starts.map((s) => ({ month: monthKey(s), fixes: [] as Array<{ ms: number | null; inTime: boolean }>, open: 0 }));
+  const rows = starts.map((s) => ({ month: monthKey(s), fixes: [] as Array<{ ms: number | null; inTime: boolean }>, open: 0, opened: 0, settledOther: 0 }));
+  const rowAt = (at: number) => rows.find((_, k) => at >= starts[k] && at < ends[k]);
   const byExposure = new Map<string, TrendEvent[]>();
   for (const e of events) byExposure.set(e.exposure_id, [...(byExposure.get(e.exposure_id) ?? []), e]);
 
@@ -89,15 +96,23 @@ export function monthlyTrends(events: readonly TrendEvent[], now: Date, months =
       if (e.kind === "opened" || e.kind === "reopened") {
         episode = at;
         late = false;
+        const row = rowAt(at);
+        if (row) row.opened++;
       }
       if (e.kind === "deadline_missed") late = true;
       if (e.kind === "verified") {
-        const i = starts.findIndex((s, k) => at >= s && at < ends[k]);
         // A fix whose opening is older than the history kept still counts, without a time.
-        if (i >= 0) rows[i].fixes.push({ ms: episode === null ? null : at - episode, inTime: !late });
+        rowAt(at)?.fixes.push({ ms: episode === null ? null : at - episode, inTime: !late });
         episode = null;
       }
-      if (STATUS_KINDS.has(e.kind) && e.to_value) status = e.to_value;
+      if (STATUS_KINDS.has(e.kind) && e.to_value) {
+        const settled = (s: string | null) => SETTLED_STATUSES.has(s as ExposureStatus);
+        if (e.kind !== "verified" && settled(e.to_value) && !settled(status)) {
+          const row = rowAt(at);
+          if (row) row.settledOther++;
+        }
+        status = e.to_value;
+      }
       if (VERDICT_KINDS.has(e.kind) && e.to_value) verdict = e.to_value;
     }
     markEnds(Number.POSITIVE_INFINITY);
@@ -108,13 +123,23 @@ export function monthlyTrends(events: readonly TrendEvent[], now: Date, months =
     return {
       month: r.month,
       partial: i === rows.length - 1,
+      opened: r.opened,
       fixed: r.fixes.length,
+      settledOther: r.settledOther,
       fixedInTime: inTime,
       percentInTime: r.fixes.length ? Math.round((inTime / r.fixes.length) * 100) : null,
       medianTimeToFixMs: median(r.fixes.flatMap((f) => (f.ms === null ? [] : [f.ms]))),
       openExposedAtEnd: r.open,
     };
   });
+}
+
+/** "5 opened and 3 were settled: 2 more to deal with." */
+export function balanceText(m: Pick<TrendMonth, "opened" | "fixed" | "settledOther">): string {
+  const settled = m.fixed + m.settledOther;
+  const change = m.opened - settled;
+  if (m.opened === 0 && settled === 0) return "None opened and none were settled.";
+  return `${m.opened || "None"} opened and ${settled || "none"} ${settled === 1 ? "was" : "were"} settled: ${change === 0 ? "no change" : `${Math.abs(change)} ${change > 0 ? "more" : "fewer"} to deal with`}.`;
 }
 
 /** "3.5 days", "5 hours": the time to fix in words. */

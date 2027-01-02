@@ -14,6 +14,8 @@ vi.mock("@/lib/apiAuth", () => ({
 vi.mock("@/lib/planAccess", async (orig) => ({ ...(await orig<typeof import("@/lib/planAccess")>()), planGate: gateMock }));
 vi.mock("@/lib/threatWatch/recheck", async (orig) => ({ ...(await orig<typeof import("@/lib/threatWatch/recheck")>()), requestRecheck: recheckMock }));
 vi.mock("@sentry/nextjs", () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
+const { mailMock } = vi.hoisted(() => ({ mailMock: vi.fn() }));
+vi.mock("@/lib/email", async (orig) => ({ ...(await orig<typeof import("@/lib/email")>()), sendEmail: mailMock }));
 // The ticket route's library is tested on its own (threatTickets.test.ts); here only what the route adds.
 const { ticketMock, realTicket } = vi.hoisted(() => ({ ticketMock: vi.fn(), realTicket: { fn: null as unknown } }));
 vi.mock("@/lib/threatWatch/threatTickets", async (orig) => {
@@ -53,6 +55,7 @@ beforeEach(() => {
   vi.stubEnv("THREAT_WATCH_ENABLED", "true");
   authMock.mockReset().mockResolvedValue({ ownerId: OWNER, via: "session" });
   gateMock.mockReset().mockResolvedValue("ok");
+  mailMock.mockReset().mockResolvedValue({ ok: true });
   recheckMock.mockReset().mockResolvedValue({ ok: true, recheck: { id: "r1", status: "queued", requestedAt: "x" }, message: "Queued." });
   ticketMock.mockReset().mockImplementation(realTicket.fn as (...a: unknown[]) => unknown);
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -78,6 +81,26 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+describe("giving a fix to someone", () => {
+  it("tells them once, and never the person who did it", async () => {
+    expect((await call(trackerHandler, "PATCH", { body: { assignee: DEV } })).status).toBe(200);
+    expect(mailMock).toHaveBeenCalledTimes(1);
+    expect(mailMock.mock.calls[0][0]).toMatchObject({ to: "dev@example.test", subject: "1 threat exposure assigned to you" });
+    await call(trackerHandler, "PATCH", { body: { assignee: DEV } });
+    await call(trackerHandler, "PATCH", { body: { status: "in_progress" } });
+    await call(trackerHandler, "PATCH", { body: { assignee: OWNER } });
+    await call(trackerHandler, "PATCH", { body: { assignee: null } });
+    expect(mailMock).toHaveBeenCalledTimes(1);
+    expect(db.rows("notices")).toMatchObject([{ person: DEV, kind: "assigned" }]);
+  });
+
+  it("still assigns it when the message can't be sent", async () => {
+    mailMock.mockRejectedValue(new Error("down"));
+    expect((await call(trackerHandler, "PATCH", { body: { assignee: DEV } })).status).toBe(200);
+    expect(row().assignee).toBe(DEV);
+  });
 });
 
 describe("who can reach it", () => {

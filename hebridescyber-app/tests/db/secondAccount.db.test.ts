@@ -83,7 +83,7 @@ const NOT_OURS: Record<string, string> = {
   "work/index": "Filters the caller's own list by person.",
 };
 /** How a route outside the path list takes an id, or lets a caller name another account. */
-const TAKES_AN_ID = /\.uuid\(|\b(?!check|catalogue|course_)\w*(?:\bid|_id|Id|Ids|account)\b\??: z\.|req\.query\.(?!check)\w*(?:\bid|_id|Id|account|client)\b|query\(req, "(?:id|account)"\)|threatAccount(?:Access)?\(|resolveFindingAccount\(|awarenessCaller\(/;
+const TAKES_AN_ID = /\.uuid\(|\b(?!check|catalogue|course_)\w*(?:\bid|_id|Id|Ids|account)\b\??: z\.|req\.query\.(?!check)\w*(?:\bid|_id|Id|account|client)\b|query\(req, "(?:id|account)"\)|threatAccount(?:Access)?\(|resolveFindingAccount\(|awarenessCaller\(|\bMAX_SUBJECT\b/;
 
 type Ids = Record<string, string>;
 type Case = { route: string; method: string; query: (i: Ids) => Record<string, string>; body?: (i: Ids) => unknown; /** No single record to refuse: the answer only has to leave Ann's data out. */ listing?: true; /** Answers the same whether or not there was anything to change, so only the database can tell. */ silent?: true; /** Other answers that also refuse. */ refusals?: number[]; /** What the owner's call stops at, past the ownership check. */ owner?: number; /** For our own staff: refused to every customer, the owner included. */ staff?: true; /** SQL that puts back what an earlier call of the owner's used up. */ reset?: string };
@@ -98,6 +98,8 @@ const TEMPLATE = { name: "New", subject: "Hello", senderName: "IT", senderLocalP
 const DAY = 86_400_000;
 /** Answering a quote closes it, and accepting one closes the request too. */
 const QUOTE_AGAIN = "with q as (update engagement_quotes set status = 'sent', answered_at = null, answered_by = null, accepted_name = null) update engagement_requests set status = 'open', answered_at = null, engagement_id = null";
+/** The part of every list here with a flaw nobody has set aside, as /api/work/other names it. */
+const partOf = (list: string) => JSON.stringify([list, "npm", "right-pad", "1.0.0"]);
 const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
 
 // Reads first and deletes last, since the owner's calls run in this order.
@@ -200,6 +202,7 @@ const CASES: Case[] = [
   c("threats/assets/[id]", "PATCH", "threatAsset", () => ({ criticality: "high" })),
   c("threats/views/[id]", "PATCH", "view", () => ({ name: "Renamed" })),
   c("threats/views/[id]", "DELETE", "view"),
+  c("threat-searches/[id]", "PATCH", "search", () => ({ send_to: "email" })),
   c("threat-searches/[id]", "DELETE", "search"),
   c("findings/views/[id]", "PATCH", "findingView", () => ({ name: "Renamed" })),
   c("findings/views/[id]", "DELETE", "findingView"),
@@ -316,6 +319,8 @@ const ID_ELSEWHERE: Case[] = [
   send("threats/exposures/bulk", "POST", (i) => ({ action: "request_risk", ids: [i.exposure], reason: "Being replaced next month", until: at(20) }), { silent: true }),
   send("work/test-finding", "PATCH", (i) => ({ id: i.reportItem, status: "in_progress" })),
   send("work/ticket", "POST", (i) => ({ id: i.reportItem }), { owner: 409 }),
+  send("work/other", "PATCH", (i) => ({ kind: "software", subject: partOf(i.softwareList), status: "in_progress" })),
+  send("work/other-ticket", "POST", (i) => ({ kind: "software", subject: partOf(i.softwareList) }), { owner: 409 }),
   send("webhooks/deliveries", "POST", (i) => ({ id: i.delivery }), { refusals: [409] }),
   // Its address answers nothing, so the owner hears that the test failed.
   send("webhooks/test", "POST", (i) => ({ id: i.webhook }), { owner: 502, silent: true }),
@@ -325,7 +330,7 @@ const ID_ELSEWHERE: Case[] = [
   send("keys", "PATCH", (i) => ({ id: i.key, allowed_cidrs: ["203.0.113.0/24"] })),
   send("account/custom-checks", "PATCH", (i) => ({ id: i.check, enabled: false })),
   send("account/scheduled-reports", "PATCH", (i) => ({ id: i.scanSchedule, enabled: false }), { silent: true }),
-  send("account/siem-integration", "PATCH", (i) => ({ id: i.siem, enabled: false }), { silent: true }),
+  send("account/siem-integration", "PATCH", (i) => ({ id: i.siem, enabled: false })),
   send("threats/report/schedules", "PATCH", (i) => ({ id: i.threatSchedule, enabled: false })),
   send("threats/portfolio/schedules", "PATCH", (i) => ({ id: i.portfolioSchedule, enabled: false })),
   send("awareness/rules", "PATCH", (i) => ({ id: i.rule, trigger: "clicked", course_id: "spotting-phishing", required: false, due_days: 9, reminder_days: [3] })),
@@ -495,7 +500,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     ids.plan = await seed("fix_plans", { owner, target_host: HOST, token_hash: "a".repeat(64), expires_at: at(9) });
 
     ids.asset = await seed("assets", { owner, kind: "web_host", asset_key: HOST, label: HOST });
-    ids.softwareList = await seed("software_lists", { owner, name: `parts-${HOST}`, format: "spdx", components: JSON.stringify([{ e: "npm", n: "left-pad", v: "1.0.0" }]), result: JSON.stringify({ checked: 1, affected: [{ e: "npm", n: "left-pad", v: "1.0.0", flaws: ["GHSA-1"], fixed: null }], flaws: { "GHSA-1": { id: "GHSA-1", cves: [], severity: null, exploited: false, summary: "" } }, exploitedKnown: true, withoutDetails: 0 }) });
+    ids.softwareList = await seed("software_lists", { owner, name: `parts-${HOST}`, format: "spdx", components: JSON.stringify([{ e: "npm", n: "left-pad", v: "1.0.0" }]), result: JSON.stringify({ checked: 1, affected: [{ e: "npm", n: "left-pad", v: "1.0.0", flaws: ["GHSA-1"], fixed: null }, { e: "npm", n: "right-pad", v: "1.0.0", flaws: ["GHSA-2"], fixed: null }], flaws: { "GHSA-1": { id: "GHSA-1", cves: [], severity: null, exploited: false, summary: "" }, "GHSA-2": { id: "GHSA-2", cves: [], severity: null, exploited: false, summary: "" } }, exploitedKnown: true, withoutDetails: 0 }) });
     ids.softwareStatement = await seed("software_flaw_statements", { owner, list_id: ids.softwareList, ecosystem: "npm", part: "left-pad", version: "1.0.0", flaw_id: "GHSA-1", justification: "component_not_present", detail: `Not used on ${HOST}`, review_on: at(60) });
     ids.tag = await seed("account_tags", { owner, name: "ann-tag" });
     ids.threatAsset = await seed("threat_assets", { owner, kind: "web_host", asset_key: HOST, label: HOST });

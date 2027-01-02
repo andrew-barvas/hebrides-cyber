@@ -2,6 +2,7 @@
 // own, or with ?account= a team's you're on. Pro and up, from a logged-in session.
 //   GET  → { lists, statements, canAct, clients, limit }: statements are the flaws
 //        set aside ([id]/flaws.ts); clients the names to choose from, or null
+//   GET ?find=lodash 4.17 → { found }: the lists that have a part (softwareSearch.ts)
 //   POST { name, format, parts: [{ e, n, v }], total, skipped } → 201 { list }
 //        The page reads the file in the browser, so only names and versions
 //        arrive. A list with the same name is replaced. It is checked straight
@@ -17,6 +18,7 @@ import { checkRateLimit } from "@/lib/rateLimit";
 import { loadFlawStatements } from "@/lib/softwareFlawStatementStore";
 import { MAX_LIST_PARTS, MAX_PART_NAME, MAX_PART_VERSION, SOFTWARE_ECOSYSTEMS } from "@/lib/softwareListParse";
 import { MAX_AGENCY_SOFTWARE_LISTS, MAX_SOFTWARE_LISTS, SOFTWARE_CHECK_POLICY, loadSoftwareLists, saveSoftwareList } from "@/lib/softwareLists";
+import { findParts, MAX_SEARCH_CHARS, MIN_SEARCH_CHARS, type SearchableList } from "@/lib/softwareSearch";
 import { threatAccountAccess, threatBoardOpen } from "@/lib/threatWatch/http";
 import { parseBody } from "@/lib/validate";
 
@@ -38,6 +40,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const access = await threatAccountAccess(req, res, ROUTE, await authenticateApiRequest(req), req.method === "GET" ? "view" : "act");
   if (!access) return;
   const { callerId, ownerId } = access;
+
+  if (req.method === "GET" && req.query.find !== undefined) {
+    const text = String(req.query.find).trim();
+    if (text.length < MIN_SEARCH_CHARS || text.length > MAX_SEARCH_CHARS) return res.status(400).json({ error: `Search for ${MIN_SEARCH_CHARS} to ${MAX_SEARCH_CHARS} characters.` });
+    const { data, error } = await supabaseAdmin.from("software_lists").select("id, name, client_id, components, skipped, result").eq("owner", ownerId).order("name", { ascending: true }).limit(MAX_AGENCY_SOFTWARE_LISTS);
+    if (error) return respondInternalError(res, ROUTE, error);
+    const rows = (data ?? []) as unknown as Array<SearchableList & { client_id: string | null }>;
+    return res.status(200).json({ found: findParts(rightsFor(access.role).clients ? rows : rows.filter((l) => !l.client_id), text) });
+  }
 
   if (req.method === "GET") {
     const [{ lists, error }, said] = await Promise.all([loadSoftwareLists(supabaseAdmin, ownerId), loadFlawStatements(supabaseAdmin, ownerId)]);

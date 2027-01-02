@@ -37,9 +37,8 @@
 // classes, description) is enriched via HIBP's public, unauthenticated
 // `GET /api/v3/breach/{name}` endpoint — no extra key or cost for that call.
 //
-// Same not_configured-when-unset degrade pattern as checkZap() in
-// ./index.ts and ./safeBrowsing.ts: missing HIBP_API_KEY never throws and
-// never blocks the rest of the scan.
+// Same not_configured-when-unset degrade pattern as ./safeBrowsing.ts: missing
+// HIBP_API_KEY never throws and never blocks the rest of the scan.
 
 import { registrableDomain } from "./registrableDomain";
 

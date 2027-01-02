@@ -1,146 +1,217 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createMocks } from "node-mocks-http";
+// Connections to a customer's own monitoring system: whose, on which plan, what
+// is stored, and what turning the activity log on and off does to its place.
 import type { NextApiRequest, NextApiResponse } from "next";
+import { createMocks } from "node-mocks-http";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { decryptSecret } from "@/lib/credentialEncryption";
+import { memoryDb, type MemoryDb } from "@/lib/threatWatch/testDb";
 
-const { authMock, validateMock, auditMock, db } = vi.hoisted(() => ({
-  authMock: vi.fn(),
-  validateMock: vi.fn(),
-  auditMock: vi.fn(),
-  db: { result: { data: null, error: null } as { data: unknown; error: unknown }, calls: [] as Array<[string, unknown]> },
-}));
-
-// Chainable query builder that records each call and resolves to db.result.
-function builder() {
-  const b: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "order", "insert", "update", "delete", "single"]) {
-    b[m] = (arg: unknown, val?: unknown) => {
-      db.calls.push([m, m === "eq" ? `${String(arg)}=${String(val)}` : arg]);
-      return b;
-    };
-  }
-  b.then = (resolve: (v: unknown) => void) => resolve(db.result);
-  return b;
-}
-
-vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: authMock, supabaseAdmin: { from: () => builder() } }));
-vi.mock("@/lib/siemIntegration", () => ({ validateSiemWebhook: validateMock }));
+const { authMock, validateMock, auditMock, holder } = vi.hoisted(() => ({ authMock: vi.fn(), validateMock: vi.fn(), auditMock: vi.fn(), holder: { client: null as unknown } }));
+vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: authMock, supabaseAdmin: { from: (t: string) => (holder.client as { from: (t: string) => unknown }).from(t) } }));
+vi.mock("@/lib/siemIntegration", async (orig) => ({ ...(await orig<object>()), validateSiemWebhook: validateMock }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: auditMock }));
 
 import handler from "@/pages/api/account/siem-integration";
 
-const UUID = "7d0c5d0e-1b7e-4a3c-9d57-0f6f3f5a1c11";
+const ID = "7d0c5d0e-1b7e-4a3c-9d57-0f6f3f5a1c11";
+const THEIRS = "7d0c5d0e-1b7e-4a3c-9d57-0f6f3f5a1c22";
+const FROM = "2026-12-01T00:00:00.000Z";
+const HOOK = "https://siem.example.com/hook";
+let db: MemoryDb;
 
-function call(method: string, body?: unknown) {
-  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: method as "GET", body: body as Record<string, unknown> });
-  return handler(req, res).then(() => res as Omit<typeof res, "_getJSONData"> & { _getJSONData(): any }); // eslint-disable-line @typescript-eslint/no-explicit-any
+const row = (over: Record<string, unknown> = {}) => ({ id: ID, owner: "owner-1", name: "SOC", type: "webhook", endpoint: HOOK, auth_header: "enc:v1:a:b:c", format: "json", event_types: ["scan.completed"], enabled: true, last_sent: null, last_error: null, failing_since: null, activity_from: null, activity_cursor: null, created_at: FROM, ...over });
+function seed(rows: Array<Record<string, unknown>>, plan = "agency") {
+  db = memoryDb({ siem_integrations: rows, subscriptions: [{ owner: "owner-1", plan, status: "active" }], users: [{ id: "owner-1", is_admin: false }] });
+  holder.client = db.client;
 }
-const callsTo = (name: string) => db.calls.filter(([m]) => m === name).map(([, a]) => a);
+async function call(method: string, body?: unknown) {
+  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: method as "GET", body: body as Record<string, unknown> });
+  await handler(req, res);
+  return { status: res.statusCode, json: (res as unknown as { _getJSONData(): { integrations: Array<{ id: string }> } })._getJSONData() };
+}
+const rows = () => db.rows("siem_integrations");
+const add = (over: Record<string, unknown> = {}) => call("POST", { type: "webhook", name: "SOC 2", endpoint: HOOK, ...over });
 
 beforeEach(() => {
+  vi.stubEnv("CREDENTIALS_ENC_KEY", Buffer.alloc(32, 7).toString("base64"));
   authMock.mockReset().mockResolvedValue({ ownerId: "owner-1", via: "session" });
   validateMock.mockReset().mockResolvedValue({ ok: true });
   auditMock.mockReset();
-  db.calls = [];
-  db.result = { data: null, error: null };
+  seed([row(), row({ id: THEIRS, owner: "owner-2" })]);
 });
 
 describe("/api/account/siem-integration", () => {
-  it("401s when unauthenticated", async () => {
+  it("needs someone signed in, and a method it knows", async () => {
+    expect((await call("PUT")).status).toBe(405);
     authMock.mockResolvedValue(null);
-    expect((await call("GET")).statusCode).toBe(401);
+    expect((await call("GET")).status).toBe(401);
   });
 
-  it("405s on an unsupported method", async () => {
-    expect((await call("PUT")).statusCode).toBe(405);
+  it("can be read but not changed with an API key", async () => {
+    authMock.mockResolvedValue({ ownerId: "owner-1", via: "key", scopes: [] });
+    expect((await call("GET")).status).toBe(200);
+    for (const [method, body] of [["POST", { type: "webhook", endpoint: HOOK }], ["PATCH", { id: ID, enabled: false }], ["DELETE", { id: ID }]] as const) expect((await call(method, body)).status).toBe(403);
+    expect(rows()).toHaveLength(2);
+    expect(rows()[0].enabled).toBe(true);
   });
 
-  describe("GET", () => {
-    it("lists the caller's integrations and never selects the auth header", async () => {
-      db.result = { data: [{ id: "a" }], error: null };
-      const res = await call("GET");
-      expect(res.statusCode).toBe(200);
-      expect(res._getJSONData()).toEqual({ integrations: [{ id: "a" }] });
-      expect(callsTo("eq")).toContain("owner=owner-1");
-      expect(String(callsTo("select")[0])).not.toContain("auth_header");
-    });
-
-    it("500s on a database error", async () => {
-      db.result = { data: null, error: { message: "db down" } };
-      expect((await call("GET")).statusCode).toBe(500);
-    });
+  it("lists only the caller's, without the sign-in header or the place in the log", async () => {
+    const { json } = await call("GET");
+    expect(json.integrations.map((i: { id: string }) => i.id)).toEqual([ID]);
+    expect(json.integrations[0]).not.toHaveProperty("auth_header");
+    expect(json.integrations[0]).not.toHaveProperty("activity_cursor");
   });
 
-  describe("POST", () => {
-    it("rejects an unknown type or an empty endpoint", async () => {
-      expect((await call("POST", { type: "carrier-pigeon", endpoint: "x" })).statusCode).toBe(400);
-      expect((await call("POST", { type: "webhook", endpoint: "" })).statusCode).toBe(400);
+  it("counts what waits for each, and says it can't tell rather than none", async () => {
+    const now = new Date().toISOString();
+    db = memoryDb({ siem_integrations: [row()], siem_waiting: [{ integration_id: ID, created_at: now }, { integration_id: ID, created_at: FROM.replace("2026", "2025") }, { integration_id: THEIRS, created_at: now }] });
+    holder.client = db.client;
+    expect((await call("GET")).json.integrations[0]).toMatchObject({ waiting: 1 });
+    db.fail({ table: "siem_waiting", op: "select", message: "down" });
+    const r = await call("GET");
+    expect(r.status).toBe(200);
+    expect(r.json.integrations[0]).toMatchObject({ waiting: null });
+  });
+
+  it("says so before the migration, and hides any other database error", async () => {
+    db.fail({ table: "siem_integrations", op: "select", code: "42703", message: "column does not exist", once: true });
+    expect((await call("GET")).status).toBe(503);
+    db.fail({ table: "siem_integrations", op: "select", message: "relation secret_name" });
+    const r = await call("GET");
+    expect(r.status).toBe(500);
+    expect(JSON.stringify(r.json)).not.toContain("secret_name");
+  });
+
+  describe("adding one", () => {
+    it("tests it, seals the header, and starts the activity log only when asked", async () => {
+      const r = await add({ authHeader: "Bearer abc" });
+      expect(r.status).toBe(201);
+      expect(JSON.stringify(r.json)).not.toMatch(/abc|enc:v1/);
+      expect(validateMock).toHaveBeenCalledWith(HOOK, "Bearer abc", "json");
+      const saved = rows().find((x) => x.name === "SOC 2")!;
+      expect(saved).toMatchObject({ owner: "owner-1", event_types: ["scan.completed"], activity_from: null });
+      expect(saved.auth_header).toMatch(/^enc:v1:/);
+      expect(decryptSecret(saved.auth_header as string)).toBe("Bearer abc");
+      expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "siem_integration.created", metadata: { type: "webhook", endpoint: HOOK, activity: false } }));
+
+      await add({ name: "SOC 3", eventTypes: [], activity: true });
+      expect(rows().find((x) => x.name === "SOC 3")!.activity_from).toEqual(expect.any(String));
     });
 
-    it("validates a webhook endpoint first and refuses to store one that fails", async () => {
+    it.each([
+      ["an unknown type", { type: "carrier-pigeon" }, 400],
+      ["an empty address", { endpoint: "" }, 400],
+      ["syslog, which nothing can deliver", { type: "syslog", endpoint: "syslog.example.com:514" }, 400],
+      ["an event that is never sent", { eventTypes: ["finding.new"] }, 400],
+      ["nothing to send", { eventTypes: [] }, 400],
+      ["a name already used", { name: "SOC" }, 409],
+    ])("refuses %s", async (_, over, status) => {
+      expect((await add(over)).status).toBe(status);
+      expect(rows()).toHaveLength(2);
+      expect(auditMock).not.toHaveBeenCalled();
+    });
+
+    it("stores nothing its test event can't reach", async () => {
       validateMock.mockResolvedValue({ ok: false, error: "private address" });
-      const res = await call("POST", { type: "webhook", endpoint: "http://10.0.0.1/x" });
-      expect(res.statusCode).toBe(400);
-      expect(res._getJSONData().error).toContain("private address");
-      expect(callsTo("insert")).toEqual([]);
+      expect((await add()).status).toBe(400);
+      expect(rows()).toHaveLength(2);
     });
 
-    it("refuses syslog, which has no delivery transport yet, without storing or auditing it", async () => {
-      db.result = { data: { id: UUID }, error: null };
-      const res = await call("POST", { type: "syslog", endpoint: "syslog.example.com:514" });
-      expect(res.statusCode).toBe(400);
-      expect(res._getJSONData().error).toContain("Syslog");
+    it("needs the Agency plan, and never takes an unread plan for no plan", async () => {
+      seed([], "pro");
+      expect((await add()).status).toBe(403);
+      seed([]);
+      db.fail({ table: "subscriptions", op: "select", message: "down" });
+      expect((await add()).status).toBe(500);
+      expect(rows()).toHaveLength(0);
+    });
+
+    it("won't keep a header it can't encrypt, or a sixth connection", async () => {
+      vi.stubEnv("CREDENTIALS_ENC_KEY", "");
+      expect((await add({ authHeader: "Bearer abc" })).status).toBe(503);
+      seed(Array.from({ length: 5 }, (_, i) => row({ id: `id-${i}`, name: `n${i}` })));
+      expect((await add()).status).toBe(409);
+    });
+  });
+
+  describe("changing one", () => {
+    it("changes only what was sent, and records it", async () => {
+      expect((await call("PATCH", { id: ID, enabled: false })).status).toBe(200);
+      expect(rows()[0]).toMatchObject({ enabled: false, name: "SOC", auth_header: "enc:v1:a:b:c", event_types: ["scan.completed"] });
+      expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "siem_integration.updated", metadata: { enabled: false } }));
+    });
+
+    it("can't reach another account's, or a bad id", async () => {
+      expect((await call("PATCH", { id: THEIRS, enabled: false })).status).toBe(404);
+      expect(rows()[1].enabled).toBe(true);
+      expect((await call("PATCH", { id: "nope", enabled: false })).status).toBe(400);
+    });
+
+    it("starts the activity log afresh when turned on, and keeps its place when it already is", async () => {
+      seed([row({ activity_cursor: "old", failing_since: FROM })]);
+      await call("PATCH", { id: ID, activity: true });
+      expect(rows()[0]).toMatchObject({ activity_cursor: null, failing_since: null, activity_from: expect.any(String) });
+      seed([row({ activity_from: FROM, activity_cursor: "here" })]);
+      await call("PATCH", { id: ID, activity: true });
+      expect(rows()[0]).toMatchObject({ activity_from: FROM, activity_cursor: "here" });
+      await call("PATCH", { id: ID, activity: false });
+      expect(rows()[0]).toMatchObject({ activity_from: null, activity_cursor: null });
+    });
+
+    it("turns the activity log on only on the Agency plan, but always lets it be turned off", async () => {
+      seed([row()], "pro");
+      expect((await call("PATCH", { id: ID, activity: true })).status).toBe(403);
+      seed([row({ activity_from: FROM })], "pro");
+      expect((await call("PATCH", { id: ID, activity: false })).status).toBe(200);
+    });
+
+    it("sends a test to the saved address with the saved header, and records how it went", async () => {
+      seed([row({ last_error: "HTTP 503", failing_since: FROM })]);
+      expect((await call("PATCH", { id: ID, test: true, enabled: false })).status).toBe(200);
+      expect(validateMock).toHaveBeenCalledWith(HOOK, "enc:v1:a:b:c", "json");
+      expect(rows()[0]).toMatchObject({ enabled: true, last_error: null, failing_since: null, last_sent: expect.any(String) });
+      validateMock.mockResolvedValue({ ok: false, error: "HTTP 401" });
+      const r = await call("PATCH", { id: ID, test: true });
+      expect(r.status).toBe(400);
+      expect(JSON.stringify(r.json)).toContain("HTTP 401");
+      expect(rows()[0]).toMatchObject({ last_error: "HTTP 401", failing_since: expect.any(String) });
+    });
+
+    it("tests only the caller's own, and only on the Agency plan", async () => {
+      expect((await call("PATCH", { id: THEIRS, test: true })).status).toBe(404);
+      seed([row()], "pro");
+      expect((await call("PATCH", { id: ID, test: true })).status).toBe(403);
       expect(validateMock).not.toHaveBeenCalled();
-      expect(callsTo("insert")).toEqual([]);
-      expect(auditMock).not.toHaveBeenCalled();
     });
 
-    it("creates with defaults, tags the owner, and audits it", async () => {
-      db.result = { data: { id: UUID }, error: null };
-      const res = await call("POST", { type: "webhook", endpoint: "https://siem.example.com/hook" });
-      expect(res.statusCode).toBe(201);
-      expect(callsTo("insert")[0]).toMatchObject({
-        owner: "owner-1",
-        name: "Default SIEM",
-        format: "json",
-        event_types: ["scan.completed", "finding.new", "finding.fixed"],
-      });
-      expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "siem_integration.created", resourceId: UUID }));
+    it("stops after too many test events in an hour", async () => {
+      authMock.mockResolvedValue({ ownerId: "owner-busy", via: "session" });
+      db = memoryDb({ siem_integrations: [row({ owner: "owner-busy" })], subscriptions: [{ owner: "owner-busy", plan: "agency", status: "active" }], users: [{ id: "owner-busy", is_admin: false }] });
+      holder.client = db.client;
+      for (let i = 0; i < 60; i++) await call("PATCH", { id: ID, test: true });
+      expect((await call("PATCH", { id: ID, test: true })).status).toBe(429);
+      expect(validateMock).toHaveBeenCalledTimes(60);
     });
 
-    it("500s without auditing when the insert fails", async () => {
-      db.result = { data: null, error: { message: "boom" } };
-      expect((await call("POST", { type: "webhook", endpoint: "https://siem.example.com/hook" })).statusCode).toBe(500);
-      expect(auditMock).not.toHaveBeenCalled();
+    it("never sends a saved header to a new address", async () => {
+      seed([row({ last_error: "HTTP 503", failing_since: FROM })]);
+      expect((await call("PATCH", { id: ID, endpoint: "https://other.example.com" })).status).toBe(400);
+      expect(validateMock).not.toHaveBeenCalled();
+      expect((await call("PATCH", { id: ID, endpoint: "https://other.example.com", authHeader: "Bearer new" })).status).toBe(200);
+      expect(validateMock).toHaveBeenCalledWith("https://other.example.com", "Bearer new", "json");
+      expect(decryptSecret(rows()[0].auth_header as string)).toBe("Bearer new");
+      expect(rows()[0]).toMatchObject({ last_error: null, failing_since: null });
     });
   });
 
-  describe("PATCH", () => {
-    it("requires a uuid id", async () => {
-      expect((await call("PATCH", { id: "nope", enabled: false })).statusCode).toBe(400);
-    });
-
-    it("maps only the supplied fields and scopes the update to the owner", async () => {
-      const res = await call("PATCH", { id: UUID, enabled: false, eventTypes: ["finding.new"] });
-      expect(res.statusCode).toBe(200);
-      const update = callsTo("update")[0] as Record<string, unknown>;
-      expect(update).toMatchObject({ enabled: false, event_types: ["finding.new"] });
-      expect(update).not.toHaveProperty("endpoint");
-      expect(callsTo("eq")).toEqual(expect.arrayContaining([`id=${UUID}`, "owner=owner-1"]));
-    });
-  });
-
-  describe("DELETE", () => {
-    it("deletes scoped to the owner and audits it", async () => {
-      const res = await call("DELETE", { id: UUID });
-      expect(res.statusCode).toBe(200);
-      expect(callsTo("eq")).toEqual(expect.arrayContaining([`id=${UUID}`, "owner=owner-1"]));
-      expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "siem_integration.deleted", resourceId: UUID }));
-    });
-
-    it("500s without auditing when the delete fails", async () => {
-      db.result = { data: null, error: { message: "boom" } };
-      expect((await call("DELETE", { id: UUID })).statusCode).toBe(500);
-      expect(auditMock).not.toHaveBeenCalled();
-    });
+  it("removes only the caller's, and records nothing when that fails", async () => {
+    await call("DELETE", { id: THEIRS });
+    expect(rows()).toHaveLength(2);
+    auditMock.mockReset();
+    db.fail({ table: "siem_integrations", op: "delete", message: "boom", once: true });
+    expect((await call("DELETE", { id: ID })).status).toBe(500);
+    expect(auditMock).not.toHaveBeenCalled();
+    expect((await call("DELETE", { id: ID })).status).toBe(200);
+    expect(rows().map((r) => r.id)).toEqual([THEIRS]);
   });
 });

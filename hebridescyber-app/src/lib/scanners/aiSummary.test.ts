@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateAiSummary, summariseResults, type Finding, type ScanResults } from "./index";
 
-const CHECKS = ["tls", "headers", "dns", "exposure", "directoryListing", "cloudMisconfig", "fingerprint", "ports", "playwright", "recon", "webapp", "safeBrowsing", "waybackDiscovery", "hibp", "wpVulnDb", "softwareCveDb", "businessLogic", "zap"];
+const CHECKS = ["tls", "headers", "dns", "exposure", "directoryListing", "cloudMisconfig", "fingerprint", "ports", "playwright", "recon", "webapp", "safeBrowsing", "waybackDiscovery", "hibp", "wpVulnDb", "softwareCveDb", "businessLogic"];
 const results = {
   target_url: "https://shop.example",
   checked_at: "2026-12-28T00:00:00Z",

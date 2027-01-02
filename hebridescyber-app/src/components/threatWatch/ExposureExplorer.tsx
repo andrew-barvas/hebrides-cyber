@@ -5,7 +5,7 @@
 // bulk actions. The address bar always holds what's on screen (ids and fixed
 // values only), so a link to a list opens that list.
 
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ListFilter } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
@@ -95,6 +95,9 @@ export function ExposureExplorer({ token, account, initialQuery }: { token: stri
   const [attempt, setAttempt] = useState(0);
   const [optionsKey, setOptionsKey] = useState(0);
 
+  /** The account whose default view has opened: once only, or renewing the sign-in would put back filters the person had changed. */
+  const openedFor = useRef<string | null>(null);
+
   // What can be chosen, and the saved views, before the list: a default view decides what the list is.
   useEffect(() => {
     let cancelled = false;
@@ -104,7 +107,8 @@ export function ExposureExplorer({ token, account, initialQuery }: { token: stri
       setOptions(o.body);
       setViews(v.ok ? v.body.views : null);
       const first = v.ok ? v.body.views.find((x) => x.isDefault && x.broken === null) : undefined;
-      if (start === null) {
+      if (start === null && openedFor.current !== (account ?? "")) {
+        openedFor.current = account ?? "";
         const next = first ? { filters: first.filters, sort: first.sort, group: first.group, columns: first.columns } : PLAIN;
         setSpec(next);
         setOpened(next);

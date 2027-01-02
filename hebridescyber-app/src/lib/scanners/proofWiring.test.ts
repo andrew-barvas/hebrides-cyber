@@ -12,7 +12,7 @@ function results(over: Record<string, unknown>): ScanResults {
     target_url: "https://shop.example", checked_at: "2026-10-05T00:00:00Z",
     tls: err, headers: err, dns: err, exposure: err, directoryListing: err, cloudMisconfig: err, fingerprint: err, ports: err,
     playwright: err, recon: err, webapp: err, safeBrowsing: err, waybackDiscovery: err, hibp: err, wpVulnDb: err, softwareCveDb: err,
-    businessLogic: err, apiSpec: err, zap: err, backendExposure: err, ...over,
+    businessLogic: err, apiSpec: err, backendExposure: err, ...over,
   } as unknown as ScanResults;
 }
 
