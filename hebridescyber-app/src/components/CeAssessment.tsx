@@ -63,7 +63,7 @@ export default function CeAssessment({ token }: { token: string | null }) {
   const [threatWatch, setThreatWatch] = useState<ThreatFixInput | null>(null);
   // What the account's devices report (Pro and up), shown beside each answer.
   const [devices, setDevices] = useState<DeviceCeEvidence | "unread" | null>(null);
-  // The cloud services and renewal date. Null leaves both out (before migration 213).
+  // The cloud services and renewal date. Null leaves both out (before migration 216).
   const [profile, setProfile] = useState<CeProfile | "unread" | null>(null);
   const [answers, setAnswers] = useState<Map<string, CeAnswer>>(new Map());
   const [loading, setLoading] = useState(true);

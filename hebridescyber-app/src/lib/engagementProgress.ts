@@ -20,6 +20,7 @@ import { loadFindingThreats, type FindingThreat } from "./engagementThreats";
 import type { FindingSeverity } from "./findingsView";
 import { normaliseScopeHost } from "./exploitability/scope/scopeGuard";
 import type { EngagementState } from "./exploitability/types";
+import type { RuleOutReason } from "./ruleOut";
 import { hideSecrets } from "./secretText";
 
 /** A database read or write that either worked or says why it didn't. */
@@ -73,7 +74,7 @@ export type LiveFinding = {
   attack_refs: Array<{ id: string; name: string }>;
   /** What ties it to Threat Watch (migration 196, engagementThreats.ts). */
   cve_ids: string[];
-  status: "draft" | "confirmed" | "withdrawn";
+  status: "draft" | "confirmed" | "withdrawn" | "ruled_out";
   withdrawn_reason: string | null;
   scan_id: string | null;
   found_at: string;
@@ -83,6 +84,14 @@ export type LiveFinding = {
   evidence_sha256: string | null;
   evidence_shown_sha256: string | null;
   evidence_changed_at: string | null;
+  /** Migration 213, read for us only. On a draft it is a suggestion, or with `rule_out_by`, waiting for a second admin. */
+  rule_out_reason?: RuleOutReason | null;
+  rule_out_note?: string;
+  rule_out_suggested_by?: string | null;
+  rule_out_by?: string | null;
+  rule_out_at?: string | null;
+  rule_out_agreed_by?: string | null;
+  worst_severity?: FindingSeverity | null;
 };
 
 export type ActivityEntry = {
@@ -102,6 +111,8 @@ export type ActivityEntry = {
 };
 
 const FINDING_COLUMNS = "id, source, host, check_id, area, severity, cvss_vector, title, evidence, business_impact, remediation, attack_refs, cve_ids, status, withdrawn_reason, scan_id, found_at, confirmed_at, updated_at, evidence_sha256, evidence_shown_sha256, evidence_changed_at";
+/** Never read for the customer. */
+const RULE_OUT_COLUMNS = "rule_out_reason, rule_out_note, rule_out_suggested_by, rule_out_by, rule_out_at, rule_out_agreed_by, worst_severity";
 const ACTIVITY_COLUMNS = "id, host, area, kind, description, source_ip, started_at, ended_at, shared_at, response, noticed_at, response_note, responded_at";
 const SEVERITY_ORDER: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 
@@ -146,7 +157,7 @@ export async function saveCoverage(admin: SupabaseClient, engagementId: string, 
 
 /** Worst first, then by system. `customer` leaves out drafts. */
 export async function loadLiveFindings(admin: SupabaseClient, engagementId: string, audience: "analyst" | "customer"): Promise<Loaded<LiveFinding[]>> {
-  let query = admin.from("engagement_findings").select(FINDING_COLUMNS).eq("engagement_id", engagementId);
+  let query = admin.from("engagement_findings").select(audience === "analyst" ? `${FINDING_COLUMNS}, ${RULE_OUT_COLUMNS}` : FINDING_COLUMNS).eq("engagement_id", engagementId);
   if (audience === "customer") query = query.in("status", ["confirmed", "withdrawn"]);
   const { data, error } = await query.order("created_at", { ascending: true }).limit(MAX_ENTRIES);
   if (error) return { ok: false, error };
@@ -340,7 +351,7 @@ function customerFinding(f: LiveFinding, screenshots: Screenshot[], threats: Fin
 /**
  * Puts the analyst's own findings into a report draft. A confirmed finding
  * replaces the scan's copy of the same one and comes first; a withdrawn one stays
- * on the list as a false positive, left out; a draft changes nothing. At most
+ * on the list as a false positive, left out, and so does one ruled out; a draft changes nothing. At most
  * MAX_REPORT_ITEMS; `dropped` counts what didn't fit.
  */
 export function mergeLiveFindings(drafted: { items: DraftEngagementItem[]; dropped: number }, live: readonly LiveFinding[]): { items: (DraftEngagementItem & { cvss_vector: string | null })[]; dropped: number } {
@@ -370,8 +381,10 @@ export function mergeLiveFindings(drafted: { items: DraftEngagementItem[]; dropp
   const rest = drafted.items
     .filter((i) => byKey.get(key(i.host, i.check_id))?.status !== "confirmed")
     .map((i) => {
-      const withdrawn = byKey.get(key(i.host, i.check_id))?.status === "withdrawn";
-      return { ...i, cvss_vector: null, ...(withdrawn ? { included: false, outcome: "false_positive" as const } : {}) };
+      const found = byKey.get(key(i.host, i.check_id));
+      if (found?.status !== "withdrawn" && found?.status !== "ruled_out") return { ...i, cvss_vector: null };
+      const falseAlarm = found.status === "withdrawn" || found.rule_out_reason === "false_alarm";
+      return { ...i, cvss_vector: null, included: false, outcome: falseAlarm ? ("false_positive" as const) : ("not_confirmed" as const) };
     });
   const all = [...confirmed, ...rest];
   return { items: all.slice(0, MAX_REPORT_ITEMS).map((i, n) => ({ ...i, priority: n + 1 })), dropped: drafted.dropped + Math.max(0, all.length - MAX_REPORT_ITEMS) };

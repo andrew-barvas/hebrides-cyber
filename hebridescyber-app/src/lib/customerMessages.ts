@@ -88,6 +88,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
       { id: "repository", title: "Repository not linked to a site", when: "A repository you connected isn't being scanned because it has no site. Once per repository.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "chat-broken", title: "Slack or Teams stopped working", when: "A message to your channel isn't accepted. Once until it works again.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "webhook-off", title: "Webhook switched off", when: "A webhook didn't accept 20 messages in a row, so we stopped sending to it.", goesTo: OWNER, control: { note: ALWAYS } },
+      { id: "on-call-failing", title: "On-call paging stopped working", when: "PagerDuty or Opsgenie didn't accept a page, and still didn't when we tried again. Once each time it fails.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "siem-failing", title: "Monitoring system not accepting events", when: "A monitoring system you connected has refused or missed our events for an hour. Once each time it fails.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "api-key-ending", title: "API key about to end", when: "An API key you gave an end date stops working: 14 days before, and once it has.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "new-sign-in", title: "New sign-in", when: "Your account is signed in to from a browser we haven't seen you use before.", goesTo: "Email to the person whose sign-in it is", control: { note: ALWAYS } },

@@ -50,6 +50,8 @@ export function engagementReportJson(input: EngagementPdfInput) {
       note: c.status === "not_applicable" ? c.note : "",
       tests: c.tests ? { total: c.tests.total, done: c.tests.done, not_tested: c.tests.notTested, not_tested_reasons: c.tests.reasons } : null,
     })),
+    // Left out of a report published before these were counted, so its kept copy still matches.
+    ...(input.scannerResults ? { scanner_results: input.scannerResults } : {}),
     control_references_note: RELATED_CONTROLS_NOTE,
     findings: [...input.items]
       .sort((a, b) => a.priority - b.priority)

@@ -12,6 +12,11 @@
 //     add_finding      { finding } entered by hand, as a draft
 //     edit_finding     { findingId, changes, status?, withdrawnReason?, seen? } seen is the
 //                      updated_at of the copy on screen, checked when confirming
+//     rule_out_finding { findingId, reason, note, seen } → { stage } "done" when it is
+//                      ruled out, "suggested" when a tester asked, or "waiting" when a
+//                      high or critical one needs a second admin (EXPLOIT_SECOND_APPROVER)
+//     agree_rule_out   { findingId, seen } that second admin. Never the first.
+//     reopen_finding   { findingId } back to a draft with no answer
 //     import_activity  one log entry per completed scan in the window
 //     add_activity     { entry } for work done by hand
 //     share_activity   { activityIds } shows them to the customer; can't be undone
@@ -37,7 +42,7 @@ import { alertCustomer } from "@/lib/engagementAlerts";
 import { queueFindingConfirmed } from "@/lib/engagementEvents";
 import { followTestTicketsNow } from "@/lib/engagementTickets";
 import { findingArea, findingCvss, findingFields } from "@/lib/engagementFindingFields";
-import { auditEvidenceRead } from "@/lib/engagementHandling";
+import { auditEvidenceRead, secondApproverRequired } from "@/lib/engagementHandling";
 import { failFor, requireEngagementStaff } from "@/lib/engagementStaff";
 import {
   LIST_FULL,
@@ -58,11 +63,13 @@ import {
   whyNotRecordable,
   whyReportFixed,
   wasInScope,
+  type LiveFinding,
 } from "@/lib/engagementProgress";
 import { loadScreenshots } from "@/lib/engagementScreenshots";
 import { loadEngagement } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { normaliseScopeHost } from "@/lib/exploitability/scope/scopeGuard";
+import { RULE_OUT_REASONS, needsSecondLook, ruleOutStage, type RuleOutShown } from "@/lib/ruleOut";
 import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
 import { IMPORT_CHECK_ID } from "@/lib/toolImport/tools";
 import { parseBody } from "@/lib/validate";
@@ -85,6 +92,9 @@ const bodySchema = z.discriminatedUnion("action", [
   }),
   z.object({ engagementId, action: z.literal("add_finding"), finding: newFinding }),
   z.object({ engagementId, action: z.literal("edit_finding"), findingId: z.string().uuid(), changes: findingChanges.optional(), status: z.enum(["draft", "confirmed", "withdrawn"]).optional(), withdrawnReason: z.string().trim().max(500).optional(), seen: z.string().max(40).optional() }),
+  z.object({ engagementId, action: z.literal("rule_out_finding"), findingId: z.string().uuid(), reason: z.enum(RULE_OUT_REASONS), note: z.string().trim().min(1).max(1000), seen: z.string().max(40) }),
+  z.object({ engagementId, action: z.literal("agree_rule_out"), findingId: z.string().uuid(), seen: z.string().max(40) }),
+  z.object({ engagementId, action: z.literal("reopen_finding"), findingId: z.string().uuid() }),
   z.object({ engagementId, action: z.literal("import_activity") }),
   z.object({
     engagementId,
@@ -120,17 +130,29 @@ function findingColumns(f: z.infer<typeof findingChanges>): Record<string, unkno
   return Object.fromEntries(Object.entries(columns).filter(([, v]) => v !== undefined));
 }
 
+const NO_ANSWER = { rule_out_reason: null, rule_out_note: "", rule_out_suggested_by: null, rule_out_by: null, rule_out_at: null, rule_out_agreed_by: null };
+const RULED_OUT_CHANGED = "That finding has changed since you opened it, or it isn't a draft any more. Reload and check it.";
+
+/** What the page shows of an answer, in place of who by id. A tester isn't told which admin decided. */
+function showRuleOut(f: LiveFinding, staffId: string, names: ReadonlyMap<string, string> | null): RuleOutShown | null {
+  const stage = ruleOutStage(f);
+  if (!stage || !f.rule_out_reason) return null;
+  const name = (id: string | null | undefined) => (id && names ? (names.get(id) ?? "an unknown account") : null);
+  return { stage, reason: f.rule_out_reason, note: f.rule_out_note ?? "", at: f.rule_out_at ?? null, mine: f.rule_out_by === staffId, suggestedBy: name(f.rule_out_suggested_by), by: name(f.rule_out_by), agreedBy: name(f.rule_out_agreed_by) };
+}
+
 /** Every piece of writing in the request that is stored readable. Imported results have theirs hidden instead. */
 function writtenText(body: Body): string[] {
   const strings = (o: object | undefined) => Object.values(o ?? {}).filter((v): v is string => typeof v === "string");
   if (body.action === "add_finding") return strings(body.finding);
   if (body.action === "edit_finding") return [...strings(body.changes), body.withdrawnReason ?? ""];
+  if (body.action === "rule_out_finding") return [body.note];
   if (body.action === "add_activity") return [body.entry.description];
   return body.action === "coverage" ? body.areas.map((a) => a.note) : [];
 }
 
 /** Coverage and findings are what the report says; the test log isn't. */
-const REPORT_ACTIONS: ReadonlySet<Body["action"]> = new Set(["coverage", "coverage_lists", "import_findings", "import_results", "add_finding", "edit_finding"]);
+const REPORT_ACTIONS: ReadonlySet<Body["action"]> = new Set(["coverage", "coverage_lists", "import_findings", "import_results", "add_finding", "edit_finding", "rule_out_finding", "agree_rule_out", "reopen_finding"]);
 
 /** 400 findings at their longest is over the usual 1 MB. */
 export const config = { api: { bodyParser: { sizeLimit: "5mb" } } };
@@ -154,9 +176,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const own = tester ? await db.from("engagement_activity").select("id").eq("engagement_id", id).eq("created_by", staffId) : null;
     if (own?.error) return fail(own.error);
     const mine = new Set(((own?.data ?? []) as Array<{ id: string }>).map((a) => a.id));
+    let names: Map<string, string> | null = null;
+    const deciders = [...new Set(findings.data.flatMap((f) => [f.rule_out_suggested_by, f.rule_out_by, f.rule_out_agreed_by]).filter((u): u is string => Boolean(u)))];
+    if (!tester && deciders.length > 0) {
+      // A name that can't be read is shown as unknown; the decision itself still shows.
+      const { data, error } = await db.from("users").select("id, email").in("id", deciders);
+      if (error) console.error("[engagement-progress] who ruled findings out could not be read:", error.message);
+      names = new Map(((data ?? []) as Array<{ id: string; email: string | null }>).map((u) => [u.id, u.email ?? u.id]));
+    }
+    const twoPeople = secondApproverRequired();
+    const listed = findings.data.map((f) => {
+      const { rule_out_reason: _r, rule_out_note: _n, rule_out_suggested_by: _s, rule_out_by: _b, rule_out_at: _a, rule_out_agreed_by: _g, worst_severity: _w, ...shown } = f;
+      return { ...shown, rule_out: showRuleOut(f, staffId, names), two_people: needsSecondLook(f, twoPeople), screenshots: shots.data.get(f.id) ?? [] };
+    });
     await auditEvidenceRead(db, staffId, id, "progress");
     res.setHeader("Cache-Control", "private, no-store");
-    return res.status(200).json({ coverage: coverage.data, lists: lists.data, findings: findings.data.map((f) => ({ ...f, screenshots: shots.data.get(f.id) ?? [] })), activity: tester ? activity.data.map((a) => ({ ...a, mine: mine.has(a.id) })) : activity.data, defence: summariseDefence(activity.data.filter((a) => a.shared_at)) });
+    return res.status(200).json({ coverage: coverage.data, lists: lists.data, findings: listed, activity: tester ? activity.data.map((a) => ({ ...a, mine: mine.has(a.id) })) : activity.data, defence: summariseDefence(activity.data.filter((a) => a.shared_at)) });
   }
   if (req.method !== "POST") {
     res.setHeader("Allow", "GET, POST");
@@ -271,13 +306,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (tester && body.status) return res.status(403).json({ error: "An admin confirms or withdraws findings. Save it as a draft and tell us." });
       if (body.status === "withdrawn" && !body.withdrawnReason) return res.status(400).json({ error: "Say why it is being withdrawn: the customer sees the reason." });
       const now = new Date().toISOString();
-      const changes: Record<string, unknown> = { ...findingColumns(body.changes ?? {}), updated_at: now };
+      // A suggestion to rule it out was about what it said before.
+      const changes: Record<string, unknown> = { ...findingColumns(body.changes ?? {}), ...NO_ANSWER, updated_at: now };
       if (body.status) {
         changes.status = body.status;
         changes.withdrawn_reason = body.status === "withdrawn" ? body.withdrawnReason : null;
         if (body.status === "confirmed") Object.assign(changes, { confirmed_at: now, confirmed_by: staffId });
       }
-      let update = db.from("engagement_findings").update(changes).eq("id", body.findingId).eq("engagement_id", engagement.id);
+      let update = db.from("engagement_findings").update(changes).eq("id", body.findingId).eq("engagement_id", engagement.id).neq("status", "ruled_out");
       // What the customer has already been shown can be withdrawn with a reason, but never quietly disappear.
       if (body.status === "draft") update = update.eq("status", "draft");
       if (body.status === "withdrawn") update = update.eq("status", "confirmed");
@@ -287,7 +323,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (body.status === "confirmed" && body.seen) update = update.eq("updated_at", body.seen);
       const { data, error } = await update.select("id, severity, status, evidence_sha256").maybeSingle();
       if (error) return fail(error);
-      if (!data) return res.status(409).json({ error: "That finding has changed or can't make that move. Reload and check it. Only a confirmed finding can be withdrawn, and a confirmed one can't go back to draft." });
+      if (!data) return res.status(409).json({ error: "That finding has changed or can't make that move. Reload and check it. Only a confirmed finding can be withdrawn, one that was ruled out has to be reopened first, and a confirmed one can't go back to draft." });
       const verb = body.status === "confirmed" ? "confirmed" : body.status === "withdrawn" ? "withdrawn" : "updated";
       await audit(`engagement_finding.${verb}`, { finding_id: body.findingId, severity: (data as { severity: string }).severity, ...(body.changes?.evidence !== undefined ? { evidence_sha256: (data as { evidence_sha256?: string | null }).evidence_sha256 ?? null } : {}) }, (data as { status: string }).status === "draft" ? null : engagement.owner); // A draft stays out of the customer's own log.
       // Also when one already confirmed turns out to be critical. The alert goes once per finding.
@@ -297,6 +333,57 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         await queueFindingConfirmed(db, engagement, body.findingId, severity);
         await followTestTicketsNow(db, engagement.id, "make");
       }
+      return res.status(200).json({ ok: true });
+    }
+    case "rule_out_finding":
+    case "agree_rule_out": {
+      const read = await db.from("engagement_findings").select("severity, worst_severity, status, rule_out_reason, rule_out_by, rule_out_at").eq("id", body.findingId).eq("engagement_id", engagement.id).maybeSingle();
+      if (read.error) return fail(read.error);
+      const finding = read.data as Pick<LiveFinding, "severity" | "worst_severity" | "status" | "rule_out_reason" | "rule_out_by" | "rule_out_at"> | null;
+      if (finding?.status !== "draft") return res.status(409).json({ error: RULED_OUT_CHANGED });
+      const now = new Date().toISOString();
+      const agreeing = body.action === "agree_rule_out";
+      const waiting = ruleOutStage(finding) === "waiting";
+      if (agreeing && !waiting) return res.status(409).json({ error: "No admin has ruled this out yet, so there is nothing to agree to." });
+      if (agreeing && finding.rule_out_by === staffId) return res.status(409).json({ error: "You ruled this one out, so a different admin has to agree." });
+      if (tester && waiting) return res.status(409).json({ error: "An admin has already ruled this out. It is waiting for a second one." });
+      const stage = tester ? "suggested" : !agreeing && needsSecondLook(finding, secondApproverRequired()) ? "waiting" : "done";
+      const answer = agreeing
+        ? { rule_out_agreed_by: staffId }
+        : { rule_out_reason: body.reason, rule_out_note: body.note, ...(tester ? { rule_out_suggested_by: staffId } : { rule_out_by: staffId }) };
+      const { data, error } = await db
+        .from("engagement_findings")
+        .update({ ...answer, rule_out_at: now, updated_at: now, ...(stage === "done" ? { status: "ruled_out" } : {}) })
+        .eq("id", body.findingId)
+        .eq("engagement_id", engagement.id)
+        .eq("status", "draft")
+        // Decided on what was on screen, not an edit or another answer that arrived since.
+        .eq("updated_at", body.seen)
+        .select("id")
+        .maybeSingle();
+      if (error) return fail(error);
+      if (!data) return res.status(409).json({ error: RULED_OUT_CHANGED });
+      await audit(stage === "done" ? "engagement_finding.ruled_out" : "engagement_finding.rule_out_asked", {
+        finding_id: body.findingId,
+        severity: finding.severity,
+        reason: agreeing ? finding.rule_out_reason : body.reason,
+        ...(stage === "done" ? { second_person: agreeing } : { stage }),
+      });
+      return res.status(200).json({ ok: true, stage });
+    }
+    case "reopen_finding": {
+      const { data, error } = await db
+        .from("engagement_findings")
+        .update({ ...NO_ANSWER, status: "draft", updated_at: new Date().toISOString() })
+        .eq("id", body.findingId)
+        .eq("engagement_id", engagement.id)
+        .in("status", ["draft", "ruled_out"])
+        .not("rule_out_reason", "is", null)
+        .select("id")
+        .maybeSingle();
+      if (error) return fail(error);
+      if (!data) return res.status(409).json({ error: "That finding isn't ruled out any more. Reload and check it." });
+      await audit("engagement_finding.reopened", { finding_id: body.findingId });
       return res.status(200).json({ ok: true });
     }
     case "add_activity": {
