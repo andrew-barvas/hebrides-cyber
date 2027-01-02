@@ -1,6 +1,6 @@
 // GET/PUT /api/account/ce-profile — the cloud services behind the Cyber
 // Essentials page, each with whether MFA is on, and the date the certificate
-// the customer holds runs out (ce_profiles, migration 208). PUT saves whichever
+// the customer holds runs out (ce_profiles, migration 209). PUT saves whichever
 // of the two it is sent and leaves the other alone. Not plan-gated, like
 // /api/account/ce-assessment.
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -46,7 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     { onConflict: "owner" },
   );
   if (error) {
-    if (isMissingSchemaError(error)) return res.status(503).json({ error: "This isn't enabled on this server yet (database migration 208 pending)." });
+    if (isMissingSchemaError(error)) return res.status(503).json({ error: "This isn't enabled on this server yet (database migration 209 pending)." });
     return respondInternalError(res, ROUTE, error, { publicMessage: "Could not save" });
   }
   await logAuditEvent(supabaseAdmin, {

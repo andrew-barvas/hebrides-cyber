@@ -207,7 +207,7 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §7, §8, §9. Written by the servi
 | `webhooks.events` | The events a webhook gets (default `scan.completed`) | As `webhooks` |
 | `api_keys.scopes` | The key's scopes (`src/lib/apiScopes.ts`) | As `api_keys` |
 | `api_idempotency_keys` (182) | Safe retries of `POST /api/v1/scans` (`src/lib/idempotency.ts`): a SHA-256 of the caller's `Idempotency-Key` and of the request, `state` (`running`/`done`), and the successful answer without its URL. Primary key owner, route and key hash. Cascades from `auth.users`; `cleanup-retention.ts` deletes rows after 24 hours | Service role only |
-| `ce_profiles` (208) | One row per account for the Cyber Essentials page: its cloud services with whether MFA is on, the date its certificate runs out, and the last renewal email sent | The owner reads. No client writes: changed through `/api/account/ce-profile` |
+| `ce_profiles` (209) | One row per account for the Cyber Essentials page: its cloud services with whether MFA is on, the date its certificate runs out, and the last renewal email sent | The owner reads. No client writes: changed through `/api/account/ce-profile` |
 | `audit_logs.owner` | The account an audit event belongs to, for the account's activity log and export. Null on many older rows | Service role only |
 
 `cleanup-retention.ts` deletes deliveries after 30 days. A resolved exposure's ledger rows are deleted by the alert job.
