@@ -29,22 +29,31 @@ type Body = {
 };
 type Request = { url: string; method: "PUT" | "PATCH" | "POST"; body?: unknown };
 
-const PRODUCT_LABEL: Record<WorkProduct, string> = { scan: "Scan", threat: "Threat", test: "Penetration test" };
-const PART_WORDS: Record<WorkPart, string> = { scan: "scan findings", threat: "threats", test: "penetration-test findings", people: "your team", tickets: "tickets" };
+const PRODUCT_LABEL: Record<WorkProduct, string> = { scan: "Scan", threat: "Threat", test: "Penetration test", software: "Software part", lookalike: "Lookalike domain" };
+const PART_WORDS: Record<WorkPart, string> = { scan: "scan findings", threat: "threats", test: "penetration-test findings", software: "software parts", lookalike: "lookalike domains", people: "your team", tickets: "tickets" };
 const STATUS_WORDS: Record<TestWorkStatus, string> = { open: "Not started", in_progress: "In progress", fixed: "Fixed, please check" };
 const SELECT = "h-11 w-full rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40 disabled:opacity-50";
 const SEVERITY_CLASS: Record<WorkItem["severity"], string> = { critical: "text-danger", high: "text-danger", medium: "text-warning", low: "text-cybermuted", info: "text-cybermuted" };
 
+/** What each kind says when it was dealt with and came back. */
+const RETURNED: Partial<Record<WorkProduct, string>> = { lookalike: "You marked this as taken down, but it has a newer certificate.", test: "A retest showed this was fixed, but a later scan has seen it again." };
+/** Work with a due date of its own. The rest take theirs from the fix deadlines. */
+const OWN_DATE = new Set<WorkProduct>(["test", "software", "lookalike"]);
+
+/** A change to a kind this list keeps the record for (api/work/test-finding, api/work/other). */
+const change = (i: WorkItem, what: Record<string, unknown>): Request =>
+  i.product === "test" ? { url: "/api/work/test-finding", method: "PATCH", body: { id: i.id, ...what } } : { url: "/api/work/other", method: "PATCH", body: { kind: i.product, subject: i.id, ...what } };
+
 const statusOf = (state: FixState): TestWorkStatus => (state === "in_progress" ? "in_progress" : state === "fixed_unchecked" ? "fixed" : "open");
 
 function assignRequest(i: WorkItem, who: string | null): Request {
-  if (i.product === "test") return { url: "/api/work/test-finding", method: "PATCH", body: { id: i.id, assignee: who } };
+  if (OWN_DATE.has(i.product)) return change(i, { assignee: who });
   if (i.product === "threat") return { url: `/api/threats/exposures/${i.id}`, method: "PATCH", body: { assignee: who } };
   return { url: "/api/findings/assign", method: "PUT", body: { items: [{ targetHost: i.host, checkId: i.checkId }], assigneeId: who, titles: [i.title.slice(0, 300)] } };
 }
 
 function statusRequests(i: WorkItem, to: TestWorkStatus): Request[] {
-  if (i.product === "test") return [{ url: "/api/work/test-finding", method: "PATCH", body: { id: i.id, status: to } }];
+  if (OWN_DATE.has(i.product)) return [change(i, { status: to })];
   // Two moves need a step between: a patched exposure back to open
   // (threatWatch/transitions.ts), and a scan finding fixed a second time, which is
   // still "awaiting validation" from the first (findingStatus.ts).
@@ -57,6 +66,7 @@ function statusRequests(i: WorkItem, to: TestWorkStatus): Request[] {
 /** Null when there's no scan to open one from. */
 function ticketRequest(i: WorkItem): Request | null {
   if (i.product === "test") return { url: "/api/work/ticket", method: "POST", body: { id: i.id } };
+  if (i.product === "software" || i.product === "lookalike") return { url: "/api/work/other-ticket", method: "POST", body: { kind: i.product, subject: i.id } };
   if (i.product === "threat") return { url: `/api/threats/exposures/${i.id}/ticket`, method: "POST" };
   return i.ticketScanId ? { url: `/api/scans/${i.ticketScanId}/create-ticket`, method: "POST", body: { checkId: i.checkId } } : null;
 }
@@ -85,7 +95,7 @@ function Row({ item, people, busy, send }: { item: WorkItem; people: Assignee[];
           )}
         </p>
         <p className="break-all text-xs text-cybermuted">{item.host}</p>
-        {item.returned && <p className="text-xs text-warning">A retest showed this was fixed, but a later scan has seen it again.</p>}
+        {item.returned && <p className="text-xs text-warning">{RETURNED[item.product]}</p>}
         {item.fixFailed && <p className="text-xs text-warning">Marked as fixed, but our last check still found it.</p>}
         <p className="text-xs text-cybermuted">Why here: {item.reason}</p>
       </div>
@@ -101,20 +111,29 @@ function Row({ item, people, busy, send }: { item: WorkItem; people: Assignee[];
             ))}
           </select>
         </label>
-        <label className={field}>
-          Where it stands
-          <select className={SELECT} disabled={busy} value={statusOf(item.state)} onChange={(e) => send(item, statusRequests(item, e.target.value as TestWorkStatus))}>
-            {(Object.keys(STATUS_WORDS) as TestWorkStatus[]).map((s) => (
-              <option key={s} value={s}>
-                {STATUS_WORDS[s]}
-              </option>
-            ))}
-          </select>
-        </label>
-        {item.product === "test" ? (
+        {item.product === "lookalike" ? (
+          <div className={field}>
+            <p>Where it stands</p>
+            <Link href={item.href ?? "/dashboard/assets"} className="inline-flex h-11 items-center text-sm text-neon hover:underline">
+              Update it under Assets
+            </Link>
+          </div>
+        ) : (
+          <label className={field}>
+            Where it stands
+            <select className={SELECT} disabled={busy} value={statusOf(item.state)} onChange={(e) => send(item, statusRequests(item, e.target.value as TestWorkStatus))}>
+              {(Object.keys(STATUS_WORDS) as TestWorkStatus[]).map((s) => (
+                <option key={s} value={s}>
+                  {STATUS_WORDS[s]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {OWN_DATE.has(item.product) ? (
           <label className={field}>
             Due date
-            <Input type="date" className="h-11" disabled={busy} value={item.dueAt ?? ""} onChange={(e) => send(item, [{ url: "/api/work/test-finding", method: "PATCH", body: { id: item.id, dueOn: e.target.value || null } }])} />
+            <Input type="date" className="h-11" disabled={busy} value={item.dueAt ?? ""} onChange={(e) => send(item, [change(item, { dueOn: e.target.value || null })])} />
           </label>
         ) : (
           <div className={field}>

@@ -55,7 +55,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("pauses, CVE links and notes (real Postgres)"
 
   it("accepts the new alerts, and nothing made up", async () => {
     const alert = (event: string) => db.pool.query("insert into engagement_alerts (engagement_id, owner, event, subject, sent_to) values ($1, $2, $3, '', '{}')", [ID, OWNER, event]);
-    for (const event of ["paused", "restarted", "stopped", "testing_started"]) await alert(event);
+    for (const event of ["paused", "restarted", "stopped", "testing_started", "authorise_systems", "starting_soon", "testing_ending", "retest_planned", "retest_ending", "retest_available"]) await alert(event);
     await expect(alert("made_up")).rejects.toThrow();
+    // What keeps a reminder from going out twice.
+    await expect(alert("starting_soon")).rejects.toThrow(/duplicate/);
   });
 });

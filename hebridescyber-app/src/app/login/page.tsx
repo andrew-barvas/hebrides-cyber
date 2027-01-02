@@ -79,6 +79,12 @@ function LoginForm() {
             : "No password needed — we'll email you a one-time link."}
         </p>
 
+        {searchParams?.get("ended") === "idle" && !sent && (
+          <p role="status" className="mb-6 rounded-lg border border-cyberborder bg-cyberpanel p-4 text-sm text-cybertext">
+            Nobody had used this browser for the time you chose, so we signed it out. Sign in to carry on.
+          </p>
+        )}
+
         {sent ? (
           <div className="rounded-lg border border-neon/20 bg-neon/10 p-4 text-sm text-neon">
             Check <strong>{email}</strong> for a sign-in link. You can close this tab.

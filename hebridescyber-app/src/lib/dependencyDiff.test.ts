@@ -132,6 +132,17 @@ describe("computeDependencyDiff", () => {
     expect(result.notes.join(" ")).toContain("GHSA-gone");
   });
 
+  it("rates a malicious package critical, so a check that stops on high stops it", async () => {
+    queryMock.mockResolvedValue({ ok: true, vulnIds: [["MAL-2026-1"]] });
+    for (const details of [new Map([["MAL-2026-1", { id: "MAL-2026-1", summary: "Malicious code in lodash (npm)" }]]), new Map()]) {
+      detailsMock.mockResolvedValue({ details, failed: details.size ? [] : ["MAL-2026-1"] });
+      const result = await computeDependencyDiff([file()]);
+      if (result.status !== "completed") throw new Error("unexpected");
+      expect(result.vulnerabilities[0]).toMatchObject({ severity: "critical", malware: true, fixed_version: null, advisories: [{ severity: "critical" }] });
+      expect(result.counts.critical).toBe(1);
+    }
+  });
+
   it("sorts by severity and caps what it queries, flagging the result incomplete", async () => {
     const many: Record<string, string> = {};
     for (let i = 0; i < MAX_INTRODUCED_QUERIED + 5; i++) many[`p${i}`] = "1.0.0";

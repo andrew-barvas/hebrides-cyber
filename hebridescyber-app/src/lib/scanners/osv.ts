@@ -388,12 +388,23 @@ export function osvCvss(vuln: OsvVulnDetail): { vector: string; score: number } 
 }
 
 /**
+ * A package published to do harm, not one with a mistake in it. OSV.dev keeps
+ * these as MAL- records (github.com/ossf/malicious-packages). The id alone says
+ * so, which matters when the record itself can't be read.
+ */
+export function isMalware(vuln: { id: string; aliases?: string[] }): boolean {
+  return [vuln.id, ...(vuln.aliases ?? [])].some((id) => /^MAL-\d/.test(id));
+}
+
+/**
  * The advisory's own severity rating: GitHub's reviewed rating
  * (`database_specific.severity`, on every GHSA record) where present, else
  * its CVSS v3 vector's band. Null when the advisory rates itself neither way
- * (Go's database, for one, publishes no severity) — never a guess.
+ * (Go's database, for one, publishes no severity) — never a guess. Malware
+ * records give no rating, and are always critical.
  */
 export function osvSeverity(vuln: OsvVulnDetail): Severity | null {
+  if (isMalware(vuln)) return "critical";
   const rated = String(vuln.database_specific?.severity ?? "").toUpperCase();
   if (rated === "CRITICAL") return "critical";
   if (rated === "HIGH") return "high";

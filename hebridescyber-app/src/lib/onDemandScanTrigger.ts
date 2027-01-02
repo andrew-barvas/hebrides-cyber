@@ -9,7 +9,7 @@
 // This repo's own identity, for dispatching .github/workflows/on-demand-scan.yml
 // — not customer-supplied, so it's a constant rather than an input like
 // generate-fix-pr.ts's githubRepo.
-const OWN_GITHUB_REPO = "andrew-barvas/hebrides-cyber";
+export const OWN_GITHUB_REPO = "andrew-barvas/hebrides-cyber";
 
 /** Start one of this repository's workflows now. False, never a throw, when it couldn't be started. */
 export async function dispatchWorkflow(workflow: string, inputs?: Record<string, string>): Promise<boolean> {

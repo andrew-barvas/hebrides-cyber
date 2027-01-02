@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Migration 209: events waiting for a customer's monitoring system are the
+// Migration 212: events waiting for a customer's monitoring system are the
 // server's alone, and go with the connection or the account they belong to.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, asActor, createTestDb, readMigration, type TestDb } from "./harness";
@@ -17,7 +17,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("events waiting to be sent (real Postgres)", 
   const count = async () => (await q("select 1 from siem_waiting")).rowCount;
   beforeAll(async () => {
     db = await createTestDb();
-    await q(readMigration("209_siem_waiting.sql")); // again: it must be safe to re-run
+    await q(readMigration("212_siem_waiting.sql")); // again: it must be safe to re-run
     await q("insert into auth.users (id, email) values ($1, 'o@waiting.test')", [OWNER]);
   });
   afterAll(async () => {

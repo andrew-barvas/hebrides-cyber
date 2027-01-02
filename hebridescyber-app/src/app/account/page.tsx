@@ -15,6 +15,7 @@ import RequestAudit from "@/components/RequestAudit";
 import TeamSection from "@/components/TeamSection";
 import UsageCard from "@/components/UsageCard";
 import TwoFactor from "@/components/TwoFactor";
+import IdleSignOut from "@/components/IdleSignOut";
 import SignedInDevices from "@/components/SignedInDevices";
 import BrandingSection from "@/components/BrandingSection";
 import AccountDeletion from "@/components/AccountDeletion";
@@ -123,6 +124,8 @@ export default function AccountPage() {
       <TwoFactor />
 
       <SignedInDevices token={accessToken} />
+
+      <IdleSignOut />
 
       <RequestAudit token={accessToken} />
 

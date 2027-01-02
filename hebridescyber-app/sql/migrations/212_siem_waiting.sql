@@ -1,4 +1,4 @@
--- Migration 209: events a customer's monitoring system didn't accept, kept until
+-- Migration 212: events a customer's monitoring system didn't accept, kept until
 -- it does (src/lib/siemWaiting.ts).
 --
 --   siem_waiting                   one row per connection and event. It goes when
