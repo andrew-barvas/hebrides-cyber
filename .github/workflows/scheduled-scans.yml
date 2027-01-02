@@ -170,13 +170,15 @@ jobs:
           # deliberate bump). The API key is a random per-run value, never the
           # old literal "changeme": generated here, masked in the logs, and
           # handed to the worker step via $GITHUB_ENV so it never appears in the
-          # workflow file.
+          # workflow file. -silent: otherwise ZAP installs every newer add-on,
+          # scan rules included, at each start, and the digest pins only part of
+          # what runs.
           ZAP_KEY="$(openssl rand -hex 24)"
           echo "::add-mask::$ZAP_KEY"
           echo "ZAP_API_KEY=$ZAP_KEY" >> "$GITHUB_ENV"
           docker run -d --name zap -p 8090:8090 \
             ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
-            zap.sh -daemon -host 0.0.0.0 -port 8090 \
+            zap.sh -daemon -silent -host 0.0.0.0 -port 8090 \
             -config api.key="$ZAP_KEY" \
             -config api.addrs.addr.name=.* \
             -config api.addrs.addr.regex=true
