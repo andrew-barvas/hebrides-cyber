@@ -42,6 +42,7 @@ const BASE_NAMES: Record<string, string> = {
   backendExposure: "Exposed back-end services",
   jsSecrets: "Secrets in page scripts",
   graphql: "GraphQL",
+  aiTools: "AI tools open to the internet",
   // Only in older stored scans: the base suite no longer starts ZAP.
   zap: "Web application scan",
   threat_watch: "Threat Watch matching",

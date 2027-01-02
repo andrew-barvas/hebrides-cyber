@@ -169,6 +169,10 @@ const ATTACK_MAP: Record<string, Entry> = {
   "network-exposure.service-eol": { attack: ["T1190"], cwe: ["CWE-1104"] },
   "nmap.dangerous-port": EXPOSED_SERVICE,
   "ports.risky-port": EXPOSED_SERVICE,
+  "ai-tools.no-sign-in": { ...EXPOSED_SERVICE, cwe: ["CWE-306"] },
+  "ai-tools.unclaimed": { ...EXPOSED_SERVICE, cwe: ["CWE-306"] },
+  "ai-tools.known-flaw": SERVER_CVE,
+  "ai-tools.reachable": EXPOSED_SERVICE,
 
   // Known-vulnerable or unsupported software
   "recon.shodan-cves": SERVER_CVE,

@@ -286,6 +286,11 @@ const CURATED_MAP: Record<string, ComplianceRef[]> = {
   "graphql.introspection": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_16, ISO_OPERATIONS],
   "graphql.suggestions": [OWASP_CONFIG, CIS_16],
   "graphql.ide": [CE_SECURE_CONFIG, OWASP_CONFIG, ISO_OPERATIONS],
+  "ai-tools.no-sign-in": [CE_ACCESS, CE_SECURE_CONFIG, OWASP_ACCESS, OWASP_CONFIG, CIS_4, ISO_ACCESS],
+  "ai-tools.unclaimed": [CE_ACCESS, CE_SECURE_CONFIG, OWASP_ACCESS, OWASP_CONFIG, CIS_4, ISO_ACCESS],
+  "ai-tools.known-flaw": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_ASSETS, ISO_OPERATIONS, NIS2_ART21],
+  "ai-tools.reachable": [CE_FIREWALLS, OWASP_CONFIG, CIS_12, CIS_4, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "ai-tools.open-sign-up": [CE_ACCESS, OWASP_ACCESS, ISO_ACCESS],
 
   // --- DNS / email ---
   "dns.spf-missing": [CIS_9, ISO_COMMUNICATIONS],

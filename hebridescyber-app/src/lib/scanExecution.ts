@@ -1124,7 +1124,7 @@ export async function executeScan(
     metadata: { target_url: targetUrl, scan_profile: profile },
   });
 
-  const BASE_CHECK_NAMES = ["tls", "headers", "dns", "exposure", "directoryListing", "cloudMisconfig", "fingerprint", "ports", "recon", "safeBrowsing", "waybackDiscovery", "hibp", "playwright", "webapp", "wpVulnDb", "endOfLife", "subdomainCerts", "scriptInventory", "crawl", "backendExposure", "graphql", "businessLogic"];
+  const BASE_CHECK_NAMES = ["tls", "headers", "dns", "exposure", "directoryListing", "cloudMisconfig", "fingerprint", "ports", "recon", "safeBrowsing", "waybackDiscovery", "hibp", "playwright", "webapp", "wpVulnDb", "endOfLife", "subdomainCerts", "scriptInventory", "crawl", "backendExposure", "graphql", "businessLogic", "aiTools"];
   // Derived from EXTENDED_TOOL_NAMES, never a literal: this was a hand-typed
   // 26 against 36 real tool keys, so every non-safe scan under-reported its
   // own progress total. A literal just drifts again on the next tool added.
