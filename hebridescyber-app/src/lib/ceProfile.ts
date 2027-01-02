@@ -1,5 +1,5 @@
 // The one row per account behind the Cyber Essentials page's cloud services and
-// renewal date (ce_profiles, migration 210).
+// renewal date (ce_profiles, migration 211).
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { CloudService } from "./ceCloudServices";
 import { isMissingSchemaError } from "./dbErrors";
