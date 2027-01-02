@@ -40,6 +40,7 @@ import ScopePicker from "./ScopePicker";
 import ExploitReadinessPanel from "./ExploitReadinessPanel";
 import { ScopeRequests } from "@/components/engagements/ScopeRequests";
 import { SpeedLimit } from "@/components/engagements/SpeedLimit";
+import { SystemMap } from "@/components/engagements/SystemMap";
 import { TakeSystemOut } from "@/components/engagements/TakeSystemOut";
 import TestersPanel, { EngagementTesters } from "./TestersPanel";
 
@@ -668,6 +669,7 @@ function ScopeSection({ view, editable, busy, send, id, token, onDirty, onScopeC
           </Button>
         </div>
       )}
+      {view.scope.length > 0 && <SystemMap key={view.scope.map((h) => `${h.host}${h.included}`).join()} engagementId={id} accessToken={token} asTeam />}
     </Section>
   );
 }

@@ -2313,6 +2313,10 @@ Searches of the public threat list (`/threats`) that you want to be told about. 
 
 `PATCH { "send_to": "slack" }` sends one to `slack`, `teams` or `webhooks` instead (`threat.published`), after each update of the list. Pro and up: `403` `"code": "plan_required"` otherwise, and `409` for a channel that isn't connected. If the channel goes, or the plan no longer covers it, the search is emailed again. `GET` also returns `channels`, what the account can use now.
 
+### `GET /api/engagements/{id}/system-map`
+
+Which of the customer's systems probably share a server or a certificate with one being tested, from scans of the last 180 days: `{ "map": { "groups": [], "alone": [], "behind": [], "unknown": [], "truncated": false } }`. A group has its `addresses`, whether the `certificate` is shared, and its `systems`, each with a `place`: `in`, `left_out`, `taken_out` or `outside`. `unsure` means one of them may be behind a content network. `behind` names the network hiding a tested system's server, and `unknown` lists tested systems with no recent address. It sends nothing to any system. The engagement's owner and admins, logged-in session only.
+
 ### `GET /api/engagements/{id}/comparison`
 
 What changed since the penetration test this one repeats: `{ "comparison": { "previous": { "id", "reference" }, "still": [], "new": [], "gone": [] } }`, or `null` when it repeats none or either report isn't published. Each entry has `host`, `title`, `severity` and `note`. A finding in `gone` is only `fixed` if a retest showed that; otherwise the note says it wasn't found, wasn't tested or wasn't in scope. The engagement's owner and admins, logged-in session only.
