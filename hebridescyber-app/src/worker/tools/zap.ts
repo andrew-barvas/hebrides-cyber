@@ -9,6 +9,7 @@
 // When ZAP_API_URL is not set, returns gracefully.
 
 import type { Finding } from "../../lib/scanners/index";
+import { currentLeftOutPattern } from "../../lib/leftOut";
 import { outsideGuard } from "../../lib/publicNetwork";
 import { refuseIfPaced } from "../../lib/testPace";
 import { assertNotHalted, currentHalt } from "../../lib/toolHalt";
@@ -98,6 +99,12 @@ async function pollUntilDone(
  */
 async function runZapScan(base: string, kind: "spider" | "ascan", targetUrl: string, apiKey: string, intervalMs: number, timeoutMs: number): Promise<void> {
   assertNotHalted();
+  // The pages the customer never wants visited. Cleared first: ZAP keeps its list between scans.
+  const leftOut = currentLeftOutPattern();
+  if (leftOut) {
+    await zapPost(base, `/JSON/${kind}/action/clearExcludedFromScan/`, {}, apiKey);
+    await zapPost(base, `/JSON/${kind}/action/excludeFromScan/`, { regex: leftOut }, apiKey);
+  }
   const { scan } = await zapPost<{ scan: string }>(base, `/JSON/${kind}/action/scan/`, { url: targetUrl }, apiKey);
   const stop = () => zapPost(base, `/JSON/${kind}/action/stop/`, { scanId: scan }, apiKey);
   const release = currentHalt()?.onHalt(stop);

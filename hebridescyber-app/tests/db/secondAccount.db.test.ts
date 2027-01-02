@@ -132,7 +132,9 @@ const CASES: Case[] = [
   c("engagements/[id]/risks", "GET", "engagement"),
   c("engagements/[id]/testers", "GET", "engagement"),
   c("engagements/[id]/report", "GET", "engagement"),
+  c("engagements/[id]/calendar", "GET", "engagement"),
   c("engagements/[id]/comparison", "GET", "engagement"),
+  c("engagements/[id]/watch", "GET", "engagement"),
   c("engagements/[id]/report-json", "GET", "engagement"),
   c("engagements/[id]/report-pdf", "GET", "engagement"),
   c("engagements/[id]/report-docx", "GET", "engagement"),
@@ -648,6 +650,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
       await seed("threat_exposure_events", { owner, exposure_id: ids.exposure, kind: "opened", to_value: "exposed" });
       await seed("threat_exposure_events", { owner, exposure_id: ids.exposure, kind: "verified", to_value: "fixed" });
       await seed("ce_self_assessment", { owner, answer: "yes", note: HOST });
+      await seed("ce_profiles", { owner, cloud_services: JSON.stringify([{ name: HOST, mfa: "off" }]), certificate_expires_on: "2027-09-01" });
       await seed("m365_tenants", { owner, tenant_id: ids.target });
       // Not from just now: the activity feed for tools leaves out the last minute.
       await seed("audit_logs", { owner, actor: ANN, created_at: at(-1), action: "site_alert.sent", metadata: { title: HOST, channels: ["email"] } });

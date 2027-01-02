@@ -34,6 +34,7 @@ const detail = (over: Partial<DetailResponse> = {}, asset: Partial<DetailRespons
   internet_facing: { value: "yes", basis: "evidence", conflict: false, evidenceAt: "2026-12-10T00:00:00Z" },
   ownership: "confirmed",
   responsible_label: null,
+  last_test: null,
   sources: [
     { source: "monitored_target", discovered_via: null, first_linked_at: "2026-11-01T00:00:00Z", last_seen_at: null, removed_at: null, removed_reason: null },
     { source: "scan_inventory", discovered_via: "crt.sh", first_linked_at: "2026-11-02T00:00:00Z", last_seen_at: "2026-12-10T00:00:00Z", removed_at: null, removed_reason: null },
@@ -59,6 +60,35 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("the last penetration test", () => {
+  const shown = async (over: Partial<DetailResponse>, asset: Partial<DetailResponse["asset"]> = {}) => {
+    respond(200, detail(over, asset));
+    render(<AssetDetail token="t" id={ID} />);
+    await screen.findByText("History");
+  };
+
+  it("gives the dates, and a way to open the test", async () => {
+    await shown({ last_test: { on: "2026-11-05", retestedOn: "2026-12-20", reference: "ENG-2", engagementId: "e2" } });
+    expect(screen.getByRole("link", { name: "ENG-2" })).toHaveAttribute("href", "/dashboard/engagements/e2");
+    expect(screen.getByText("Fixes retested on")).toBeInTheDocument();
+  });
+
+  it("never says a site is untested, only that we haven't tested it", async () => {
+    await shown({});
+    expect(screen.getByText(/We don't know about tests by anyone else/)).toBeInTheDocument();
+  });
+
+  it("says when it couldn't be read, and leaves it out for a device", async () => {
+    await shown({ last_test: "unread" });
+    expect(screen.getByText(/couldn't read your tests/)).toBeInTheDocument();
+  });
+
+  it("isn't shown for a device", async () => {
+    await shown({ known: null }, { kind: "device", asset_key: "device:1" });
+    expect(screen.queryByText("Penetration tests")).toBeNull();
+  });
 });
 
 describe("eventText", () => {

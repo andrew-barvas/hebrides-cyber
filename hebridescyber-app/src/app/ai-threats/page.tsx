@@ -4,9 +4,13 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "AI-Driven Cyber Threats — Hebrides Cyber",
   description:
-    "Autonomous AI agents are now hacking SMEs for as little as $25 per target. Learn how AI-powered attacks work and how automated security scanning defends against them.",
+    "Criminals now use AI agents to break into online shops with very little human help. How the attacks work, and what a security scan can and can't find first.",
   alternates: { canonical: "/ai-threats" },
 };
+
+// Every figure below is from this report, dated 22 September 2026. Check it
+// again before changing one: $25 is the cost of a scan, not of a break-in.
+const SOURCE = "https://gambit.security/blog-posts/autonomous-ai-agents-online-retailers-25-a-company";
 
 type ThreatFact = {
   stat: string;
@@ -17,27 +21,27 @@ type ThreatFact = {
 const threatFacts: ThreatFact[] = [
   {
     stat: "$25",
-    label: "Average cost to compromise one business",
+    label: "Average cost of one completed scan",
     detail:
-      "The documented campaign spent $12k–18k in LLM API fees across all targets. With 27+ companies breached, the per-target cost was lower than a meal out.",
+      "By the operator's own count, over 101 scans. The whole campaign probably cost $12,000 to $18,000 in AI fees.",
   },
   {
     stat: "600k+",
     label: "Payment card records stolen",
     detail:
-      "Online retailers and SMEs with web-facing payment flows were the primary targets. The attackers harvested card data at industrial scale.",
+      "All from two of the companies. At least 27 were broken into, some further than others.",
   },
   {
     stat: "1,951",
-    label: "Commands typed by the human operator",
+    label: "Prompts typed by the human operator",
     detail:
-      "The AI agents did the rest. One person orchestrated the entire campaign across 260 sessions, mostly short instructions. The agents reasoned, planned, and executed autonomously.",
+      "Across 260 sessions, so only a few for each target. The AI agents did the rest.",
   },
   {
     stat: "633 hrs",
-    label: "Of autonomous scanning in one week",
+    label: "Of scanning in nine days",
     detail:
-      "146 deep-mode scans against 138 hosts. The agents ran in parallel, 24 hours a day, finding vulnerabilities faster than any human team could.",
+      "146 deep scans of 138 systems between 23 and 31 August 2026, many running at the same time.",
   },
 ];
 
@@ -50,9 +54,9 @@ type DefencePoint = {
 const defencePoints: DefencePoint[] = [
   {
     icon: "🔍",
-    title: "Same vulnerability classes, detected first",
+    title: "The openings attackers look for",
     description:
-      "AI attack agents exploit OWASP Top 10 vulnerabilities: injection, XSS, SSRF, authentication bypass, exposed endpoints. Our automated checks look for exposed endpoints, known flaws and weak settings that these attacks rely on, so you can fix them first.",
+      "Exposed admin pages, known flaws in old software and weak settings make a break-in easier. Our automated checks look for these, so you can fix them first.",
   },
   {
     icon: "🛡️",
@@ -121,12 +125,13 @@ export default function AiThreatsPage() {
             <span className="text-cybertext/60">$</span> alert --level=critical --source=ai-agent-campaign
           </p>
           <h1 className="mx-auto max-w-3xl text-4xl font-bold sm:text-5xl">
-            AI agents are now hacking businesses for $25 each
+            Criminals are using AI agents to break into online shops
           </h1>
           <p className="mx-auto mt-4 max-w-2xl text-cybertext/70">
-            In 2026, autonomous AI tools were chained together to compromise 27+ companies and steal
-            over 600,000 payment card records. The entire campaign cost less than $18,000 in AI
-            compute. Your business is a target. Here&apos;s what you can do about it.
+            In 2026, one campaign used three AI tools to break into at least 27 companies and steal
+            over 600,000 payment card records. They include large firms: a Fortune 500 hospitality company
+            and a major US airline. But when an attack costs this little, smaller
+            businesses are worth trying too. Here&apos;s what you can do about it.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
@@ -151,11 +156,14 @@ export default function AiThreatsPage() {
           <p className="mb-1 font-mono text-xs text-neon/60">// the documented attack campaign</p>
           <h2 className="mb-4 text-2xl font-bold">What happened</h2>
           <p className="text-sm text-cybertext/70 leading-relaxed mb-6">
-            Between July and September 2026, a threat actor used three open-source AI agent tools
-            &mdash; Strix for vulnerability discovery, Cairn for autonomous exploitation, and Hermes
-            for orchestration &mdash; to systematically breach online retailers and small businesses.
-            The campaign was documented by Palo Alto Unit 42, Gambit Security, BleepingComputer, and
-            SecurityWeek. It is reportedly still active.
+            The campaign began in July 2026 and mostly went after online shops. It used three
+            open-source tools: Strix to find weaknesses, Cairn to break in, and Hermes to run the
+            work. The figures here come from a report by{" "}
+            <a href={SOURCE} target="_blank" rel="noopener noreferrer" className="text-neon hover:underline">
+              Gambit Security
+            </a>
+            , dated 22 September 2026. It said then that the attacks were still going on, and that it
+            had acted to take down the servers it found.
           </p>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -195,7 +203,7 @@ export default function AiThreatsPage() {
               <span className="shrink-0 w-8 h-8 rounded-full bg-neon/10 border border-neon/30 flex items-center justify-center text-neon text-sm font-bold">4</span>
               <div>
                 <p className="text-sm font-semibold text-cybertext">Data theft</p>
-                <p className="text-sm text-cybertext/70">Payment card details, customer records, and credentials are extracted and sold. The tools run 24/7, targeting hundreds of businesses in parallel.</p>
+                <p className="text-sm text-cybertext/70">Payment card details, customer records, and credentials are extracted and sold. The tools run 24/7, targeting many businesses at once.</p>
               </div>
             </div>
           </div>
@@ -207,8 +215,9 @@ export default function AiThreatsPage() {
           <h2 className="mb-4 text-2xl font-bold">What our scans catch</h2>
           <p className="text-sm text-cybertext/70 leading-relaxed mb-6">
             Our automated Security Score scan looks for the exposed files, outdated software and weak
-            settings these agents go for first, so you can fix them. It doesn&apos;t attack your site, so
-            it can&apos;t find every flaw an attacker could.
+            settings that make an attack easier, so you can fix them. It doesn&apos;t attack your site, so
+            it can&apos;t find every flaw an attacker could. For example, it doesn&apos;t test for
+            SQL injection, which is how one of the break-ins in the report began.
           </p>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -221,10 +230,10 @@ export default function AiThreatsPage() {
         {/* CTA */}
         <div className="rounded-xl border border-neon/30 bg-cyberpanel p-8 text-center">
           <p className="mb-1 font-mono text-xs text-neon/60">// don&apos;t wait for the attackers</p>
-          <h2 className="mb-2 text-2xl font-bold">Find out what an AI agent would find on your site</h2>
+          <h2 className="mb-2 text-2xl font-bold">Find the easy openings on your site first</h2>
           <p className="mb-6 text-cybertext/70">
-            Free automated scan, one-page report, no commitment. If an attacker can compromise your
-            business for $25, knowing your vulnerabilities first is the best investment you can make.
+            Create a free account, prove you own your site and run one free scan. You&apos;ll get a
+            report in plain English, with what to fix first.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link

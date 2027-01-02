@@ -5,6 +5,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { memoryDb, type MemoryDb } from "./threatWatch/testDb";
 
+const { loadScanReport } = vi.hoisted(() => ({ loadScanReport: vi.fn() }));
+vi.mock("./scanReportLoader", () => ({ loadScanReport }));
+
 vi.mock("./ownership", () => ({
   validateNoSsrf: vi.fn(async (url: string) => {
     if (url.includes("169.254.")) throw new Error("private address");
@@ -158,5 +161,57 @@ describe("helpers", () => {
     const db = memoryDb({ webhook_deliveries: [{ id: "old", status: "dead", created_at: "2026-11-01T00:00:00.000Z" }, { id: "new", status: "succeeded", created_at: "2026-12-14T00:00:00.000Z" }] });
     expect(await deleteOldDeliveries(db.client, T0)).toEqual({ deleted: 1, error: null });
     expect(db.rows("webhook_deliveries").map((r) => r.id)).toEqual(["new"]);
+  });
+});
+
+describe("a kept scan.completed", () => {
+  const hook = { id: "wh1", owner: OWNER, url: "https://hooks.example.test/hc", secret: "whsec_test", failure_count: 1, disabled_at: null, events: ["scan.completed"] };
+  const kept = { id: "d1", owner: OWNER, webhook_id: "wh1", event_id: "evt_abcdef0123456789", event_type: "scan.completed", payload: { event: "scan.completed", data: { scan_id: "scan-1" } }, status: "pending", attempt: 1, next_attempt_at: T0.toISOString() };
+  const ok = () => vi.fn(async () => new Response("ok", { status: 200 }));
+  function db() {
+    const d = memoryDb({ webhooks: [{ ...hook }], webhook_deliveries: [{ ...kept }] });
+    d.setNow(T0.toISOString());
+    return d;
+  }
+  beforeEach(() => {
+    loadScanReport.mockReset();
+  });
+
+  it("is sent with the whole report, the same shape as the first time", async () => {
+    const report = { scan_id: "scan-1", score: 80, findings: [{ check_id: "a" }] };
+    loadScanReport.mockResolvedValue({ ok: true, report });
+    const d = db();
+    const fetchImpl = ok();
+    expect(await deliverDueWebhooks(d.client, { fetchImpl, now: () => T0 })).toMatchObject({ succeeded: 1, errors: [] });
+    expect(loadScanReport).toHaveBeenCalledWith(d.client, OWNER, "scan-1");
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, { body: string; headers: Record<string, string> }];
+    expect(JSON.parse(init.body)).toEqual({ event: "scan.completed", sent_at: T0.toISOString(), data: report });
+    expect(init.headers).toMatchObject({ "hc-delivery-id": "d1", "hc-event-id": "evt_abcdef0123456789", "hc-event": "scan.completed" });
+    expect(verifySignatureHeader("whsec_test", init.body, init.headers["hc-signature"])).toBe(true);
+  });
+
+  it("ends when the scan has been deleted, without blaming the endpoint", async () => {
+    loadScanReport.mockResolvedValue({ ok: false, status: 404, error: "Scan not found" });
+    const d = db();
+    const fetchImpl = ok();
+    expect(await deliverDueWebhooks(d.client, { fetchImpl, now: () => T0 })).toMatchObject({ dead: 1, errors: [] });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(d.rows("webhook_deliveries")[0]).toMatchObject({ status: "dead", error: "This scan is no longer here." });
+    expect(d.rows("webhooks")[0].failure_count).toBe(1);
+  });
+
+  it.each([
+    ["can't be read", () => loadScanReport.mockResolvedValue({ ok: false, status: 500, error: undefined, cause: { message: "down" } })],
+    ["read throws", () => loadScanReport.mockRejectedValue(new Error("down"))],
+  ])("waits and says so when the report %s, without blaming the endpoint", async (_name, arrange) => {
+    arrange();
+    const d = db();
+    const fetchImpl = ok();
+    const r = await deliverDueWebhooks(d.client, { fetchImpl, now: () => T0 });
+    expect(r).toMatchObject({ retrying: 1, dead: 0 });
+    expect(r.errors).toHaveLength(1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(d.rows("webhook_deliveries")[0]).toMatchObject({ status: "pending", attempt: 2 });
+    expect(d.rows("webhooks")[0].failure_count).toBe(1);
   });
 });

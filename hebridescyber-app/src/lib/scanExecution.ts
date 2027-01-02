@@ -12,7 +12,7 @@ import { sendTracked } from "./chatAlertHealth";
 import { pickRepoForTarget, type RepoConnectionRow } from "./repoTargets";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { runAllChecks, summariseResults, scoreFromFindings, generateAiSummary, enrichFindingsWithCvss, enrichFindingsWithThreatIntel, type Finding } from "./scanners";
-import { buildScanReport, findPreviousFindings, type ScanReport } from "./scanReport";
+import { buildScanReport, findPreviousFindings, type ScanReport, type ScanResultRow } from "./scanReport";
 import { queueNewFindings } from "./scanEvents";
 import { dispatchScanCompletedWebhooks } from "./webhooks";
 import { sendSlackAlert } from "./slack";
@@ -63,7 +63,7 @@ import { getComplianceRefs } from "./scanners/compliance";
 import { applyAttackRefs } from "./scanners/attackMap";
 import { getFixDifficulty, estimateFixMinutes } from "./scanners/fixDifficulty";
 import { activeTestingEnabled } from "./activeTesting";
-import { applyActiveTestingSwitch, resolveToolConfig, isNonIntrusiveProfile, needsActiveTesting, EXTENDED_TOOL_NAMES, type ScanProfile, type ExtendedToolName } from "./scanProfiles";
+import { applyActiveTestingSwitch, resolveToolConfig, isNonIntrusiveProfile, needsActiveTesting, notRunForLeftOut, EXTENDED_TOOL_NAMES, type ScanProfile, type ExtendedToolName } from "./scanProfiles";
 import { applyKillSwitch, disabledToolsForScan, loadKillSwitchRows } from "./toolKillSwitch";
 import { getCmsType } from "./scanners/fingerprint";
 import { syncAssetInventory } from "./assetInventory";
@@ -79,7 +79,7 @@ import type { ReconResult } from "./scanners/recon";
 import { sendCriticalAlertEmail } from "./scanAlerts";
 import { sendScanCompletionEmail } from "./scanCompletionEmail";
 import { autoCloseFixedFindingTickets } from "./ticketAutoClose";
-import { hostOf, syncFindingLifecycle } from "./findingLifecycle";
+import { canDetectFromResults, hostOf, syncFindingLifecycle } from "./findingLifecycle";
 import { assessFindings, attachExploitability, type ExploitabilityAssessment } from "./exploitability";
 import { persistAssessments, supersedeAssessments } from "./exploitability/persist";
 import { consolidateFindings } from "./findingConsolidation";
@@ -100,7 +100,8 @@ import { triggerOncallAlerts, resolveOncallAlerts } from "./oncallAlerts";
 import { pushNewCriticals } from "./pushAlerts";
 import { logAuditEvent } from "./audit";
 import { assertNotHalted, currentHalt } from "./toolHalt";
-import type { SpeedLimitResult } from "./checkGaps";
+import type { LeftOutResult, SpeedLimitResult } from "./checkGaps";
+import { currentLeftOut } from "./leftOut";
 import { forwardToSiem } from "./siemIntegration";
 import { runCloudPostureChecks } from "./scanners/cloudPosture";
 import { runProwlerIam } from "../worker/tools/prowlerIam";
@@ -223,7 +224,8 @@ export async function runExtendedTools(
   // Every scan and recheck comes through here, so the active-testing switch is
   // applied here too, whatever the caller worked out from the profile.
   const heldBack = !activeTestingEnabled();
-  const toolConfig = applyActiveTestingSwitch(requestedTools);
+  const toolConfig = { ...applyActiveTestingSwitch(requestedTools) };
+  if (currentLeftOut()) for (const name of notRunForLeftOut(toolConfig)) toolConfig[name] = false;
   const nonIntrusive = profileIsNonIntrusive || heldBack;
 
   // Each entry below is gated on toolConfig.<name> — a disabled tool
@@ -1098,6 +1100,7 @@ export async function executeScan(
   // The base checks' own results, so finding lifecycle can tell which of
   // them actually ran (an errored check's silence is not a fix).
   let baseResults: Record<string, unknown> | undefined;
+  let stored: ScanResultRow["results"] = {};
   // Which findings the extended suite produced — finding lifecycle needs it
   // so a passive scan can never mark an active-tool finding fixed.
   const extendedCheckIds = new Set<string>();
@@ -1124,7 +1127,7 @@ export async function executeScan(
     metadata: { target_url: targetUrl, scan_profile: profile },
   });
 
-  const BASE_CHECK_NAMES = ["tls", "headers", "dns", "exposure", "directoryListing", "cloudMisconfig", "fingerprint", "ports", "recon", "safeBrowsing", "waybackDiscovery", "hibp", "playwright", "webapp", "wpVulnDb", "endOfLife", "subdomainCerts", "scriptInventory", "crawl", "backendExposure", "graphql", "businessLogic"];
+  const BASE_CHECK_NAMES = ["tls", "headers", "dns", "exposure", "directoryListing", "cloudMisconfig", "fingerprint", "ports", "recon", "safeBrowsing", "waybackDiscovery", "hibp", "playwright", "webapp", "wpVulnDb", "endOfLife", "subdomainCerts", "scriptInventory", "crawl", "backendExposure", "graphql", "businessLogic", "aiTools"];
   // Derived from EXTENDED_TOOL_NAMES, never a literal: this was a hand-typed
   // 26 against 36 real tool keys, so every non-safe scan under-reported its
   // own progress total. A literal just drifts again on the next tool added.
@@ -1148,6 +1151,10 @@ export async function executeScan(
     // A cancelled scan goes no further than the checks already under way.
     assertNotHalted();
     baseResults = results;
+    // Stored with the scan, so the report and the next comparison know what wasn't looked at.
+    const own = currentLeftOut();
+    const leftOut: LeftOutResult | null = own ? { status: "checked", paths: own.paths, notRun: [], since: own.since ?? null } : null;
+    if (leftOut) Object.assign(results, { leftOut });
     ({ findings } = summariseResults(results));
 
     await updateScanProgress(supabaseAdmin, scanId, {
@@ -1183,6 +1190,7 @@ export async function executeScan(
         crawl && crawl.status !== "error" && (crawl.status === "checked" || (crawl.documentUrls?.length ?? 0) > 0)
           ? (crawl.documentUrls ?? [])
           : null;
+      if (leftOut) leftOut.notRun = notRunForLeftOut(toolConfig);
       const toolOutcome = await runExtendedTools(targetUrl, githubRepo, savedLogin, detectedTechnologies, toolConfig, supabaseAdmin, ownerId, crawl && crawl.status !== "error" ? crawl.pages.map((p) => p.url) : [], isNonIntrusiveProfile(profile), crawlDocumentUrls, review);
       extended = toolOutcome.extended;
       assertNotHalted();
@@ -1422,9 +1430,10 @@ export async function executeScan(
     const { error: clearError } = await supabaseAdmin.from("scan_results").delete().eq("scan_id", scanId);
     if (clearError) throw new Error(clearError.message);
 
+    stored = { ...results, ...(extended ? { extended } : {}), findings, threat_watch: threatWatch, ...(written.aiWritten ? { summary_by_ai: true } : {}), ...(toolchain ? { toolchain } : {}) };
     const { error: resultsError } = await supabaseAdmin.from("scan_results").insert({
       scan_id: scanId,
-      results: { ...results, ...(extended ? { extended } : {}), findings, threat_watch: threatWatch, ...(written.aiWritten ? { summary_by_ai: true } : {}), ...(toolchain ? { toolchain } : {}) },
+      results: stored,
       summary,
       score,
     });
@@ -1522,7 +1531,9 @@ export async function executeScan(
   // without new/fixed-finding comparison, same as a genuine first-ever scan.
   const completedAt = new Date().toISOString();
   const scanRow = { id: scanId, owner: ownerId, target_url: targetUrl, status: "completed", created_at: completedAt };
-  const resultRow = { results: { findings, threat_watch: threatWatch }, summary, score, created_at: completedAt };
+  // All of what was stored, not only the findings: which checks ran is what
+  // tells a fix from a check that failed this time.
+  const resultRow = { results: stored, summary, score, created_at: completedAt };
   let report: ScanReport;
   try {
     const previous = await findPreviousFindings(supabaseAdmin, ownerId, scanId, targetUrl, completedAt);
@@ -1562,7 +1573,7 @@ export async function executeScan(
     await sendScanCompletionEmail(supabaseAdmin, ownerId, report);
     // Opt-in and off by default — no-ops entirely unless the owner enabled
     // auto-close on their Jira/Linear integration.
-    await autoCloseFixedFindingTickets(supabaseAdmin, ownerId, report);
+    await autoCloseFixedFindingTickets(supabaseAdmin, ownerId, report, canDetectFromResults(stored));
     // E-54: page on-call via PagerDuty/Opsgenie for new critical findings,
     // and resolve those incidents/alerts once a later scan confirms fixed.
     await triggerOncallAlerts(supabaseAdmin, ownerId, report);

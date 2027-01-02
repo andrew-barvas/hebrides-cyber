@@ -72,7 +72,7 @@ const fail = (error: { message: string }): never => {
 
 // ---- Penetration-test findings ----
 
-export type TestWork = { engagement_id: string; host: string; check_id: string; assignee: string | null; due_on: string | null; status: TestWorkStatus; status_at: string; issue_key: string | null; issue_url: string | null; updated_at?: string; /** Who the owner agreed may see how to fix it (migration 216). It counts only while they are also the assignee. */ details_shared_with?: string | null };
+export type TestWork = { engagement_id: string; host: string; check_id: string; assignee: string | null; due_on: string | null; status: TestWorkStatus; status_at: string; issue_key: string | null; issue_url: string | null; updated_at?: string; /** Who the owner agreed may see how to fix it (migration 220). It counts only while they are also the assignee. */ details_shared_with?: string | null };
 export type TestFinding = {
   id: string;
   engagementId: string;

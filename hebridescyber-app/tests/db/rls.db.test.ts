@@ -64,6 +64,7 @@ const KEY_TABLES: TableSpec[] = [
   { table: "dmarc_reports", ownerCol: "owner", insert: "insert into dmarc_reports (owner, domain, org_name, report_id) values ($1, 'new.test', 'google.com', 'rpt-new')" },
   { table: "dmarc_ingest_tokens", ownerCol: "owner", insert: "insert into dmarc_ingest_tokens (owner, token) values ($1, 'tok-new-0123456789abcdef')" },
   { table: "ce_self_assessment", ownerCol: "owner", insert: "insert into ce_self_assessment (owner, control, question_key, answer) values ($1, 'Malware protection', 'malware.protection', 'yes')" },
+  { table: "ce_profiles", ownerCol: "owner", insert: "insert into ce_profiles (owner) values ($1)" },
   { table: "uptime_monitors", ownerCol: "owner", insert: "insert into uptime_monitors (owner, target_url, provider, external_id) values ($1, 'https://new.test', 'uptimerobot', '999')" },
   { table: "custom_nuclei_templates", ownerCol: "owner", insert: "insert into custom_nuclei_templates (owner, template_id, name, severity, yaml) values ($1, 'new-check', 'n', 'low', 'y')" },
   { table: "m365_tenants", ownerCol: "owner", insert: "insert into m365_tenants (owner, tenant_id) values ($1, '99999999-9999-9999-9999-999999999999')" },
@@ -104,7 +105,7 @@ const SERVICE_WRITE_ONLY = [
   "emerging_threat_alerts", "repo_connections", "verifications", "scan_jobs",
   "deletion_requests", "asset_inventory", "dns_snapshots", "offensive_scan_authorizations",
   "lookalike_domain_sweeps", "lookalike_domains", "cloud_credentials", "sla_policies",
-  "dmarc_reports", "dmarc_ingest_tokens", "ce_self_assessment", "uptime_monitors", "custom_nuclei_templates", "m365_tenants",
+  "dmarc_reports", "dmarc_ingest_tokens", "ce_self_assessment", "ce_profiles", "uptime_monitors", "custom_nuclei_templates", "m365_tenants",
   "exploitability_assessments", "engagements", "engagement_scope_hosts", "exploit_chains",
   "questionnaires", "questionnaire_answers", "kit_items", "finding_comments",
   "threat_alert_routes", "webhook_deliveries",
@@ -188,6 +189,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await q("insert into dmarc_reports (owner, domain, org_name, report_id) values ($1, $2, 'google.com', $3)", [o, h, `rpt-${h}`]);
       await q("insert into dmarc_ingest_tokens (owner, token) values ($1, $2)", [o, `tok-${h}-0123456789abcdef`]);
       await q("insert into ce_self_assessment (owner, control, question_key, answer) values ($1, 'Malware protection', 'malware.protection', 'yes')", [o]);
+      await q("insert into ce_profiles (owner) values ($1)", [o]);
       await q("insert into uptime_monitors (owner, target_url, provider, external_id) values ($1, $2, 'uptimerobot', $3)", [o, `https://${h}`, `ext-${h}`]);
       await q("insert into custom_nuclei_templates (owner, template_id, name, severity, yaml) values ($1, $2, 'n', 'low', 'y')", [o, `chk-${h.replace(/[^a-z0-9]/g, "-")}`]);
       await q("insert into uptime_integrations (owner, provider, api_key) values ($1, 'uptimerobot', 'enc:k')", [o]);
@@ -535,7 +537,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         },
         async (eng) => {
           await expectServiceRoleOnly(["engagement_finding_work", "engagement_finding_returns", "engagement_reminders"]);
-          // A colleague can be let see one (216), and it isn't left pointing at nobody.
+          // A colleague can be let see one (220), and it isn't left pointing at nobody.
           expect(await asActor(db, service, (c) => attempt(c, "update engagement_finding_work set details_shared_with = $1", [A]))).toMatchObject({ ok: true });
           expect(await asActor(db, service, (c) => attempt(c, "update engagement_finding_work set details_shared_with = gen_random_uuid()", []))).toMatchObject({ ok: false, code: "23503" });
           // Reminded of each date once, and of nothing but a date.

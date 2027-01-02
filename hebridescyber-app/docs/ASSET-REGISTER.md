@@ -729,7 +729,7 @@ A run that fails for an owner three times in a row raises one Sentry event
 
 ### 7.3 Connected cloud accounts (SC-35, migration 187)
 
-`src/lib/cloudSystems/` reads the lists a connected Azure or AWS account keeps
+`src/lib/cloudSystems/` reads the lists a connected Azure, AWS or Cloudflare account keeps
 of its own resources, and puts every one that is open to the internet on the
 register as a `web_host`. It runs daily after the reconcile
 (`npm run assets:cloud`), and when a customer connects an account or presses
@@ -743,6 +743,11 @@ register as a `web_host`. It runs daily after the reconcile
   uses: EC2 instances and Elastic IPs in use, internet-facing load balancers,
   CloudFront, RDS instances marked public, and S3 buckets open by policy or
   access list.
+- **Cloudflare** (a token with Zone Read and DNS Read, migration 219): every A,
+  AAAA and CNAME name in each active zone, with what it points to. Wildcards,
+  names with a label that starts with `_`, and names that point to a private
+  address without Cloudflare in front are left out. A token that can see no zone
+  counts as refused, so it never clears the list.
 - **Not listed:** private systems, IPv6-only ones, Google Cloud, and AWS
   services other than these (API Gateway, Lambda URLs and Lightsail, for
   example). A host reached only through a public IP appears as that address.
@@ -830,6 +835,15 @@ spreadsheet formula injection. **CSV only: no XLSX, no new npm dependency**
 (THREAT-WATCH.md §11: master's deploy size). Streamed, capped at 20,000 rows,
 rate limited, and audited (`asset.exported`, with the filter and the row
 count, never the rows).
+
+### 8.4b When a website was last penetration tested
+
+Built with batch 52 (`src/lib/assetRegister/lastTests.ts`): a column in the
+list and the CSV, and a card on the asset's page. It is read from published
+engagement reports, not stored: the newest one whose scope still included the
+site, with its latest retest. A draft report, a system left out and one taken
+out part-way don't count. We know only about our own tests, so the register
+says "None with us", never "never tested", and a failed read says so.
 
 ### 8.4a Importing a list
 

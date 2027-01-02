@@ -13,6 +13,7 @@ import { planGates } from "../planAccess";
 import { forPublicLog } from "../publicLog";
 import { listAwsSystems } from "./aws";
 import { listAzureSystems, type AzureCredentials } from "./azure";
+import { listCloudflareSystems } from "./cloudflare";
 import { isCloudService, type CloudListing, type CloudService } from "./types";
 
 export type LookOutcome =
@@ -35,6 +36,7 @@ function platformKeys(env: Record<string, string | undefined> = process.env): Aw
 
 export const listCloudSystems: Lister = async (provider, c, signal) => {
   if (provider === "azure" && c.tenantId) return listAzureSystems(c as unknown as AzureCredentials, { signal });
+  if (provider === "cloudflare" && c.apiToken) return listCloudflareSystems({ apiToken: c.apiToken }, { signal });
   if (provider !== "aws") return null;
   if (c.authMode === "role") {
     const platform = platformKeys();

@@ -13,6 +13,7 @@
 // Last, the AJAX spider crawls the app's scripted page (/spa) in a real browser,
 // and the app says whether anything went to another host.
 import { describe, it, expect } from "vitest";
+import { leavingOut } from "../../lib/leftOut";
 import { runZap } from "./zap";
 import { runZapAjaxSpider } from "./zapAjaxSpider";
 
@@ -38,6 +39,24 @@ describe.skipIf(process.env.RUN_TOOL_INTEGRATION !== "1")("ZAP against the local
     const { scans } = (await res.json()) as { scans: unknown[] };
     expect(scans, "passive-only mode must not start an active scan").toEqual([]);
   }, 300_000);
+
+  it("keeps the spider away from a page on the customer's list", async () => {
+    const api = `${process.env.ZAP_API_URL}/JSON`;
+    const key = `apikey=${encodeURIComponent(process.env.ZAP_API_KEY ?? "")}`;
+    const crawled = async () => {
+      const { scans } = (await (await fetch(`${api}/spider/view/scans/?${key}`)).json()) as { scans: { id: string }[] };
+      const last = scans.map((s) => Number(s.id)).sort((a, b) => b - a)[0];
+      const { results } = (await (await fetch(`${api}/spider/view/results/?scanId=${last}&${key}`)).json()) as { results: string[] };
+      return results.map((u) => new URL(u).pathname);
+    };
+    expect((await runZap(`${base}/`, { passiveOnly: true })).status).toBe("completed");
+    expect(await crawled()).toContain("/item");
+    const held = await leavingOut({ host: new URL(base).hostname, paths: ["/item"] }, () => runZap(`${base}/`, { passiveOnly: true }));
+    expect(held.status).toBe("completed");
+    const after = await crawled();
+    expect(after).toContain("/search");
+    expect(after).not.toContain("/item");
+  }, 420_000);
 
   it("completes a spider + active scan and returns well-formed alerts", async () => {
     // Target the home page so ZAP's spider discovers the <form> and the links

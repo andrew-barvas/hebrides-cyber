@@ -207,7 +207,7 @@ describe("GET /api/asset-register?format=csv", () => {
     const lines = rows(res);
     expect(lines).toHaveLength(1002);
     expect(new Set(lines.map((l) => l.split(",")[0])).size).toBe(1002);
-    expect(lines[0]).toBe("name,your_name,kind,owner,criticality,environment,internet_facing,whose,status,seen_by,first_seen,last_seen");
+    expect(lines[0]).toBe("name,your_name,kind,owner,criticality,environment,internet_facing,whose,status,seen_by,first_seen,last_seen,last_penetration_test");
     expect(lines[1]).toContain("host-0000.example,'=HYPERLINK(1),Website host,admin@shop.example,Normal,,Yes,Not decided,Active");
     expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "asset.exported", actorId: OWNER, ownerId: OWNER, metadata: expect.objectContaining({ count: 1001 }) }));
   });
@@ -235,6 +235,20 @@ describe("GET /api/asset-register?format=csv", () => {
 });
 
 describe("GET /api/asset-register/[id]", () => {
+  it("says when a website was last tested, and names the test only to the owner", async () => {
+    Object.assign(holder.db.tables, {
+      engagements: [{ id: "e1", owner: OWNER, reference: "ENG-1" }],
+      engagement_reports: [{ id: "r1", engagement_id: "e1", owner: OWNER, status: "published", published_at: "2026-11-05T10:00:00Z" }],
+      engagement_scope_hosts: [{ id: "s1", engagement_id: "e1", owner: OWNER, host: "shop.example", included: true, removed_at: null }],
+      engagement_report_items: [],
+    });
+    expect(json(await call(itemHandler, "GET", { query: { id: WEB } })).last_test).toEqual({ on: "2026-11-05", retestedOn: null, reference: "ENG-1", engagementId: "e1" });
+    const list = json(await call(listHandler, "GET")).assets as Array<{ id: string; last_test: unknown }>;
+    expect(Object.fromEntries(list.map((a) => [a.id, a.last_test]))).toEqual({ [WEB]: { on: "2026-11-05", retestedOn: null }, [SUB]: null, [DEVICE]: null });
+    as(ADMIN);
+    expect(json(await call(itemHandler, "GET", { query: { id: WEB, account: OWNER } })).last_test).toEqual({ on: "2026-11-05", retestedOn: null });
+  });
+
   it("shows the context, sources, history, what we know and what the caller may edit", async () => {
     const res = await call(itemHandler, "GET", { query: { id: WEB } });
     expect(res._getStatusCode()).toBe(200);

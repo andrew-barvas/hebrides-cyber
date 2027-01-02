@@ -49,6 +49,11 @@ leaves the list, and comes back if a newer certificate appears.
 "Confirmed fixed" always means we checked. Nobody can set it by hand. A claimed fix
 goes back to "In progress" if a later scan or retest still finds the problem.
 
+A test finding marked as fixed waits for a retest, and its row links to the form. The form
+starts with those findings ticked, and the customer can change that and still has to give
+permission. A finding that a retest showed fixed can be chosen again only while a later scan
+sees it. Nothing is asked for, and no retest is used, until they send the form.
+
 ## After a retest
 
 A fixed weakness can come back with a new release. The scanner already looks for
@@ -62,8 +67,18 @@ recorded after the retest. No extra traffic is sent and no scan is started.
   finding. A scanner that reads a version number can't see every patch, so its
   report says nothing about the fix.
 - **Marked as a false positive, accepted or snoozed** in the scan findings: it isn't put back.
-- **Not seen:** nothing is said, because no scan may have looked. That includes
-  findings a person wrote by hand, which have no check behind them.
+- **Not seen:** the report on the engagement page gives the date of the last scan that
+  could have seen it and didn't (`watchFixed`, `/api/engagements/<id>/watch`). A scan
+  that didn't run that check, or whose check failed, doesn't count.
+- **Nobody looked:** it says we can't be sure any scan since the retest has. When there are too many
+  scans to open, or their results have been deleted, it says nothing.
+
+A finding a person wrote by hand, or brought in from another tool, has no scan check of its
+own, and the page says so. If a regular scan finds the same weakness, an admin can choose
+that check under "Watch for it coming back" (`engagement_findings.watch_check_id`, migration
+217). Only checks a scan has reported on that system can be chosen. From then on it is
+watched, and the customer told, in the same way. It starts no scan. If it comes back, the
+scan's own finding is on the list too, because it is a different check.
 
 ## When something can't be read
 
@@ -89,7 +104,7 @@ and never shows "Nothing to do" for a list with a part missing.
 
 The owner gives a penetration-test finding to a colleague, then ticks "Let them see
 what this means and how to fix it". It is off until they do, for each finding
-(`details_shared_with`, migration 216). The colleague then sees it at the top of
+(`details_shared_with`, migration 220). The colleague then sees it at the top of
 their own work list (`GivenToMe.tsx`, `/api/work/given`, `givenFindings.ts`): what it
 is, what it means, how to fix it and its date. They don't see our evidence, the
 screenshots, the report or the rest of the test.

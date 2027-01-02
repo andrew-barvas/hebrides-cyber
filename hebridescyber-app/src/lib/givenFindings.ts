@@ -1,5 +1,5 @@
 // The penetration-test findings somebody on a team has been given to fix, where
-// the account's owner agreed they may see how (migration 216, docs/WORK-LIST.md).
+// the account's owner agreed they may see how (migration 220, docs/WORK-LIST.md).
 //
 // They see what it is, what it means and how to fix it. They don't see our
 // evidence, the screenshots, the report or anything else in the test.

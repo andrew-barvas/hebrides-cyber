@@ -3,10 +3,10 @@
 // The retest half of the ticket lifecycle: create-ticket.ts opens an issue
 // and records it in ticket_links, and this closes that issue once the
 // finding stops appearing. The "did it stop appearing" judgement is not made
-// here — ScanReport.fixed_findings already carries it, computed by
-// findingsDiff.ts against the previous scan of the same host, keyed on the
-// same check_id the ledger uses. So this is a ledger lookup and two API
-// calls, not a second opinion about what counts as fixed.
+// here. ScanReport.fixed_findings carries what this scan found fixed, and
+// finding_lifecycle what an earlier one did: a close the tracker refused then
+// is tried again after each scan, because this scan has nothing new to say
+// about it. A scan that couldn't have seen the finding closes nothing.
 //
 // OPT-IN, and off unless ticket_integrations.auto_close_enabled is true
 // (see sql/migrations/016_ticket_links.sql). Transitioning an issue in
@@ -24,6 +24,7 @@ import {
   findTicketIntegration,
   markTicketLinkClosed,
   ticketHostOf,
+  type TicketLink,
 } from "./ticketLinks";
 import type { ScanReport } from "./scanReport";
 import { forPublicLog } from "./publicLog";
@@ -37,19 +38,51 @@ export type AutoCloseSummary = {
 
 const NOOP: AutoCloseSummary = { closed: 0, failed: 0, stillOpen: 0 };
 
+/** Could this scan have seen the finding? From canDetectFromResults (findingLifecycle.ts). */
+export type CouldSee = (finding: { checkId: string; lastSeenAt?: string | null }) => boolean;
+
+/**
+ * Which of these tickets' findings, not in this scan, an earlier one saw fixed
+ * after the ticket was opened. None when that can't be read: the next scan asks
+ * again. The history alone isn't enough: folding a duplicate into another
+ * finding also marks its row resolved, so this scan must have looked as well.
+ */
+async function fixedEarlier(supabaseAdmin: SupabaseClient, ownerId: string, host: string, links: TicketLink[], couldSee: CouldSee): Promise<string[]> {
+  const fixed: string[] = [];
+  for (let i = 0; i < links.length; i += 100) {
+    const some = links.slice(i, i + 100);
+    const { data, error } = await supabaseAdmin
+      .from("finding_lifecycle")
+      .select("check_id, resolved_at, last_seen_at")
+      .eq("owner", ownerId)
+      .eq("target_host", host)
+      .in("check_id", some.map((l) => l.check_id));
+    if (error) {
+      console.error("[ticketAutoClose] could not read which findings were fixed before:", forPublicLog(error.message));
+      return fixed;
+    }
+    const history = new Map(((data ?? []) as Array<{ check_id: string; resolved_at: string | null; last_seen_at: string | null }>).map((r) => [r.check_id, r]));
+    for (const l of some) {
+      const row = history.get(l.check_id);
+      if (!row?.resolved_at || Date.parse(row.resolved_at) < Date.parse(l.first_seen_at)) continue;
+      if (couldSee({ checkId: l.check_id, lastSeenAt: row.last_seen_at })) fixed.push(l.check_id);
+    }
+  }
+  return fixed;
+}
+
 export async function autoCloseFixedFindingTickets(
   supabaseAdmin: SupabaseClient,
   ownerId: string,
-  report: ScanReport
+  report: ScanReport,
+  couldSee: CouldSee
 ): Promise<AutoCloseSummary> {
   try {
     // No previous scan to compare against means nothing can be *known* to be
     // fixed — a first-ever scan finding nothing is not evidence that anything
     // was resolved.
-    const fixedCheckIds = new Set(
-      (report.fixed_findings ?? []).map((f) => f.check_id).filter((id): id is string => Boolean(id))
-    );
-    if (fixedCheckIds.size === 0) return NOOP;
+    if (!report.fixed_findings) return NOOP;
+    const fixedCheckIds = new Set(report.fixed_findings.map((f) => f.check_id).filter((id): id is string => Boolean(id)));
 
     // Trackers only — before findTicketIntegration filtered by provider,
     // connecting PagerDuty or Opsgenie (same table, 028) after Jira made this
@@ -67,6 +100,10 @@ export async function autoCloseFixedFindingTickets(
     const targetHost = ticketHostOf(report.target_url);
     const openLinks = await findOpenTicketLinks(supabaseAdmin, ownerId, client.provider, targetHost);
     if (openLinks.length === 0) return NOOP;
+
+    const present = new Set(report.findings.flatMap((f) => [f.check_id, ...(f.corroborated_by ?? []).map((c) => c.check_id)]));
+    const earlier = openLinks.filter((l) => !fixedCheckIds.has(l.check_id) && !present.has(l.check_id));
+    for (const id of await fixedEarlier(supabaseAdmin, ownerId, targetHost, earlier, couldSee)) fixedCheckIds.add(id);
 
     const summary: AutoCloseSummary = { closed: 0, failed: 0, stillOpen: 0 };
 
@@ -88,11 +125,16 @@ export async function autoCloseFixedFindingTickets(
         continue;
       }
 
+      // Recorded before the comment: a ticket we think is open is closed again
+      // after the next scan, and would get the same comment each time.
+      if (!(await markTicketLinkClosed(supabaseAdmin, link.id))) {
+        summary.failed++;
+        continue;
+      }
       await client.addComment(
         link.issue_key,
         `Automatically verified as fixed on ${new Date().toISOString()} — this finding was no longer detected on ${report.target_url} by Hebrides Cyber.`
       );
-      await markTicketLinkClosed(supabaseAdmin, link.id);
       summary.closed++;
     }
 

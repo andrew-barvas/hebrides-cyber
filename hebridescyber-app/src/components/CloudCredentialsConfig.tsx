@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import AwsRoleConnect from "./AwsRoleConnect";
 
-type Provider = "aws" | "azure" | "gcp";
+type Connectable = "aws" | "azure" | "cloudflare";
+type Provider = Connectable | "gcp";
 type CloudAccount = {
   id: string;
   provider: Provider;
@@ -22,8 +23,8 @@ type CloudAccount = {
 };
 type Message = { variant: "success" | "warning" | "danger"; text: string };
 
-const PROVIDERS: Record<Provider, string> = { aws: "AWS", azure: "Azure", gcp: "Google Cloud" };
-const FIELDS: Record<"aws" | "azure", Array<{ key: string; label: string; secret?: boolean; placeholder?: string; start?: string }>> = {
+const PROVIDERS: Record<Provider, string> = { aws: "AWS", azure: "Azure", gcp: "Google Cloud", cloudflare: "Cloudflare" };
+const FIELDS: Record<Connectable, Array<{ key: string; label: string; secret?: boolean; placeholder?: string; start?: string }>> = {
   aws: [
     { key: "accessKeyId", label: "Access key ID", placeholder: "AKIA..." },
     { key: "secretAccessKey", label: "Secret access key", secret: true },
@@ -35,8 +36,9 @@ const FIELDS: Record<"aws" | "azure", Array<{ key: string; label: string; secret
     { key: "clientSecret", label: "Client secret", secret: true },
     { key: "subscriptionId", label: "Subscription ID" },
   ],
+  cloudflare: [{ key: "apiToken", label: "API token", secret: true }],
 };
-const starting = (p: "aws" | "azure") => Object.fromEntries(FIELDS[p].map((f) => [f.key, f.start ?? ""]));
+const starting = (p: Connectable) => Object.fromEntries(FIELDS[p].map((f) => [f.key, f.start ?? ""]));
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const systems = (n: number) => `${n.toLocaleString("en-GB")} internet-facing ${n === 1 ? "system" : "systems"}`;
@@ -77,7 +79,7 @@ export default function CloudCredentialsConfig() {
   const [accounts, setAccounts] = useState<CloudAccount[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [provider, setProvider] = useState<"aws" | "azure">("aws");
+  const [provider, setProvider] = useState<Connectable>("aws");
   const [label, setLabel] = useState("");
   const [values, setValues] = useState<Record<string, string>>(starting("aws"));
   /** "save", or the id of the account being checked or removed. */
@@ -95,7 +97,7 @@ export default function CloudCredentialsConfig() {
     void load();
   }, [load]);
 
-  const start = (p: "aws" | "azure") => {
+  const start = (p: Connectable) => {
     setProvider(p);
     setValues(starting(p));
   };
@@ -152,7 +154,7 @@ export default function CloudCredentialsConfig() {
         </Button>
       </div>
       <p className="mb-4 text-sm text-cybermuted">
-        Connect Azure or AWS with read-only access. Every day we list the systems each account has open to the internet and add them to your assets, including ones nobody remembers. Scans also check storage and account settings. We never scan a system just because we listed it.
+        Connect Azure, AWS or Cloudflare with read-only access. Every day we list the systems each account has open to the internet and add them to your assets, including ones nobody remembers. Scans also check storage and account settings in Azure and AWS. We never scan a system just because we listed it.
       </p>
 
       {message && <Alert variant={message.variant} className="mb-4">{message.text}</Alert>}
@@ -161,9 +163,10 @@ export default function CloudCredentialsConfig() {
         <form onSubmit={save} className="mb-4 space-y-3 rounded-md border border-cyberborder bg-cyberbg p-4">
           <div className="space-y-1">
             <Label htmlFor="cloud-provider">Provider</Label>
-            <select id="cloud-provider" value={provider} onChange={(e) => start(e.target.value as "aws" | "azure")} className="h-10 w-full rounded-md border border-cyberborder bg-cyberbg px-3 text-sm text-cybertext focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon">
+            <select id="cloud-provider" value={provider} onChange={(e) => start(e.target.value as Connectable)} className="h-10 w-full rounded-md border border-cyberborder bg-cyberbg px-3 text-sm text-cybertext focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon">
               <option value="aws">AWS</option>
               <option value="azure">Azure</option>
+              <option value="cloudflare">Cloudflare (DNS only)</option>
             </select>
           </div>
           <div className="space-y-1">
@@ -181,6 +184,8 @@ export default function CloudCredentialsConfig() {
               <p>Create an IAM user with only this policy. It can list and read settings, and can&apos;t change anything or open your files.</p>
               <pre tabIndex={0} role="region" aria-label="AWS policy" className="max-h-56 overflow-auto rounded-md border border-cyberborder bg-cyberpanel p-3 font-mono text-xs text-cybertext">{AWS_READ_POLICY}</pre>
             </div>
+          ) : provider === "cloudflare" ? (
+            <p className="text-sm text-cybermuted">Create an API token in Cloudflare with two permissions, Zone Read and DNS Read, for the zones you want listed, and nothing more. It lets us read your DNS records, and not change them. We list the names that point to a public address or another service.</p>
           ) : (
             <p className="text-sm text-cybermuted">Register an app in Microsoft Entra ID and give it the Reader role on the subscription, nothing more. Reader can see your resources and their settings, and can&apos;t change them or open your files.</p>
           )}

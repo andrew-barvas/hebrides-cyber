@@ -116,6 +116,20 @@ export const graphqlOpen: SiteHandler = graphqlSite({ introspection: true, sugge
 /** GraphQL with introspection off, no suggestions and no IDE: nothing to report. */
 export const graphqlLocked: SiteHandler = graphqlSite({ introspection: false, suggestions: false, ide: false });
 
+/** Open WebUI as its source answers `/api/config`; the two fixtures differ only in whether it asks for a sign-in. */
+function openWebUiSite(auth: boolean): SiteHandler {
+  return (req, res) => {
+    const p = pathOf(req);
+    if (p === "/api/config") return send(req, res, 200, { "content-type": "application/json" }, JSON.stringify({ status: true, name: "Acme chat", version: "0.6.5", features: { auth, enable_signup: false } }));
+    if (p === "/") return send(req, res, 200, { ...HTML }, HOME);
+    return send(req, res, 404, { ...HTML }, "<h1>Not found</h1>");
+  };
+}
+/** Open WebUI with its sign-in switched off. */
+export const aiToolOpen: SiteHandler = openWebUiSite(false);
+/** Open WebUI that asks for a sign-in: noted, never called open. */
+export const aiToolSignIn: SiteHandler = openWebUiSite(true);
+
 /** SPA catch-all whose shell embeds a per-request nonce (defeats byte-equal comparison). */
 export const spaCatchAllNonce: SiteHandler = (req, res) => {
   const p = pathOf(req);

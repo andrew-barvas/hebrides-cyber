@@ -62,7 +62,7 @@ function builder(table: string) {
 
 vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: m.auth, supabaseAdmin: { from: (t: string) => builder(t) } }));
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: m.requireAdmin, supabaseAdmin: {} }));
-vi.mock("@/lib/testFindingWatch", () => ({ findReturned: m.watch }));
+vi.mock("@/lib/testFindingWatch", async (original) => ({ ...(await original<object>()), findReturned: m.watch }));
 vi.mock("@/lib/engagementReportVersions", () => ({ versionOf: m.version }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: m.audit }));
 vi.mock("@/lib/htmlPdf", async (original) => ({ ...(await original<typeof import("@/lib/htmlPdf")>()), renderHtmlPdf: m.pdf }));
@@ -158,7 +158,7 @@ describe("GET /api/engagements/<id>/report", () => {
     const seen = { at: "2027-01-05T00:00:00Z", seenAt: "2027-01-06T00:00:00Z" };
     m.watch.mockResolvedValue(new Map([["i1", seen]]));
     expect(json(await call(reportHandler, "GET")).returned).toEqual({ i1: seen });
-    expect(m.watch).toHaveBeenCalledWith(expect.anything(), OWNER, [{ id: "i1", host: "a.example", check_id: "tls.expired", retestedAt: "2027-01-01T00:00:00Z" }]);
+    expect(m.watch).toHaveBeenCalledWith(expect.anything(), OWNER, [{ id: "i1", engagementId: EID, host: "a.example", check_id: "tls.expired", retestedAt: "2027-01-01T00:00:00Z" }]);
     vi.spyOn(console, "error").mockImplementationOnce(() => {});
     m.watch.mockRejectedValue(new Error("down"));
     const res = await call(reportHandler, "GET");

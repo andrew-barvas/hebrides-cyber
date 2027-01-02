@@ -11,7 +11,8 @@
     "headers.*",
     "webapp.*",
     "business-logic.no-rate-limit",
-    "graphql.*"
+    "graphql.*",
+    "ai-tools.*"
   ],
   "optional": [
     "fingerprint.tech-detected"

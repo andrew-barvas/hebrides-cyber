@@ -27,6 +27,7 @@
 //   - stdin must be closed (execTool does) or katana waits on it.
 import { execTool } from "../../lib/execTool";
 import { withProxyOption } from "./scopeProxy";
+import { currentLeftOutPattern } from "../../lib/leftOut";
 import { haltableFetch } from "../../lib/toolHalt";
 import type { Finding } from "../../lib/scanners";
 import { ACTION_URL_PATTERN, CRAWLER_USER_AGENT, checkCrawl, isSameSite, normaliseUrl, skipReason, urlKey, type CrawlResult } from "../../lib/scanners/crawler";
@@ -59,7 +60,7 @@ function katanaBinary(): string {
   return process.env.KATANA_BIN || "katana";
 }
 
-export function buildKatanaArgs(targetUrl: string): string[] {
+export function buildKatanaArgs(targetUrl: string, leftOut: string | null = null): string[] {
   return [
     "-u", targetUrl,
     "-d", "3",
@@ -77,6 +78,8 @@ export function buildKatanaArgs(targetUrl: string): string[] {
     "-nc",
     "-H", `User-Agent: ${CRAWLER_USER_AGENT}`,
     "-cos", ACTION_URL_PATTERN,
+    // The customer's own list. A redirect could lead to one of its pages, so none is followed.
+    ...(leftOut ? ["-cos", leftOut, "-dr"] : []),
     "-ef", FILTERED_EXTENSIONS,
   ];
 }
@@ -144,9 +147,13 @@ export async function runKatana(targetUrl: string, alreadyCrawled: string[] = []
   }
 
   // katana prints the input URL and exits 0 even when it can't connect.
+  const leftOut = currentLeftOutPattern();
+  let from = targetUrl;
   try {
     const res = await haltableFetch(targetUrl, { headers: { "User-Agent": CRAWLER_USER_AGENT }, signal: AbortSignal.timeout(15_000) });
     await res.body?.cancel();
+    // Held to a list, katana follows no redirects, so it starts from where the site's own one leads.
+    if (leftOut && res.url && isSameSite(new URL(res.url), new URL(targetUrl))) from = res.url;
   } catch (err) {
     return { status: "error", findings: [], note: `Target unreachable, so katana's output would mean nothing: ${(err as Error).message}` };
   }
@@ -154,7 +161,7 @@ export async function runKatana(targetUrl: string, alreadyCrawled: string[] = []
   let stdout: string;
   try {
     ({ stdout } = await withProxyOption("katana", "-proxy", (proxy) =>
-      execTool(katanaBinary(), [...buildKatanaArgs(targetUrl), ...proxy], { timeout: PROCESS_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }),
+      execTool(katanaBinary(), [...buildKatanaArgs(from, leftOut), ...proxy], { timeout: PROCESS_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }),
     ));
   } catch (err) {
     const failure = err as ExecFailure;

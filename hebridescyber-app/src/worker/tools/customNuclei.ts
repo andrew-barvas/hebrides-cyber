@@ -9,6 +9,7 @@
 import { SpeedLimitError } from "../../lib/pace";
 import { currentHalt } from "../../lib/toolHalt";
 import { execTool } from "../../lib/execTool";
+import { currentLeftOut } from "../../lib/leftOut";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -90,6 +91,7 @@ export async function runCustomNuclei(targetUrl: string, templates: CustomTempla
     else skipped.push(t.template_id);
   }
   if (valid.length === 0) return { status: "completed", findings: [], ran: [], skipped };
+  if (currentLeftOut()) return { status: "error", findings: [], skipped, note: "nuclei can't keep to the site's list of pages never to visit, so your own templates weren't run." };
 
   let dir: string | null = null;
   try {

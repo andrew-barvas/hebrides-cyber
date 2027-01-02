@@ -31,6 +31,7 @@ vi.mock("./businessLogic", stub(["checkBusinessLogic"]));
 vi.mock("./domainRegistration", stub(["checkDomainRegistration"]));
 vi.mock("./backendExposure", stub(["checkBackendExposure"]));
 vi.mock("./graphql", stub(["checkGraphql"]));
+vi.mock("./aiTools", stub(["checkAiTools"]));
 vi.mock("./jsSecrets", stub(["checkJsSecrets"]));
 vi.mock("./crawler", stub(["checkCrawl"]));
 vi.mock("./playwright", stub(["checkPlaywrightPageLoad"]));
@@ -66,7 +67,7 @@ describe("runAllChecks", () => {
       checkTls: "tls", checkHeaders: "headers", checkDns: "dns", checkExposure: "exposure", checkDirectoryListing: "directoryListing",
       checkCloudMisconfig: "cloudMisconfig", checkFingerprint: "fingerprint", checkOpenPorts: "ports", checkRecon: "recon", checkSafeBrowsing: "safeBrowsing",
       checkWaybackDiscovery: "waybackDiscovery", checkHibp: "hibp", checkBusinessLogic: "businessLogic", checkDomainRegistration: "domainRegistration",
-      checkBackendExposure: "backendExposure", checkGraphql: "graphql", checkJsSecrets: "jsSecrets",
+      checkBackendExposure: "backendExposure", checkGraphql: "graphql", checkJsSecrets: "jsSecrets", checkAiTools: "aiTools",
     };
     for (const name of Object.keys(own)) c.results[name] = () => ({ status: "error", note: name });
     const results = (await runAllChecks(SITE)) as unknown as Record<string, { note?: string }>;
