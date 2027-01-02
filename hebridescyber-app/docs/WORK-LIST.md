@@ -60,7 +60,7 @@ recorded after the retest. No extra traffic is sent and no scan is started.
 A finding a person wrote by hand, or brought in from another tool, has no scan check of its
 own, and the page says so. If a regular scan finds the same weakness, an admin can choose
 that check under "Watch for it coming back" (`engagement_findings.watch_check_id`, migration
-208). Only checks a scan has reported on that system can be chosen. From then on it is
+209). Only checks a scan has reported on that system can be chosen. From then on it is
 watched, and the customer told, in the same way. It starts no scan. If it comes back, the
 scan's own finding is on the list too, because it is a different check.
 
