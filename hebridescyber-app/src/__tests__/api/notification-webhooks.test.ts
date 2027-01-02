@@ -15,6 +15,7 @@ function makeBuilder(table: string) {
   const builder: Record<string, unknown> = {
     select: () => builder,
     eq: () => builder,
+    gt: () => builder,
     insert: next,
     update: () => builder,
     maybeSingle: next,
@@ -29,6 +30,8 @@ vi.mock("@/lib/apiAuth", () => ({
 }));
 
 vi.mock("@/lib/chatAlertHealth", () => ({ clearChatFailure: clearMock }));
+const { dropMock } = vi.hoisted(() => ({ dropMock: vi.fn() }));
+vi.mock("@/lib/chatWaiting", () => ({ dropChatAlerts: dropMock }));
 
 import handler from "@/pages/api/account/notification-webhooks";
 
@@ -42,6 +45,7 @@ describe("POST /api/account/notification-webhooks", () => {
   beforeEach(() => {
     queues = {};
     clearMock.mockReset().mockResolvedValue(undefined);
+    dropMock.mockReset().mockResolvedValue(null);
     authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: OWNER_ID, via: "session" });
   });
 
@@ -100,10 +104,33 @@ describe("POST /api/account/notification-webhooks", () => {
   it("lists the channels whose last alert failed", async () => {
     const failures = [{ channel: "slack", last_failed_at: "2026-12-25T10:00:00Z" }];
     queues.chat_alert_failures = [{ data: failures, error: null }];
+    queues.chat_waiting = [{ data: [{ channel: "slack" }, { channel: "slack" }], error: null }];
     const { req, res } = mockReqRes("GET");
     await handler(req, res);
     expect(res._getStatusCode()).toBe(200);
-    expect(JSON.parse(res._getData())).toEqual({ failures });
+    expect(JSON.parse(res._getData())).toEqual({ failures, waiting: { slack: 2, teams: 0 } });
+  });
+
+  it("answers 500 when what is waiting can't be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    queues.chat_waiting = [{ data: null, error: { message: "db" } }];
+    const { req, res } = mockReqRes("GET");
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(500);
+  });
+
+  it("drops what waits for a channel that is removed, and keeps it for a new link", async () => {
+    const save = async (body: Record<string, unknown>) => {
+      queues.users = [{ data: { is_admin: false }, error: null }];
+      queues.subscriptions = [{ data: { owner: OWNER_ID }, error: null }, { data: null, error: null }];
+      const { req, res } = mockReqRes("POST", body);
+      await handler(req, res);
+      return res._getStatusCode();
+    };
+    expect(await save({ slackWebhookUrl: "https://hooks.slack.com/services/new" })).toBe(200);
+    expect(dropMock).not.toHaveBeenCalled();
+    expect(await save({ msTeamsWebhookUrl: null })).toBe(200);
+    expect(dropMock.mock.calls.map((c) => c.slice(1))).toEqual([[OWNER_ID, "teams"]]);
   });
 
   it("answers 500, not an empty list, when failures can't be read", async () => {

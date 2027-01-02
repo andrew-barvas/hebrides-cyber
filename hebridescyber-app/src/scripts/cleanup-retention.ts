@@ -28,6 +28,7 @@ import { applyPhishingRetention } from "../lib/phishing/retention";
 import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
 import { WAITING_DAYS, deleteOldWaiting } from "../lib/siemWaiting";
 import { deleteExpiredPages } from "../lib/oncallWaiting";
+import { deleteExpiredChatAlerts } from "../lib/chatWaiting";
 import { isMissingSchemaError } from "../lib/dbErrors";
 import { applyEngagementRetention } from "../lib/engagementHandling";
 import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetention";
@@ -206,6 +207,15 @@ async function main() {
     hadError = true;
   } else {
     console.log(`[retention] deleted ${pages.deleted} expired oncall_waiting row(s).`);
+  }
+
+  // Alerts a Slack or Teams channel never accepted (migration 217).
+  const chat = await deleteExpiredChatAlerts(supabaseAdmin);
+  if (chat.error) {
+    console.error("[retention] chat_waiting cleanup failed:", chat.error);
+    hadError = true;
+  } else {
+    console.log(`[retention] deleted ${chat.deleted} expired chat_waiting row(s).`);
   }
 
   // The notices list in the app (migration 188).

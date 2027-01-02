@@ -4,27 +4,31 @@
 // webhooks on their subscription, and email. Never throws; a channel that
 // fails is logged and the others still go out. False when every channel the
 // owner has failed, or their settings couldn't be read.
-import { sendTracked } from "./chatAlertHealth";
+import { sendTracked, type ChatChannel } from "./chatAlertHealth";
+import { dropChatAlert, keepChatAlert } from "./chatWaiting";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
 import { forPublicLog } from "./publicLog";
 import { sendPushAlert } from "./pushAlerts";
 import { readForSure } from "./saveForSure";
-import { sendSlackNotice } from "./slack";
-import { sendTeamsNotice } from "./msTeams";
+import { sendSlackNotice, slackNoticeMessage } from "./slack";
+import { sendTeamsNotice, teamsNoticeMessage } from "./msTeams";
 import { hostnameFromUrl } from "./ownership";
 import type { UptimeAlertKind } from "./uptimeService";
 import { recordNotice } from "./notices";
 
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk").replace(/\/$/, "");
 
-export function buildUptimeMessage(kind: UptimeAlertKind, targetUrl: string): { subject: string; title: string; lines: string[] } {
-  let host = targetUrl;
+function hostOf(targetUrl: string): string {
   try {
-    host = hostnameFromUrl(targetUrl);
+    return hostnameFromUrl(targetUrl);
   } catch {
-    // keep the raw value
+    return targetUrl;
   }
+}
+
+export function buildUptimeMessage(kind: UptimeAlertKind, targetUrl: string): { subject: string; title: string; lines: string[] } {
+  const host = hostOf(targetUrl);
   if (kind === "down") {
     return {
       subject: `${host} is down`,
@@ -57,11 +61,23 @@ export async function sendUptimeAlert(db: SupabaseClient, ownerId: string, kind:
           return false;
         }
       );
+    // Down and back up share a topic, so "down" can't arrive late, after "back up".
+    const topic = `uptime:${hostOf(targetUrl)}`.slice(0, 400);
+    const refused: Array<[ChatChannel, object]> = [];
+    const chat = async (channel: ChatChannel, send: () => Promise<void>, message: () => object) => {
+      try {
+        await sendTracked(db, ownerId, channel, send, { triedAgain: true });
+      } catch (err) {
+        refused.push([channel, message()]);
+        throw err;
+      }
+      await dropChatAlert(db, ownerId, channel, topic);
+    };
     if (sub?.slack_webhook_url) {
-      sends.push(outcome("Slack", sendTracked(db, ownerId, "slack", () => sendSlackNotice(sub.slack_webhook_url as string, title, lines, dashboard))));
+      sends.push(outcome("Slack", chat("slack", () => sendSlackNotice(sub.slack_webhook_url as string, title, lines, dashboard), () => slackNoticeMessage(title, lines, dashboard))));
     }
     if (sub?.ms_teams_webhook_url) {
-      sends.push(outcome("Teams", sendTracked(db, ownerId, "teams", () => sendTeamsNotice(sub.ms_teams_webhook_url as string, title, lines, dashboard))));
+      sends.push(outcome("Teams", chat("teams", () => sendTeamsNotice(sub.ms_teams_webhook_url as string, title, lines, dashboard), () => teamsNoticeMessage(title, lines, dashboard))));
     }
     if (user?.email) {
       const html =
@@ -79,6 +95,7 @@ export async function sendUptimeAlert(db: SupabaseClient, ownerId: string, kind:
     if (kind === "down") await sendPushAlert(db, ownerId, "/dashboard/integrations");
     // Listed when it goes: one no channel took is tried again.
     const done = sent.length === 0 || sent.includes(true);
+    if (done) for (const [channel, message] of refused) await keepChatAlert(db, ownerId, channel, message, topic);
     if (done) await recordNotice(db, { owner: ownerId, kind: "site-down", title: subject, path: "/dashboard/integrations" });
     return done;
   } catch (err) {

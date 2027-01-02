@@ -25,7 +25,7 @@ for (const [width, theme] of [[1280, "dark"], [360, "light"]] as const) {
         hooks = hooks.map((h) => (h.id === "b" ? hook("b", "Web Dev Channel", { last_success_at: "2026-12-28T00:00:00Z" }) : h));
         return { json: { ok: true, turned_on: true } };
       },
-      "GET /api/account/notification-webhooks": () => ({ json: { failures: [] } }),
+      "GET /api/account/notification-webhooks": () => ({ json: { failures: [{ channel: "teams", last_failed_at: "2026-12-27T00:00:00Z" }], waiting: { slack: 0, teams: 2 } } }),
       "POST /api/account/notification-webhooks": (call) => {
         cleared.push(call.body);
         return { json: { ok: true } };
@@ -47,10 +47,12 @@ for (const [width, theme] of [[1280, "dark"], [360, "light"]] as const) {
     await expect(row("Web Dev Channel").getByText(/it's back on\. Check that the message appears in the channel/)).toBeVisible();
     await expect(row("Web Dev Channel").getByRole("button", { name: "Send test" })).toBeVisible();
 
+    await expect(page.getByText(/2 alerts are waiting/)).toBeVisible();
     const card = page.locator("form").filter({ has: page.getByLabel("Microsoft Teams webhook URL") });
     await card.getByRole("button", { name: "Remove" }).click();
     await card.getByRole("button", { name: "Yes, remove" }).click();
     await expect(page.getByText(/Removed — this channel won't receive alerts/)).toBeVisible();
+    await expect(page.getByText(/2 alerts are waiting/)).toHaveCount(0);
     await expect(page.getByLabel("Microsoft Teams webhook URL")).toHaveValue("");
     expect(cleared).toEqual([{ msTeamsWebhookUrl: null }]);
     expect(await overflow(page)).toBeLessThanOrEqual(0);

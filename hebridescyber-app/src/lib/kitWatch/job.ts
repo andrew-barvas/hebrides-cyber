@@ -15,7 +15,8 @@
 //     as seen and is not sent again.
 //   - Before migration 088 every read answers "missing table"; the job then
 //     does nothing and says so.
-import { sendTracked } from "../chatAlertHealth";
+import { sendTracked, type ChatChannel } from "../chatAlertHealth";
+import { keepChatAlert } from "../chatWaiting";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createCveIndex, type CveIndexStore } from "../cveIndex";
 import { isMissingSchemaError } from "../dbErrors";
@@ -30,11 +31,11 @@ import {
   type AlertItem,
   type OwnerContext,
 } from "../emergingThreatAlerts";
-import { sendTeamsNotice } from "../msTeams";
+import { sendTeamsNotice, teamsNoticeMessage } from "../msTeams";
 import { planIncludes } from "../planAccess";
 import { fetchEolProduct as realFetchEol, type EolEntry } from "../scanners/endOfLife";
 import type { KevIndex } from "../scanners/threatIntel";
-import { sendSlackNotice } from "../slack";
+import { sendSlackNotice, slackNoticeMessage } from "../slack";
 import { KIT_WATCH_TIER } from "./tier";
 import { countingStore, evaluateKitItem, kitItemName, kitProductName, type KitEolState, type KitEvaluation, type KitItem } from "./evaluate";
 import { recordNotice } from "../notices";
@@ -233,23 +234,30 @@ async function deliverEolNotices(supabase: SupabaseClient, owner: OwnerContext, 
   const title = "Hebrides Cyber: office kit that no longer gets security updates";
   const lines = notices.map(eolNoticeLine);
   const channels = channelsFor(owner);
+  const refused: Array<[ChatChannel, object]> = [];
   if (channels.slack) {
     try {
-      await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackNotice(owner.slackWebhookUrl!, title, lines, `${siteUrl}${KIT_WATCH_PATH}`));
+      await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackNotice(owner.slackWebhookUrl!, title, lines, `${siteUrl}${KIT_WATCH_PATH}`), { triedAgain: true });
       delivered = true;
     } catch (err) {
+      refused.push(["slack", slackNoticeMessage(title, lines, `${siteUrl}${KIT_WATCH_PATH}`)]);
       errors.push(`Slack end-of-life notice for owner ${owner.ownerId} failed: ${(err as Error).message}`);
     }
   }
   if (channels.teams) {
     try {
-      await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, `${siteUrl}${KIT_WATCH_PATH}`));
+      await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, `${siteUrl}${KIT_WATCH_PATH}`), { triedAgain: true });
       delivered = true;
     } catch (err) {
+      refused.push(["teams", teamsNoticeMessage(title, lines, `${siteUrl}${KIT_WATCH_PATH}`)]);
       errors.push(`Teams end-of-life notice for owner ${owner.ownerId} failed: ${(err as Error).message}`);
     }
   }
-  if (delivered) await recordNotice(supabase, { owner: owner.ownerId, kind: "kit-watch", title: buildEolEmail(notices, siteUrl).subject, path: KIT_WATCH_PATH });
+  if (delivered) {
+    // One no channel took is sent again by the next run.
+    for (const [channel, message] of refused) await keepChatAlert(supabase, owner.ownerId, channel, message);
+    await recordNotice(supabase, { owner: owner.ownerId, kind: "kit-watch", title: buildEolEmail(notices, siteUrl).subject, path: KIT_WATCH_PATH });
+  }
   return { delivered, errors };
 }
 

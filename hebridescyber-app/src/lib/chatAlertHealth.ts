@@ -2,8 +2,9 @@
 // Without this a deleted or expired webhook fails in our logs only, and the
 // customer reads a quiet channel as good news.
 //
-// One email per outage: the first message that isn't accepted sends it, and
-// nothing more goes out until a message gets through or a new link is saved.
+// One email per outage: the first message that isn't accepted sends it, or the
+// second when the message will be tried again. Nothing more goes out until a
+// message gets through or a new link is saved.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmail } from "./email";
 import { recordNotice } from "./notices";
@@ -14,12 +15,16 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.
 export type ChatChannel = "slack" | "teams";
 export const CHAT_CHANNEL_NAMES: Record<ChatChannel, string> = { slack: "Slack", teams: "Microsoft Teams" };
 
-/** Sends one chat alert and keeps track of whether the channel works. Throws what `send` throws, nothing else. */
-export async function sendTracked(db: SupabaseClient, ownerId: string, channel: ChatChannel, send: () => Promise<void>): Promise<void> {
+/**
+ * Sends one chat alert and keeps track of whether the channel works. Throws what
+ * `send` throws, nothing else. `triedAgain`: the caller sends it again later, so
+ * the owner hears only if the channel was failing already.
+ */
+export async function sendTracked(db: SupabaseClient, ownerId: string, channel: ChatChannel, send: () => Promise<void>, { triedAgain = false } = {}): Promise<void> {
   try {
     await send();
   } catch (err) {
-    await bestEffort("record a failed alert", () => recordFailure(db, ownerId, channel));
+    await bestEffort("record a failed alert", () => recordFailure(db, ownerId, channel, triedAgain));
     throw err;
   }
   await clearChatFailure(db, ownerId, channel);
@@ -33,10 +38,21 @@ export function clearChatFailure(db: SupabaseClient, ownerId: string, channel: C
   });
 }
 
-async function recordFailure(db: SupabaseClient, ownerId: string, channel: ChatChannel): Promise<void> {
+/** An alert that had been kept was refused again: the owner needs to know. */
+export function noteChatFailure(db: SupabaseClient, ownerId: string, channel: ChatChannel): Promise<void> {
+  return bestEffort("record a failed alert", () => recordFailure(db, ownerId, channel, false));
+}
+
+async function recordFailure(db: SupabaseClient, ownerId: string, channel: ChatChannel, triedAgain: boolean): Promise<void> {
   const now = new Date().toISOString();
+  let quiet = false;
+  if (triedAgain) {
+    const before = await db.from(TABLE).select("channel").eq("owner", ownerId).eq("channel", channel).maybeSingle();
+    quiet = !before.error && !before.data;
+  }
   const saved = await db.from(TABLE).upsert({ owner: ownerId, channel, last_failed_at: now }, { onConflict: "owner,channel" });
   if (saved.error) throw new Error(saved.error.message);
+  if (quiet) return;
 
   // Claimed before sending, so two alerts failing together send one email.
   const claimed = await db.from(TABLE).update({ emailed_at: now }).eq("owner", ownerId).eq("channel", channel).is("emailed_at", null).select("channel");
@@ -71,7 +87,7 @@ export function buildChatFailureEmail(channel: ChatChannel): { subject: string; 
       `<h2 style="margin:0 0 12px;font-size:20px;">An alert didn't reach your ${name} channel</h2>` +
       p(`We tried to post an alert to ${name}, but it wasn't accepted. The link may have been removed or replaced. Your scans are still running, and their results are in your dashboard.`) +
       p(`Open <a href="${link}">Integrations</a> and press "Send test" next to ${name}. If the test fails, create a new link in ${name} and save it there.`) +
-      p(`We'll keep trying with each new alert, but won't email you about this again until ${name} is working.`) +
+      p(`Most alerts that don't get through are kept for 3 days and sent when ${name} is working. We won't email you about this again until ${name} is working.`) +
       `</div>`,
   };
 }

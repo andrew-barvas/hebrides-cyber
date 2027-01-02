@@ -1,7 +1,8 @@
 // POST /api/account/notification-webhooks — saves slack_webhook_url/
 // ms_teams_webhook_url on the caller's own subscriptions row.
 //
-// GET lists the channels whose last alert wasn't accepted (chatAlertHealth.ts).
+// GET lists the channels whose last alert wasn't accepted (chatAlertHealth.ts),
+// and how many alerts wait to be sent again (chatWaiting.ts).
 //
 // Replaces two raw browser-side `supabase.from("subscriptions").update(...)`
 // calls (src/app/dashboard/page.tsx's saveSlackWebhook/saveTeamsWebhook)
@@ -30,6 +31,7 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { isRetiredTeamsWebhookUrl, isValidSlackWebhookUrl, isValidTeamsWebhookUrl, RETIRED_TEAMS_URL_MESSAGE } from "@/lib/webhookUrlValidation";
 import { parseBody } from "@/lib/validate";
 import { clearChatFailure } from "@/lib/chatAlertHealth";
+import { dropChatAlerts } from "@/lib/chatWaiting";
 import { respondInternalError } from "@/lib/apiError";
 
 const bodySchema = z.object({
@@ -47,10 +49,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === "GET") {
-    const { data, error } = await supabaseAdmin.from("chat_alert_failures").select("channel, last_failed_at").eq("owner", caller.ownerId);
-    if (error) return respondInternalError(res, "account/notification-webhooks", error);
+    const [{ data, error }, kept] = await Promise.all([
+      supabaseAdmin.from("chat_alert_failures").select("channel, last_failed_at").eq("owner", caller.ownerId),
+      supabaseAdmin.from("chat_waiting").select("channel").eq("owner", caller.ownerId).gt("expires_at", new Date().toISOString()),
+    ]);
+    if (error || kept.error) return respondInternalError(res, "account/notification-webhooks", error ?? kept.error);
+    const count = (channel: string) => ((kept.data ?? []) as Array<{ channel: string }>).filter((w) => w.channel === channel).length;
     res.setHeader("Cache-Control", "private, no-store");
-    return res.status(200).json({ failures: data ?? [] });
+    return res.status(200).json({ failures: data ?? [], waiting: { slack: count("slack"), teams: count("teams") } });
   }
 
   const parsed = parseBody(bodySchema, req.body, res);
@@ -95,6 +101,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const clearFailures = async () => {
     if (slackWebhookUrl !== undefined) await clearChatFailure(supabaseAdmin, caller.ownerId, "slack");
     if (msTeamsWebhookUrl !== undefined) await clearChatFailure(supabaseAdmin, caller.ownerId, "teams");
+    // A new link gets what was waiting; a removed channel gets nothing. The sender
+    // drops these too, so a failure here only leaves them until its next run.
+    for (const channel of [slackWebhookUrl === null && ("slack" as const), msTeamsWebhookUrl === null && ("teams" as const)]) {
+      if (!channel) continue;
+      const failed = await dropChatAlerts(supabaseAdmin, caller.ownerId, channel);
+      if (failed) console.error("[account/notification-webhooks] could not drop waiting alerts:", failed);
+    }
   };
 
   if (!existing) {
