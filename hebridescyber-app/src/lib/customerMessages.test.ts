@@ -53,6 +53,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/pages/api/stripe/webhook.ts": ["billing"],
   "src/pages/api/team.ts": ["two-factor"],
   "src/pages/api/trust-documents/requests/[id].ts": ["document-request"],
+  "src/pages/api/work/other.ts": ["assigned"],
   "src/pages/api/work/test-finding.ts": ["test-finding-assigned"],
   "src/scripts/reverify-domains.ts": ["ownership"],
   "src/scripts/send-scheduled-reports.ts": ["scheduled-report"],
