@@ -17,9 +17,21 @@ export class SpeedLimitError extends Error {
   }
 }
 
+/** A program was stopped because the speed limit made it take too long. What it found still counts; what it didn't says nothing. */
+export class SpeedUnfinishedError extends Error {
+  readonly code = "EUNFINISHED";
+  constructor() {
+    super("Stopped before it finished: the agreed speed limit made it take too long");
+    this.name = "SpeedUnfinishedError";
+  }
+}
+
 export class Pace {
   /** Checks left out because they can't keep to the speed, by their name in the results. */
   readonly notRun = new Set<string>();
+  /** Checks whose program ran held to the speed, and those it made take so long that they were stopped. */
+  readonly ran = new Set<string>();
+  readonly unfinished = new Set<string>();
   private line: Promise<unknown> = Promise.resolve();
   /** When the next request may go, and when the last one went. */
   private next = -Infinity;

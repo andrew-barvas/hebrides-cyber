@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { ANY_MEASURED } from "@/lib/toolSpeed";
+import { toolsUnderALimit } from "@/lib/checkGaps";
 import { SpeedLimit } from "./SpeedLimit";
 
 const answer = (ok: boolean, body: object) => vi.fn(async () => ({ ok, json: async () => body }) as Response);
@@ -19,8 +19,15 @@ describe("the speed limit", () => {
     show();
     expect(screen.getByText("No more than 5 requests a second to each system.")).toBeInTheDocument();
     expect(screen.getByText(/can't hold back what a person sends by hand/)).toBeInTheDocument();
-    // True until a tool is marked as measured in toolSpeed.ts.
-    expect(Boolean(screen.queryByText(/At the moment that is all of our attack tools/))).toBe(!ANY_MEASURED);
+    const { run, not } = toolsUnderALimit(5);
+    if (run.length === 0) expect(screen.getByText(/At the moment that is all of our attack tools/)).toBeInTheDocument();
+    else expect(screen.getByText(/^Attack tools that can run at this speed:/)).toHaveTextContent(run.join(", "));
+    expect(screen.getByText(/^Don't run with a limit this low, or at all:/)).toHaveTextContent(not.join(", "));
+  });
+
+  it("says before one is set that a low limit takes longer and may leave checks unfinished", () => {
+    show({ perSecond: null });
+    expect(screen.getByText(/A low limit makes the test slower, and may leave some checks unfinished/)).toBeInTheDocument();
   });
 
   it("lets the customer lower it while testing runs, and warns that a run will stop", async () => {

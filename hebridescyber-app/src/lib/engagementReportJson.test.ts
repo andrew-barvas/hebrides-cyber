@@ -74,3 +74,9 @@ it("gives what became of the scanner results, and has no such field on a report 
   expect(engagementReportJson(input())).not.toHaveProperty("scanner_results");
   expect(engagementReportJson(input({ scannerResults: null }))).not.toHaveProperty("scanner_results");
 });
+
+it("says which checks ran under the speed limit and which it cut short, only when there are some", () => {
+  const at = (speed_checks_not_run: string[]) => engagementReportJson(input({ engagement: { ...input().engagement, max_requests_per_second: 5, speed_checks_not_run } })).scope.speed_limit;
+  expect(at(["nmap"])).toEqual({ requests_per_second: 5, checks_not_run: ["Network services"] });
+  expect(at(["nmap", "ran:dalfox", "unfinished:sqlmap"])).toEqual({ requests_per_second: 5, checks_not_run: ["Network services"], checks_run: ["Cross-site scripting check"], checks_not_finished: ["Database injection check"] });
+});

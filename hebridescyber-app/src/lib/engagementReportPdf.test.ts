@@ -351,6 +351,14 @@ describe("loadEngagementReportForPdf", () => {
     expect(renderEngagementReportHtml(input())).not.toContain("requests a second");
   });
 
+  it("lists the attack tools that kept to the speed limit, and any it cut short as unfinished", () => {
+    const html = renderEngagementReportHtml(input({ engagement: { ...input().engagement, max_requests_per_second: 2, speed_checks_not_run: ["nmap", "ran:dalfox", "ran:sqlmap", "unfinished:sqlmap"] } }));
+    expect(html).toMatch(/Attack tools that ran, held to that speed<\/b><\/p><ul><li>Cross-site scripting check<\/li><\/ul>/);
+    expect(html).toMatch(/Started but not finished[^]*?<ul><li>Database injection check<\/li><\/ul>/);
+    expect(html).not.toContain("Another check");
+    expect(html).toContain("finding nothing with these doesn&#39;t mean nothing is there");
+  });
+
   it("says a system was taken out part-way and when, never that it wasn't tested", async () => {
     const db = seeded();
     db.tables.engagement_scope_hosts.push({ engagement_id: "e1", host: "out.example", included: false, removed_at: null, taken_out_at: "2026-12-03T10:00:00Z" });

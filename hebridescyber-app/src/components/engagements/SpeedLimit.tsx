@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import type { EngagementState } from "@/lib/exploitability/types";
 import { isPerSecond, speedText } from "@/lib/speedLimit";
-import { ANY_MEASURED } from "@/lib/toolSpeed";
+import { toolsUnderALimit } from "@/lib/checkGaps";
 
 type Props = { engagementId: string; state: EngagementState; perSecond: number | null; accessToken: string; asTeam?: boolean; onDone: (message: string) => void | Promise<void> };
 
@@ -47,10 +47,21 @@ export function SpeedLimit({ engagementId, state, perSecond, accessToken, asTeam
     }
   }
 
+  const { run, not } = toolsUnderALimit(perSecond);
   return (
     <div className="space-y-2 text-sm">
       <p>{perSecond === null ? "No speed limit is set." : sentence(perSecond)}</p>
-      {perSecond !== null && <p className="text-cybermuted">Our automated tests are held to this, one at a time. Tools that can&apos;t be held to it don&apos;t run, and the report lists them.{ANY_MEASURED ? "" : " At the moment that is all of our attack tools."} It can&apos;t hold back what a person sends by hand, but every tester is shown it.</p>}
+      {perSecond !== null && <p className="text-cybermuted">Our automated tests are held to this, one at a time. Tools that can&apos;t be held to it don&apos;t run, and the report lists them.{run.length > 0 ? "" : " At the moment that is all of our attack tools."} It can&apos;t hold back what a person sends by hand, but every tester is shown it.</p>}
+      {(open || perSecond !== null) && (
+        <>
+          {run.length > 0 && <p className="text-cybermuted">Attack tools that can run at {perSecond === null ? "up to 50 requests a second" : "this speed"}: {run.join(", ")}.</p>}
+          <details className="text-cybermuted">
+            <summary className="cursor-pointer">Which tools a limit leaves out</summary>
+            <p>Don&apos;t run with a limit this low, or at all: {not.join(", ")}.</p>
+          </details>
+        </>
+      )}
+      {open && <p className="text-cybermuted">A low limit makes the test slower, and may leave some checks unfinished. The report says which.</p>}
       {open && (
         <>
           <p className="text-cybermuted">

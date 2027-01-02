@@ -109,6 +109,9 @@ export function scanCoverage(
     const incomplete = (value as { incompleteChecks?: unknown } | null)?.incompleteChecks;
     if (Array.isArray(incomplete)) for (const prefix of incomplete) if (typeof prefix === "string" && prefix) incompleteChecks.add(prefix);
   }
+  // Stopped by a speed limit part-way: what it didn't report may still be there.
+  const cutShort = (extended?.speedLimit as { unfinished?: unknown } | undefined)?.unfinished;
+  if (Array.isArray(cutShort)) for (const key of cutShort) completedTools.delete(normaliseToolKey(String(key)));
   const failedBaseChecks = new Set<string>();
   const incompleteBaseChecks = new Set<string>();
   const unreadPaths = new Set<string>();

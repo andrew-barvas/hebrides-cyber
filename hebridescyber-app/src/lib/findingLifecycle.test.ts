@@ -125,6 +125,11 @@ describe("coverage and source", () => {
   });
 });
 
+it("a check the speed limit cut short doesn't count as having looked", () => {
+  const extended = { sqlmap: { status: "completed" }, dalfox: { status: "completed" }, speedLimit: { perSecond: 2, engagementId: "e1", notRun: [], unfinished: ["sqlmap"] } };
+  expect([...scanCoverage(extended).completedTools]).toEqual(["dalfox"]);
+});
+
 describe("planLifecycleSync", () => {
   it("opens a new row for a first sighting", () => {
     const [row] = plan([], [f("tls.hsts-missing", { severity: "medium" })]);
