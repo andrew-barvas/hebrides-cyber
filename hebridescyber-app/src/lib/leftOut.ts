@@ -81,7 +81,7 @@ export async function loadLeftOut(sb: SupabaseClient, ownerId: string, targetUrl
   if (!URL.canParse(targetUrl)) return { ok: true, leftOut: null };
   const host = new URL(targetUrl).hostname;
   const read = await readAllRows<{ id: string; target_url: string; never_visit: string[] | null; never_visit_since?: string | null }>(() => sb.from("monitored_targets").select("id, target_url, never_visit, never_visit_since").eq("owner", ownerId));
-  // Before migration 213 nobody can have a list.
+  // Before migration 215 nobody can have a list.
   if (!read.ok) return isMissingSchemaError(read.error) ? { ok: true, leftOut: null } : { ok: false, error: read.error.message };
   const rows = read.rows.filter((r) => r.never_visit?.length && URL.canParse(r.target_url) && sameSiteHost(new URL(r.target_url).hostname, host));
   if (rows.length === 0) return { ok: true, leftOut: null };

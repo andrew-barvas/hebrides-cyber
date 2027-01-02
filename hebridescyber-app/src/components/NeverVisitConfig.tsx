@@ -1,6 +1,6 @@
 "use client";
 
-// The pages of a monitored site our scans must never visit (migration 213),
+// The pages of a monitored site our scans must never visit (migration 215),
 // saved through POST /api/account/never-visit. Collapsed by default, like the
 // other per-site settings in MonitoredTargets.tsx.
 import { useId, useState } from "react";
